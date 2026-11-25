@@ -40,6 +40,9 @@ public:
         float rt60 = 0.0f;
         int reflections = 0;
         float roomMicDistance = 0.0f;
+
+        /** The plugin's output is mono: one channel, one room microphone, and MODE held at MONO. */
+        bool monoOutput = false;
     };
 
     void setState (const PhysicalCabinet::Settings&, const Figures&);

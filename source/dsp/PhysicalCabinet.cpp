@@ -803,14 +803,25 @@ float PhysicalCabinet::capture (CloseMic& mic, float chamberPressure, const Dsp:
     return mic.capsule.process (microphone, ramps.drive);
 }
 
-void PhysicalCabinet::process (const float* input, float* left, float* right, int numSamples) noexcept
+void PhysicalCabinet::process (const float* input, float* left, float* right, int numSamples, const Stems* stems) noexcept
 {
+    // The outputs nobody is listening to are not written; one that is, is written every sample.
+    const auto stemOut = [stems] (int index, int n, float value) noexcept
+    {
+        if (stems != nullptr)
+            if (auto* out = (*stems)[(size_t) index])
+                out[n] = value;
+    };
+
     if (! settingsValid || numSamples <= 0)
     {
         for (int i = 0; i < numSamples; ++i)
         {
             left[i] = 0.0f;
             right[i] = 0.0f;
+
+            for (int stem = 0; stem < numStems; ++stem)
+                stemOut (stem, i, 0.0f);
         }
 
         return;
@@ -937,6 +948,12 @@ void PhysicalCabinet::process (const float* input, float* left, float* right, in
         left[n] = (direct + roomShare * (late.earlyLeft + late.lateLeft)) * gain;
         right[n] = (direct + roomShare * (late.earlyRight + late.lateRight)) * gain;
 
+        // Each on its own, the same terms as the mix: the primary's close sound, and the room's two
+        // microphones -- B's only in a pair, where there is a B.
+        stemOut (0, n, direct * gain);
+        stemOut (roomStemA, n, roomShare * (late.earlyLeft + late.lateLeft) * gain);
+        stemOut (roomStemB, n, current.roomMicMode != 0 ? roomShare * (late.earlyRight + late.lateRight) * gain : 0.0f);
+
         //----------------------------------------------------------------------
         // The other close microphones, each added beside the primary. One that is off, and
         // whose gain has ramped to nothing, costs nothing: it is not run at all until it is
@@ -954,6 +971,7 @@ void PhysicalCabinet::process (const float* input, float* left, float* right, in
             if (mic.gainTarget == 0.0f && mic.gain == 0.0f)
             {
                 mic.active = false;
+                stemOut (i, n, 0.0f);
                 continue;
             }
 
@@ -971,6 +989,7 @@ void PhysicalCabinet::process (const float* input, float* left, float* right, in
 
             left[n] += term;
             right[n] += term;
+            stemOut (i, n, term);
         }
     }
 

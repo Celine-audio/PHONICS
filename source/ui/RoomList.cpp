@@ -187,6 +187,7 @@ void RoomList::setState (const PhysicalCabinet::Settings& next, const Figures& n
     const auto changed = ! (next == settings)
                       || ! juce::exactlyEqual (nextFigures.rt60, figures.rt60)
                       || nextFigures.reflections != figures.reflections
+                      || nextFigures.monoOutput != figures.monoOutput
                       || ! juce::exactlyEqual (nextFigures.roomMicDistance, figures.roomMicDistance)
                       || ! juce::exactlyEqual (nextFigures.room.width, figures.room.width)
                       || ! juce::exactlyEqual (nextFigures.room.depth, figures.room.depth)
@@ -210,6 +211,12 @@ void RoomList::setState (const PhysicalCabinet::Settings& next, const Figures& n
     placement.setText (preset >= 0 ? juce::String (Physics::placementNames[(size_t) preset]).toUpperCase()
                                    : juce::String ("FREE"));
     mode.setSelected (settings.roomMicMode);
+
+    // A mono output has no second channel for microphone B to be heard in: the room is one
+    // microphone, and the choice is shown, held, with the reason under the pointer.
+    mode.setLocked (nextFigures.monoOutput);
+    mode.setTooltip (nextFigures.monoOutput ? "The plugin is running mono: one room microphone."
+                                            : "One room microphone, or a spaced pair.");
 
     // Microphone B is in the room only as a pair, so its places are dimmed while it is not.
     const auto pair = settings.roomMicMode == 1;

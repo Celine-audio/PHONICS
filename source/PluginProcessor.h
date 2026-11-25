@@ -22,6 +22,8 @@
     - the built cabinet, kept in the session (`LayoutState`) and handed to the audio
       thread without it ever waiting (`SharedLayout`);
     - its bypass (`BypassCrossfade`) and output trim;
+    - its outputs: the mix on the main bus, mono or stereo, and each microphone on a mono bus
+      of its own for a host that takes them (`stemBusNames`);
     - and the one piece of message-thread behaviour it has, which is putting the
       microphone back on a cone when the cabinet changes.
 */
@@ -109,6 +111,15 @@ public:
         parameter alone changes only the box. */
     void applyCabinetPreset (int index);
 
+    /** The microphones' own outputs, in the order the engine hands them out
+        (`PhysicalCabinet::Stems`): each a mono bus, off until the host turns it on. */
+    static constexpr std::array<const char*, PhysicalCabinet::numStems> stemBusNames {
+        "Close 1", "Close 2", "Close 3", "Close 4", "Room A", "Room B"
+    };
+
+    /** Whether the main output is mono, so the room has one microphone (the page greys the pair). */
+    bool isMonoOutput() const noexcept { return monoOutput.load (std::memory_order_relaxed); }
+
     /** The layout the model runs on now: the built one or the preset's. Message thread. */
     Physics::CabinetLayout getEffectiveLayout() const noexcept { return getPhysicsSettings().effectiveLayout(); }
 
@@ -133,6 +144,19 @@ private:
     PhysicalCabinet physics;
     BypassCrossfade bypass;
     juce::dsp::Gain<float> outputGain;
+
+    /** The microphones' own outputs' trim and bypass: the main output's, as a ramped gain, since
+        there is no dry signal to cross to -- bypassed, a microphone's own output is silent. */
+    juce::SmoothedValue<float, juce::ValueSmoothingTypes::Multiplicative> stemTrim;
+    juce::SmoothedValue<float> stemOn;
+
+    /** The model's settings as this plugin runs them: the parameters, the built cabinet, and one
+        room microphone when the main output is mono -- a mono output has no second channel for
+        the second microphone to be heard in. */
+    PhysicalCabinet::Settings runningSettings (PhysicalCabinet::Settings) const noexcept;
+
+    /** Whether the main output is mono, as the host last laid the buses out. */
+    std::atomic<bool> monoOutput { false };
 
     /** The model's mono input and stereo output, sized in prepareToPlay. */
     juce::AudioBuffer<float> modelInput, modelOutput;

@@ -137,6 +137,25 @@ to override; the option is cached, so a build folder keeps the answer it was fir
 `SharedCode` is an INTERFACE library linking the source into both the plugin and the
 test targets, which is what keeps them from violating the ODR.
 
+## Outputs
+
+**The mix on the main bus, and every microphone on its own.** The main output is mono or stereo,
+its input the same. After it come six mono buses -- Close 1 to 4, Room A, Room B
+(`PluginProcessor::stemBusNames`) -- off until a host that can route them turns them on; each is
+mono or off. The engine writes them straight into the host's channels as it makes the mix
+(`PhysicalCabinet::process`, its `Stems`), each the very terms the mix is summed from -- the
+microphone's level, polarity, the preamp's makeup and the model's fade all in it -- so the close
+outputs and Room A sum to the left channel and with Room B to the right; Room B is silent in Mono,
+where there is no B. Asking for them changes nothing in the mix, bit for bit. The output trim
+reaches them too, and bypass fades them to silence, since there is no dry signal for a
+microphone's own output to cross to. `tests/MultiOutputTests.cpp` holds all of this.
+
+**A mono output is one room microphone.** The left channel is the close microphones and room
+microphone A; a pair would put B where nobody hears it. So while the main output is mono
+(`isMonoOutput`, read in `prepareToPlay`), the model's room is held to one microphone
+(`runningSettings`) whatever the parameter says, and the page holds MODE at MONO, greyed, with the
+reason in its tooltip. Back in stereo, the parameter's choice returns.
+
 ## Bypass
 
 **The host's bypass is the plugin's own** (`PluginProcessor::getBypassParameter`).

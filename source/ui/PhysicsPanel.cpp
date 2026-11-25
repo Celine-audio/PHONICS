@@ -388,7 +388,8 @@ void PhysicsPanel::refresh()
     stage.setState (settings, layout, selectedMic);
     sheet.setState (settings, selectedMic);
     roomList.setState (settings, { room, physics.getRoomReverbSeconds(),
-                                   physics.getReflectionCount(), physics.getRoomMicDistance() });
+                                   physics.getReflectionCount(), physics.getRoomMicDistance(),
+                                   processorRef.isMonoOutput() });
 
 
     preset.setText (settings.customLayout ? juce::String ("CUSTOM")

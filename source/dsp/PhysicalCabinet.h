@@ -72,7 +72,16 @@ public:
         settings are compared first and the coefficients are only rebuilt on a change. */
     void setSettings (const Settings&) noexcept;
 
-    void process (const float* input, float* left, float* right, int numSamples) noexcept;
+    /** Each microphone on its own, for a host that takes them as separate outputs: the four close
+        microphones and the two room microphones. Each is exactly what that microphone puts into the
+        mix -- its level, polarity, the preamp's makeup and the model's fade all in it -- so the six
+        summed are the mix (the right channel's room is microphone B, or A's again in Mono). A null
+        pointer is an output nobody is listening to, and is not written. */
+    static constexpr int numStems = CabinetSettings::maxMics + 2;
+    static constexpr int roomStemA = CabinetSettings::maxMics, roomStemB = CabinetSettings::maxMics + 1;
+    using Stems = std::array<float*, numStems>;
+
+    void process (const float* input, float* left, float* right, int numSamples, const Stems* stems = nullptr) noexcept;
 
     //==============================================================================
     // Readouts, for the page. Atomics: written on the audio thread, read on the message one.
