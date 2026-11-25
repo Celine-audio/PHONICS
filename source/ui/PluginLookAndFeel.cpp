@@ -25,6 +25,9 @@ namespace
     constexpr float textLeft = 26.0f;
     constexpr float textRight = 12.0f;
 
+    // The first column of a row split by a tab: room for a size, "1X12", in the mono.
+    constexpr float firstColumnWidth = 44.0f;
+
     /** The chevron that marks a row opening a submenu, and the room it takes. */
     constexpr float chevronInset = 12.0f;
 
@@ -178,8 +181,13 @@ void PluginLookAndFeel::getIdealPopupMenuItemSize (const juce::String& text, boo
     // Measured in capitals, because that is what is drawn. Never shorter than the row the
     // combo box it opened from asked for, so a list lines up with its own button.
     idealHeight = juce::jmax (rowHeight, standardMenuItemHeight);
-    idealWidth = juce::GlyphArrangement::getStringWidthInt (getPopupMenuFont(), text.toUpperCase())
-                 + (int) (textLeft + textRight);
+
+    // A tab splits a row into a fixed first column and the rest (see drawPopupMenuItem). JUCE
+    // measures a row with its shortcut text appended, so the width already allows for it.
+    const auto columns = text.containsChar ('\t');
+    const auto rest = columns ? text.fromFirstOccurrenceOf ("\t", false, false) : text;
+    idealWidth = juce::GlyphArrangement::getStringWidthInt (getPopupMenuFont(), rest.toUpperCase())
+                 + (int) (textLeft + textRight) + (columns ? (int) firstColumnWidth : 0);
 }
 
 void PluginLookAndFeel::drawPopupMenuItem (juce::Graphics& g, const juce::Rectangle<int>& area,
@@ -235,8 +243,23 @@ void PluginLookAndFeel::drawPopupMenuItem (juce::Graphics& g, const juce::Rectan
     const auto labelArea = row.withTrimmedLeft (textLeft).withTrimmedRight (textRight + chevronRoom);
 
     g.setColour (ink);
-    g.setFont (getPopupMenuFont());
-    g.drawText (text.toUpperCase(), labelArea, juce::Justification::centredLeft, true);
+
+    // A tab makes two columns: the first, in mono, a fixed width, so a list of sizes and names
+    // lines its names up whatever the sizes are ("1X12", "4X10"); the rest after it.
+    if (text.containsChar ('\t'))
+    {
+        g.setFont (Ui::mono (9.5f));
+        g.drawText (text.upToFirstOccurrenceOf ("\t", false, false).toUpperCase(), labelArea.withWidth (firstColumnWidth),
+                    juce::Justification::centredLeft, true);
+        g.setFont (getPopupMenuFont());
+        g.drawText (text.fromFirstOccurrenceOf ("\t", false, false).toUpperCase(), labelArea.withTrimmedLeft (firstColumnWidth),
+                    juce::Justification::centredLeft, true);
+    }
+    else
+    {
+        g.setFont (getPopupMenuFont());
+        g.drawText (text.toUpperCase(), labelArea, juce::Justification::centredLeft, true);
+    }
 
     if (shortcutKeyText.isNotEmpty())
     {

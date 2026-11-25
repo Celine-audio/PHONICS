@@ -116,7 +116,7 @@ TEST_CASE ("A continuous physics control does not click", "[physics][controls]")
     // A 4x12 at 7 cm with the room at its default 35%: every path in the model is
     // running, so nothing can hide behind a control that happens not to reach it.
     auto base = PhysicalCabinet::Settings {};
-    base.cabinet = 3;
+    base.cabinet = Physics::Preset::usTrad;
     base.mics[0].model = 0;
     base.mics[0].distanceCm = 7.0f;
     base.roomMix = 0.35f;
@@ -143,7 +143,7 @@ TEST_CASE ("Changing cabinet or capsule is faded, not stepped", "[physics][contr
     // different number in this one -- so they are faded out and back in. That is allowed
     // to be measurable; it is not allowed to be a step in the waveform.
     auto base = PhysicalCabinet::Settings {};
-    base.cabinet = 3;
+    base.cabinet = Physics::Preset::usTrad;
     base.mics[0].model = 0;
     base.mics[0].distanceCm = 7.0f;
     base.roomMix = 0.35f;

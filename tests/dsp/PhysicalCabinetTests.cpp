@@ -113,7 +113,7 @@ TEST_CASE ("Physics: the response of every cabinet and microphone")
 
     for (int mic = 0; mic < Physics::numMics; ++mic)
     {
-        const auto response = responseDb (settingsFor (3, mic), points);
+        const auto response = responseDb (settingsFor (Physics::Preset::usTrad, mic), points);
 
         WARN (Physics::mics[(size_t) mic].name << " 4x12: " << describe (response));
     }
@@ -136,7 +136,8 @@ TEST_CASE ("Physics: the tables agree with themselves")
         REQUIRE (spec.driver != nullptr);
         REQUIRE (spec.driverCount > 0);
         REQUIRE (spec.driverCount <= 8);
-        REQUIRE (juce::String (spec.name) == juce::String (Physics::cabinetNames[(size_t) cabinet]));
+        // The label is the size, then the family the cabinet is called.
+        REQUIRE (juce::String (Physics::cabinetNames[(size_t) cabinet]).endsWith (spec.name));
 
         const auto radius = spec.driver->diameterM * 0.5f;
         REQUIRE (radius < spec.baffleWidthM * 0.5f);
@@ -200,7 +201,12 @@ TEST_CASE ("Physics: every cabinet comes out at the same level")
     {
         const auto& spec = Physics::cabinets[(size_t) cabinet];
 
+        // As it comes, which is how it is chosen on the page: its own speaker, board and back.
         auto settings = settingsFor (cabinet, 0);
+        settings.speaker = Physics::sizeOf (*spec.driver) == Physics::size12 ? Physics::modelIndexOf (*spec.driver) : 0;
+        settings.speaker10 = Physics::sizeOf (*spec.driver) == Physics::size10 ? Physics::modelIndexOf (*spec.driver) : 0;
+        settings.material = spec.material;
+        settings.openBack = spec.backOff;
         settings.mics[0].offsetXCm = spec.positions[0].x * 100.0f;
         settings.mics[0].offsetYCm = spec.positions[0].y * 100.0f;
 
@@ -245,7 +251,7 @@ TEST_CASE ("Physics: every cabinet comes out at the same level")
 
     // Against the 4x12, which is the reference the whole page is calibrated on, and to a
     // decibel: the trims are rounded to a tenth.
-    const auto reference = levels[3];
+    const auto reference = levels[(size_t) Physics::Preset::usTrad];
 
     for (int cabinet = 0; cabinet < Physics::numCabinets; ++cabinet)
     {
@@ -254,7 +260,7 @@ TEST_CASE ("Physics: every cabinet comes out at the same level")
         // Printed every run, so a trim can be re-measured from the output when the model
         // changes rather than found one failure at a time.
         WARN (Physics::cabinets[(size_t) cabinet].name << " is " << offsetDb << " dB from the 4x12");
-        REQUIRE (std::abs (offsetDb) < 1.0f);
+        CHECK (std::abs (offsetDb) < 1.0f);
     }
 }
 
@@ -301,9 +307,9 @@ TEST_CASE ("Physics: a bigger box and more cones change the low end")
     // cone in 50. That is a Qtc difference, not an EQ choice, and it should show up as
     // one cabinet being fuller at 100 Hz than the other.
     const auto small = levelAt (settingsFor (0, 0), 100.0f);
-    const auto big = levelAt (settingsFor (3, 0), 100.0f);
+    const auto big = levelAt (settingsFor (Physics::Preset::usTrad, 0), 100.0f);
     const auto smallReference = levelAt (settingsFor (0, 0), 1000.0f);
-    const auto bigReference = levelAt (settingsFor (3, 0), 1000.0f);
+    const auto bigReference = levelAt (settingsFor (Physics::Preset::usTrad, 0), 1000.0f);
 
     const auto smallDb = 20.0f * std::log10 (small / smallReference);
     const auto bigDb = 20.0f * std::log10 (big / bigReference);
@@ -326,7 +332,7 @@ TEST_CASE ("Physics: moving the microphone changes what it hears")
     // path difference across the baffle puts a comb through the middle of the band at
     // one kilohertz, and a tilt measured against that reads as "less proximity" at the
     // far setting rather than as less proximity.
-    auto closeSettings = settingsFor (1, 0);
+    auto closeSettings = settingsFor (Physics::Preset::usTwin, 0);
     closeSettings.mics[0].distanceCm = 4.0f;
     closeSettings.mics[0].offsetXCm = -18.5f;
 
@@ -386,7 +392,7 @@ TEST_CASE ("Physics: a loud input compresses rather than getting louder forever"
 {
     PhysicalCabinet engine;
     engine.prepare (rate);
-    engine.setSettings (settingsFor (3, 0));
+    engine.setSettings (settingsFor (Physics::Preset::usTrad, 0));
 
     const auto measure = [&engine] (float amplitude)
     {
@@ -424,7 +430,7 @@ TEST_CASE ("Physics: a loud input compresses rather than getting louder forever"
 
 TEST_CASE ("Physics: the room is audible and its tail decays")
 {
-    auto dry = settingsFor (3, 0);
+    auto dry = settingsFor (Physics::Preset::usTrad, 0);
     dry.roomMix = 0.0f;
 
     auto roomy = dry;
@@ -544,7 +550,7 @@ TEST_CASE ("Physics: the box the speaker is bolted into")
 
 TEST_CASE ("Physics: the material is audible and the open back is not a switch")
 {
-    auto settings = settingsFor (3, 0);
+    auto settings = settingsFor (Physics::Preset::usTrad, 0);
 
     const auto points = std::vector<float> { 100.0f, 160.0f, 250.0f, 400.0f, 630.0f, 1000.0f };
 
@@ -583,23 +589,24 @@ TEST_CASE ("Physics: the material is audible and the open back is not a switch")
     const auto closedCombo = combo;
     combo.openBack = true;
 
-    const auto closedLow = levelAt (closedCombo, 80.0f);
-    const auto openLow = levelAt (combo, 80.0f);
+    // Below the speaker's resonance, where the box's air is what the cone is working against.
+    const auto closedLow = levelAt (closedCombo, 60.0f);
+    const auto openLow = levelAt (combo, 60.0f);
     const auto closedMid = levelAt (closedCombo, 500.0f);
     const auto openMid = levelAt (combo, 500.0f);
 
-    WARN ("open combo: 80 Hz " << 20.0f * std::log10 (openLow / closedLow) << " dB, 500 Hz "
+    WARN ("open combo: 60 Hz " << 20.0f * std::log10 (openLow / closedLow) << " dB, 500 Hz "
           << 20.0f * std::log10 (openMid / closedMid) << " dB");
 
-    // The box stops loading the cone, so the bottom goes thin -- that is the sound of an
-    // open back, and the number is a couple of decibels rather than a switch between two
-    // samples.
-    // A close microphone hears the front of the cone; the rear of it is a metre away
-    // round the box, so what comes back is a decibel or two of dipole -- enough to make
-    // the bottom thinner and the lower middle phasey, and not enough to be a second
-    // sound. Both halves of that are asserted: it must move, and it must not move like a
-    // switch between two samples.
-    REQUIRE (20.0f * std::log10 (openLow / closedLow) < -0.05f);
+    // The box stops loading the cone, and the chamber stops holding the pressure the walls ring
+    // with, so the bottom goes thin -- that is the sound of an open back, and the number is a
+    // decibel or so rather than a switch between two samples (-1.2 dB at 60 Hz, measured). A
+    // close microphone hears the front of the cone; the rear of it is most of a metre away
+    // round the box, so what comes back is a fraction of a decibel of dipole -- enough to make
+    // the bottom and the lower middle move differently, and not enough to be a second sound.
+    // Both halves of that are asserted: it must thin, and it must not move like a switch.
+    REQUIRE (20.0f * std::log10 (openLow / closedLow) < -0.3f);
+    REQUIRE (20.0f * std::log10 (openLow / closedLow) > -3.0f);
     REQUIRE (std::abs (20.0f * std::log10 (openLow / closedLow)
                        - 20.0f * std::log10 (openMid / closedMid)) > 0.1f);
 
@@ -635,7 +642,7 @@ TEST_CASE ("Physics: the material is audible and the open back is not a switch")
 
 TEST_CASE ("Physics: six speakers are six speakers")
 {
-    auto settings = settingsFor (3, 0);
+    auto settings = settingsFor (Physics::Preset::usTrad, 0);
 
     std::vector<float> levels;
 

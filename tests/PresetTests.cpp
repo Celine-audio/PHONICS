@@ -1,0 +1,95 @@
+#include "helpers/test_helpers.h"
+
+#include <Parameters.h>
+#include <PluginProcessor.h>
+#include <ui/CabBuilder.h>
+
+#include <catch2/catch_test_macros.hpp>
+#include <catch2/matchers/catch_matchers_floating_point.hpp>
+
+/*
+    The presets are real cabinets, and a real cabinet comes with its speakers, its board and its
+    back. These hold the table to being buildable, choosing one to setting all of what it comes
+    with, and a session from before the table to landing on the cabinet nearest the one it had.
+*/
+
+namespace
+{
+    float valueOf (PluginProcessor& plugin, const char* id)
+    {
+        return plugin.getAPVTS().getRawParameterValue (id)->load();
+    }
+}
+
+TEST_CASE ("Presets: every cabinet can be built as it is", "[presets]")
+{
+    for (int c = 0; c < Physics::numCabinets; ++c)
+    {
+        const auto layout = Physics::layoutFor (c);
+        INFO (Physics::cabinetNames[(size_t) c]);
+
+        // Every cone on the baffle and clear of the others and of the front ports, every port kept.
+        for (int i = 0; i < layout.count; ++i)
+            CHECK (CabBuilder::fits (layout, layout.drivers[(size_t) i].size, layout.drivers[(size_t) i].x,
+                                     layout.drivers[(size_t) i].y, i));
+
+        CHECK (Physics::constrain (layout).portCount == layout.portCount);
+        CHECK (juce::String (Physics::cabinets[(size_t) c].inspiredBy).isNotEmpty());
+    }
+}
+
+TEST_CASE ("Presets: choosing one sets its speakers, its board and its back", "[presets]")
+{
+    PluginProcessor plugin;
+
+    // The AC30: its Alnico Blues, 12 mm birch, the back off.
+    plugin.applyCabinetPreset (Physics::Preset::ukCombo);
+    CHECK_THAT (valueOf (plugin, ParamID::physCabinet), Catch::Matchers::WithinAbs (Physics::Preset::ukCombo, 1.0e-4));
+    CHECK_THAT (valueOf (plugin, ParamID::physSpeaker), Catch::Matchers::WithinAbs (Physics::modelIndexOf (Physics::alnicoBlue), 1.0e-4));
+    CHECK_THAT (valueOf (plugin, ParamID::physMaterial), Catch::Matchers::WithinAbs (Physics::birch12, 1.0e-4));
+    CHECK (valueOf (plugin, ParamID::physBack) > 0.5f);
+    CHECK (valueOf (plugin, ParamID::physCustom) < 0.5f);
+
+    // The 8x10: its tens, poplar, closed -- and the twelve-inch model left where it was.
+    plugin.applyCabinetPreset (Physics::Preset::usSv810);
+    CHECK_THAT (valueOf (plugin, ParamID::physSpeaker10), Catch::Matchers::WithinAbs (Physics::modelIndexOf (Physics::legendBP102), 1.0e-4));
+    CHECK_THAT (valueOf (plugin, ParamID::physSpeaker), Catch::Matchers::WithinAbs (Physics::modelIndexOf (Physics::alnicoBlue), 1.0e-4));
+    CHECK_THAT (valueOf (plugin, ParamID::physMaterial), Catch::Matchers::WithinAbs (Physics::poplar15, 1.0e-4));
+    CHECK (valueOf (plugin, ParamID::physBack) < 0.5f);
+
+    // And the model runs what was chosen.
+    const auto settings = plugin.getPhysicsSettings();
+    CHECK (settings.effectiveLayout().count == 8);
+    CHECK (&Physics::driverForSize (Physics::size10, settings.speaker, settings.speaker10) == &Physics::legendBP102);
+}
+
+TEST_CASE ("Presets: a session from before the table lands on the nearest cabinet", "[presets][state]")
+{
+    // The old table's 4x12 was index 3; a session saved then has no ten-inch model.
+    PluginProcessor source;
+    source.getAPVTS().getParameter (ParamID::physCabinet)->setValueNotifyingHost (
+        source.getAPVTS().getParameter (ParamID::physCabinet)->convertTo0to1 (3.0f));
+
+    auto tree = source.getAPVTS().copyState();
+
+    if (const auto child = tree.getChildWithProperty ("id", ParamID::physSpeaker10); child.isValid())
+        tree.removeChild (child, nullptr);
+
+    juce::MemoryBlock state;
+    juce::AudioProcessor::copyXmlToBinary (*tree.createXml(), state);
+
+    PluginProcessor destination;
+    destination.setStateInformation (state.getData(), (int) state.getSize());
+
+    CHECK_THAT (valueOf (destination, ParamID::physCabinet), Catch::Matchers::WithinAbs (Physics::Preset::usTrad, 1.0e-4));
+
+    // A session saved now keeps its cabinet as it is.
+    PluginProcessor now;
+    now.applyCabinetPreset (Physics::Preset::usTwin);
+    juce::MemoryBlock saved;
+    now.getStateInformation (saved);
+
+    PluginProcessor reopened;
+    reopened.setStateInformation (saved.getData(), (int) saved.getSize());
+    CHECK_THAT (valueOf (reopened, ParamID::physCabinet), Catch::Matchers::WithinAbs (Physics::Preset::usTwin, 1.0e-4));
+}

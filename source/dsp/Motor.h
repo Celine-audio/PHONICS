@@ -40,9 +40,13 @@ public:
         the ring, and raises `peak` to the excursion if it is the highest yet. */
     inline void step (float voltage, float& peak) noexcept;
 
-    /** The pressure this size radiated on the last sample, at a metre: what the room hears
-        of the cabinet, read straight from the ring rather than from any microphone. */
+    /** The pressure one cone of this size radiated on the last sample, at a metre: what the
+        room hears of the cabinet, read straight from the ring rather than from any microphone. */
     float radiatedPressure() const noexcept { return ring[(size_t) newest()]; }
+
+    /** The pressure this size's share of the ports radiated on the last sample, at a metre, per
+        cone: the air the port pushes out, which is not where the cone is. Zero in a sealed box. */
+    float portPressure() const noexcept { return state.portRadiation; }
 
     /** A cone of this size, `delaySamples` from the capsule. */
     float readCone (float delaySamples) const noexcept
@@ -78,6 +82,7 @@ private:
         float boxPressure = 0.0f;
         float portVelocity = 0.0f;
         float lastPortVelocity = 0.0f;
+        float portRadiation = 0.0f;
     };
 
     /** What `build` derives, folded so the sample loop only multiplies. */
@@ -182,13 +187,23 @@ inline void Motor::step (float voltage, float& peak) noexcept
     modal += modes[3].process (acceleration);
     modal += modes[4].process (acceleration);
 
-    // The port is subtracted. Positive velocity here is the cone moving *into* the box --
-    // it is what raises the box's pressure -- so the cone's front radiates the opposite of
-    // the air the port pushes out. Added, the two summed below tuning where they have to
-    // cancel, and a vented box had a shelf where its 24 dB an octave belongs. The cone
-    // keeps its sign so the output's polarity is the input's.
-    auto pressure = (c.sd * acceleration - portAcceleration + c.sd * modal)
-                  * (Physics::airDensity / Dsp::twoPi);
+    // The port radiates from its own mouth, so it is kept apart from the cone: the cone's
+    // pressure goes in the ring, read at each cone's distance, and the port's is handed to the
+    // conductor, which reads it at each port's. It is negated. Positive velocity here is the
+    // cone moving *into* the box -- it is what raises the box's pressure -- so the cone's front
+    // radiates the opposite of the air the port pushes out. Summed with the same sign, the two
+    // added below tuning where they have to cancel, and a vented box had a shelf where its
+    // 24 dB an octave belongs. The cone keeps its sign so the output's polarity is the input's.
+    s.portRadiation = -portAcceleration * (Physics::airDensity / Dsp::twoPi);
+
+    // `held` is zero, and is there for the expression's shape: the port's term used to sit
+    // between the cone's two, and Clang contracts `a * b - c + d * e` into fused multiply-adds
+    // differently from `a * b + d * e`. Without it a sealed box -- whose port term was always
+    // zero -- comes out a last bit different, which the feedback carries for ever (CLAUDE.md,
+    // "The hot loop"). A multiply by zero cannot be folded away, because zero times an
+    // infinity is not zero, so the shape survives the optimiser.
+    const auto held = 0.0f * portAcceleration;
+    auto pressure = (c.sd * acceleration - held + c.sd * modal) * (Physics::airDensity / Dsp::twoPi);
 
     ring[(size_t) write] = coneMassFilter.process (pressure);
     write = (write + 1) & ringMask;

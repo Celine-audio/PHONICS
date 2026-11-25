@@ -97,7 +97,7 @@ TEST_CASE ("Builder: sizes mix, and each is heard", "[builder]")
     settings.mics[0].distanceCm = 20.0f;
 
     auto& layout = settings.layout;
-    layout = Physics::layoutFor (0);   // a 1x12's box
+    layout = Physics::layoutFor (Physics::Preset::lemon);   // a 1x12's box
     layout.widthM = 0.70f;
     layout.heightM = 0.60f;
     layout.count = 2;
@@ -141,7 +141,7 @@ TEST_CASE ("Builder: an empty box is silent rather than broken", "[builder]")
 {
     auto settings = dry();
     settings.customLayout = true;
-    settings.layout = Physics::layoutFor (0);
+    settings.layout = Physics::layoutFor (Physics::Preset::lemon);
     settings.layout.count = 0;
 
     const auto out = render (settings);
@@ -188,7 +188,7 @@ TEST_CASE ("Builder: a built cabinet survives the session", "[builder][state]")
 {
     PluginProcessor source;
 
-    auto layout = Physics::layoutFor (0);
+    auto layout = Physics::layoutFor (Physics::Preset::lemon);
     layout.widthM = 0.55f;
     layout.count = 2;
     layout.drivers[0] = { Physics::size8, -0.12f, 0.05f };
@@ -268,7 +268,7 @@ TEST_CASE ("Builder: the processor runs what was built", "[builder][audio]")
     PluginProcessor plugin;
     plugin.prepareToPlay (rate, 512);
 
-    auto layout = Physics::layoutFor (3);
+    auto layout = Physics::layoutFor (Physics::Preset::usTrad);
     layout.count = 1;
     layout.drivers[0] = { Physics::size8, 0.0f, 0.0f };
     plugin.setCustomLayout (layout);

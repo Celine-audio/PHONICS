@@ -14,7 +14,6 @@ namespace Physics
         float qtc = 0.0f;
         float complianceEquivalentLitres = 0.0f;
         float f3Hz = 0.0f;
-        float portLengthMm = 0.0f;
     };
 
     /** For the driver actually in the box: the chosen twelve-inch for a cabinet that
@@ -42,17 +41,8 @@ namespace Physics
 
         if (cabinet.tuningHz > 0.0f)
         {
+            // The tuning is the ports' own (`portTuningHz`): what the box is, rather than a target.
             result.boxResonanceHz = cabinet.tuningHz;
-
-            // The port's air mass against the box's compliance. Reported as the length
-            // a duct of the obvious diameter would need.
-            const auto wb = 2.0f * juce::MathConstants<float>::pi * cabinet.tuningHz;
-            const auto map = 1.0f / (wb * wb * cab);
-            const auto diameter = 0.075f;
-            const auto area = juce::MathConstants<float>::pi * diameter * diameter * 0.25f;
-            const auto length = juce::jmax (0.02f, map * area / airDensity);
-
-            result.portLengthMm = length * 1000.0f;
             result.qtc = 0.0f;
             result.f3Hz = cabinet.tuningHz * 0.85f;
         }

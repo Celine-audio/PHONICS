@@ -42,6 +42,12 @@ void PhysicalCabinet::CloseMic::reset() noexcept
         tap.delaySamples = juce::jmax (3.0f, tap.delaySamples);
     }
 
+    for (auto& port : portTaps)
+    {
+        port.gain = 0.0f;
+        port.delaySamples = juce::jmax (3.0f, port.delaySamples);
+    }
+
     walls.reset();
     rear.lpState = 0.0f;
     capsule.reset();
@@ -68,6 +74,12 @@ void PhysicalCabinet::CloseMic::landOnTargets() noexcept
         tap.pattern = tap.targetPattern;
         tap.delaySamples = juce::jmax (3.0f, tap.targetDelay);
     }
+
+    for (auto& port : portTaps)
+    {
+        port.gain = port.targetGain;
+        port.delaySamples = juce::jmax (3.0f, port.targetDelay);
+    }
 }
 
 //==============================================================================
@@ -81,6 +93,10 @@ void PhysicalCabinet::prepare (double newSampleRate)
 
     for (auto& motor : motors)
         motor.prepare (motorRing);
+
+    portRing.assign ((size_t) motorRing, 0.0f);
+    portMask = motorRing - 1;
+    portWrite = 0;
 
     room.prepare (sampleRate);
 
@@ -111,6 +127,9 @@ void PhysicalCabinet::resetModel() noexcept
 {
     for (auto& motor : motors)
         motor.reset();
+
+    std::fill (portRing.begin(), portRing.end(), 0.0f);
+    portWrite = 0;
 
     inputHighPass.reset();
 
@@ -416,9 +435,12 @@ void PhysicalCabinet::rebuildMotors() noexcept
             referenceMotor = s;
         }
 
-        motor.build (Physics::driverForSize (s, current.speaker), cones, totalCones,
+        motor.build (Physics::driverForSize (s, current.speaker, current.speaker10), cones, totalCones,
                      layout, current.openBack, sampleRate);
     }
+
+    // Ports only work in a closed box (see Motor::build): with the back off there are none to hear.
+    activePorts = layout.tuningHz > 0.0f && ! current.openBack ? juce::jlimit (0, Physics::maxLayoutPorts, layout.portCount) : 0;
 
     inputHighPass = Dsp::Biquad::highPass (7.0f, 0.7f, sampleRate);
 }
@@ -455,7 +477,16 @@ void PhysicalCabinet::rebuildRoom() noexcept
     shape.cabX = current.cabX;
     shape.cabY = current.cabY;
     shape.cabAngleDegrees = current.cabAngleDegrees;
-    shape.cabTiltDegrees = current.cabTiltDegrees;
+    // A slanted front aims the cones on it upwards, which the room hears as the cabinet leaning
+    // back by that much over its share of the cones. Straight, the term is an exact zero.
+    auto slanted = 0;
+
+    for (int i = 0; i < layout.count; ++i)
+        if (Physics::slantSetbackM (layout, layout.drivers[(size_t) i].y) > 0.0f)
+            ++slanted;
+
+    shape.cabTiltDegrees = current.cabTiltDegrees
+                         + layout.slantDegrees * (float) slanted / (float) juce::jmax (1, layout.count);
     shape.cabWidthM = layout.widthM;
     shape.cabDepthM = layout.depthM;
     shape.pair = current.roomMicMode != 0;
@@ -528,9 +559,14 @@ void PhysicalCabinet::rebuildMicGeometry (int slot) noexcept
         const auto& position = layout.drivers[(size_t) d];
         tap.motor = juce::jlimit (0, Physics::numSizes - 1, position.size);
 
+        // A cone on a slanted front is set back by the slant, and faces up by it. Below the
+        // slant, and on a straight front, the setback is an exact zero and the arithmetic is the
+        // one it always was.
+        const auto setback = Physics::slantSetbackM (layout, position.y);
+
         const auto dx = offset.x - position.x;
         const auto dy = offset.y - position.y;
-        const auto dz = depth;
+        const auto dz = depth + setback;
         const auto distance = std::sqrt (dx * dx + dy * dy + dz * dz);
 
         // The wave arrives travelling from the cone to the capsule. A microphone pointed
@@ -549,7 +585,15 @@ void PhysicalCabinet::rebuildMicGeometry (int slot) noexcept
         // A cone is a piston only on axis. Away from it, the top octaves leave in a
         // narrower beam, so what the capsule hears from across the baffle is duller than
         // what it hears from the cone in front of it.
-        const auto beaming = juce::jlimit (0.04f, 1.0f, dz / distance);
+        auto onAxis = dz / distance;
+
+        if (setback > 0.0f)
+        {
+            const auto slant = juce::degreesToRadians (layout.slantDegrees);
+            onAxis = (dz * std::cos (slant) + dy * std::sin (slant)) / distance;
+        }
+
+        const auto beaming = juce::jlimit (0.04f, 1.0f, onAxis);
         const auto corner = juce::jlimit (900.0f, 20000.0f, 20000.0f * std::pow (beaming, 1.8f));
 
         tap.targetLp = Dsp::onePoleCoefficient (corner, sampleRate);
@@ -561,6 +605,48 @@ void PhysicalCabinet::rebuildMicGeometry (int slot) noexcept
     // overall makeup, from the sum of what is arriving rather than from the nearest cone
     // -- a microphone pulled back off a 4x12 hears four cones instead of one.
     mic.levelCompensation = juce::jlimit (0.08f, 14.0f, 1.0f / juce::jmax (1.0e-4f, totalGain * 0.05f));
+
+    // The ports. Each carries its share of the ports' air -- its conductance, area over
+    // effective length, against all of theirs -- from its own mouth: a front port at its place
+    // on the baffle, set back by the slant if it is on it; a back one round the box, as the rear
+    // of the cone is, and with the capsule's back towards it. Not in the level compensation:
+    // the port is the bottom octave, and a preamp is not turned down for a bass note.
+    auto conductance = 0.0f;
+
+    for (int i = 0; i < activePorts; ++i)
+        conductance += layout.ports[(size_t) i].areaM2() / Physics::portEffectiveLength (layout.ports[(size_t) i]);
+
+    for (int i = 0; i < Physics::maxLayoutPorts; ++i)
+    {
+        auto& tap = mic.portTaps[(size_t) i];
+
+        if (i >= activePorts || conductance <= 0.0f)
+        {
+            tap.targetGain = 0.0f;
+            continue;
+        }
+
+        const auto& port = layout.ports[(size_t) i];
+        const auto share = port.areaM2() / Physics::portEffectiveLength (port) / conductance;
+
+        if (port.rear)
+        {
+            const auto path = layout.depthM + 0.5f * layout.widthM + depth;
+            tap.targetGain = share / juce::jmax (0.05f, path) * (1.0f - 0.6f * polar);
+            tap.targetDelay = juce::jmax (3.0f, path / Physics::speedOfSound * (float) sampleRate);
+            continue;
+        }
+
+        const auto dx = offset.x - port.x;
+        const auto dy = offset.y - port.y;
+        const auto dz = depth + Physics::slantSetbackM (layout, port.y);
+        const auto distance = juce::jmax (0.01f, std::sqrt (dx * dx + dy * dy + dz * dz));
+        const auto cosIncidence = juce::jlimit (-1.0f, 1.0f, -(dx / distance) * axisX - (dz / distance) * axisZ
+                                                              - (dy / distance) * axisY);
+
+        tap.targetGain = share / distance * ((1.0f - polar) + polar * cosIncidence);
+        tap.targetDelay = juce::jmax (3.0f, distance / Physics::speedOfSound * (float) sampleRate);
+    }
 }
 
 //==============================================================================
@@ -590,9 +676,32 @@ float PhysicalCabinet::readCones (CloseMic& mic, const Dsp::Ramps& ramps) noexce
     return sum;
 }
 
+float PhysicalCabinet::readPorts (CloseMic& mic, const Dsp::Ramps& ramps) noexcept
+{
+    auto sum = 0.0f;
+    const auto newest = (portWrite - 1) & portMask;
+
+    for (int i = 0; i < activePorts; ++i)
+    {
+        auto& tap = mic.portTaps[(size_t) i];
+
+        tap.delaySamples += ramps.delay * (tap.targetDelay - tap.delaySamples);
+        tap.gain += ramps.gain * (tap.targetGain - tap.gain);
+
+        sum += Dsp::readLinear (portRing.data(), newest, portMask, juce::jmax (3.0f, tap.delaySamples)) * tap.gain;
+    }
+
+    return sum;
+}
+
 float PhysicalCabinet::capture (CloseMic& mic, float chamberPressure, const Dsp::Ramps& ramps) noexcept
 {
     auto microphone = readCones (mic, ramps);
+
+    // A sealed box has no ports, and its sum is left exactly as it was.
+    if (activePorts > 0)
+        microphone += readPorts (mic, ramps);
+
     microphone = mic.walls.addTo (microphone, chamberPressure);
 
     //----------------------------------------------------------------------
@@ -676,6 +785,20 @@ void PhysicalCabinet::process (const float* input, float* left, float* right, in
             const auto share = (float) motor.cones() / (float) totalCones;
             chamberPressure += motor.boxPressure() * share;
             radiated += motor.radiatedPressure() * share;
+        }
+
+        // The ports' air, all of it, into its ring; the room hears it with the cones.
+        if (activePorts > 0)
+        {
+            auto ports = 0.0f;
+
+            for (const auto& motor : motors)
+                if (motor.cones() > 0)
+                    ports += motor.portPressure() * (float) motor.cones();
+
+            portRing[(size_t) portWrite] = ports;
+            portWrite = (portWrite + 1) & portMask;
+            radiated += ports / (float) totalCones;
         }
 
         //----------------------------------------------------------------------

@@ -196,9 +196,11 @@ Scene::Point Stage::closeMicAxis (const StageArt::Pose& pose, int slot) const
 
 Scene::Point Stage::closeFootprint (const StageArt::Pose& pose, int slot) const
 {
+    // On the cloth, which on a slanted front's upper half is set back by the slant.
     const auto offset = settings.microphoneOffset (slot);
 
-    return StageArt::cabinetPoint (pose, offset.x, 0.5f * layout.depthM, 0.5f * layout.heightM + offset.y);
+    return StageArt::cabinetPoint (pose, offset.x, 0.5f * layout.depthM - Physics::slantSetbackM (layout, offset.y),
+                                   0.5f * layout.heightM + offset.y);
 }
 
 Scene::Point Stage::closeAimLanding (const StageArt::Pose& pose, int slot) const
@@ -209,7 +211,8 @@ Scene::Point Stage::closeAimLanding (const StageArt::Pose& pose, int slot) const
     const auto& mic = settings.mics[(size_t) slot];
     const auto cosine = juce::jmax (0.05f, std::cos (juce::degreesToRadians (mic.angleDegrees))
                                           * std::cos (juce::degreesToRadians (mic.elevationDegrees)));
-    const auto gap = juce::jmax (0.0f, mic.distanceCm * 0.01f - layout.grilleDepthM);
+    const auto gap = juce::jmax (0.0f, mic.distanceCm * 0.01f - layout.grilleDepthM
+                                       + Physics::slantSetbackM (layout, settings.microphoneOffset (slot).y));
 
     return add (closeMicPoint (pose, slot), closeMicAxis (pose, slot), gap / cosine);
 }
@@ -449,7 +452,8 @@ void Stage::paint (juce::Graphics& g)
     if (frontTurnedAway)
         drawCloseMics (g, pose, P, 1.0f - e);
 
-    StageArt::drawCabinet (g, pose, layout, P, settings.openBack);
+    const auto& board = Physics::materials[(size_t) juce::jlimit (0, Physics::numMaterials - 1, settings.material)];
+    StageArt::drawCabinet (g, pose, layout, P, settings.openBack, board.thicknessM);
 
     if (! frontTurnedAway)
         drawCloseMics (g, pose, P, 1.0f - e);

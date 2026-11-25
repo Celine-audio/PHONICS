@@ -151,6 +151,95 @@ A microphone recording in a room is the convolution chain **source → speaker r
 
 Caveats: arXiv entries are preprints whose claims may still change before peer review. Vendor- and lab-hosted PDFs (Klippel, Geddes, Allen) are author reprints; official versions live in JAES/AES E-Library. The IEC 61094 overview page is a third-party summary, not the standard text itself.
 
+## Data sources
+
+The numbers the model is built from, where each came from, and what was not found. Read on
+2026-11-25. Each entry in `source/physics/Drivers.h` and `source/physics/Microphones.h` says the same
+in its own comment, figure by figure: PUBLISHED (as printed by the maker), DERIVED (from published
+figures), CURVE (read off the maker's response curve) or ESTIMATE (not published; chosen to sit
+with what is).
+
+### Speakers
+
+| Model in PHONICS | Speaker | What the maker publishes | Source |
+| --- | --- | --- | --- |
+| Vintage | Celestion Vintage 30, 8 ohm | Fs 75 Hz, Re 7.3 ohm, 100 dB, 70 Hz-5 kHz, response curve | [celestion.com/products/vintage-30](https://celestion.com/products/vintage-30) and its PDF |
+| Greenback | Celestion G12M Greenback, 8 ohm | Fs 75 Hz, Re 6.7 ohm, 98 dB, 75 Hz-5 kHz | [celestion.com/product/g12m-greenback](https://celestion.com/product/g12m-greenback/) |
+| Creamback | Celestion G12M-65 Creamback, 8 ohm | Fs 75 Hz, Re 6.7 ohm, 97 dB, 75 Hz-5 kHz | [celestion.com/product/g12m-65-creamback](https://celestion.com/product/g12m-65-creamback/) |
+| Stage | Celestion G12K-100, 8 ohm | Fs 85 Hz, Re 7.0 ohm, 99 dB | celestion.com, G12K-100 page |
+| American | Jensen C12N, 8 ohm | Full Thiele-Small set: Fs 113 Hz, Re 6.05 ohm, Le 0.9 mH, Qms 7.52, Qes 1.25, Qts 1.02, Mms 29.9 g, Cms 66 µm/N, Sd 490.9 cm², Vas 22.6 L, Bl 10.46 Tm, Xmax ±1 mm, 97.7 dB | [jensentone.com/vintage-ceramic/c12n](https://www.jensentone.com/vintage-ceramic/c12n) |
+| Smooth | (ET65) | Nothing found | -- |
+| Blue | Celestion Blue (the Alnico Blue, T.530, in the Vox AC30), 8 ohm | Fs 75 Hz, Re 6.4 ohm, 100 dB, 75 Hz-5 kHz, 15 W | [celestion.com/product/celestion-blue](https://celestion.com/product/celestion-blue/) |
+| Blackface | Jensen C12K, 8 ohm (Fender '65 Deluxe and Twin Reverb reissues) | Full set: Fs 115 Hz, Re 6.75 ohm, Le 0.84 mH, Qms 16.4, Qes 0.90, Qts 0.82, Mms 33.4 g, Cms 57 µm/N, Sd 490.9 cm², Vas 19.6 L, Bl 13.7 Tm, Xmax ±1 mm, 99 dB | [jensentone.com/vintage-ceramic/c12k](https://www.jensentone.com/vintage-ceramic/c12k) |
+| Deep 10 | Eminence Legend BP102, 8 ohm | Full set: Fs 35 Hz, Re 5.59 ohm, Le 0.83 mH, Qms 5.36, Qes 0.47, Qts 0.43, Vas 91.2 L, Cms 0.54 mm/N, Bl 10 Tm, Mms 38 g, Xmax 6.2 mm, Sd 334.5 cm², 91.8 dB, 40 Hz-2 kHz. Eminence names it the direct replacement for the Ampeg SVT-810E's drivers | Eminence datasheet `LEGEND_BP102-8.pdf` (toutlehautparleur.com) |
+| Vintage 8 | Jensen C8R, 8 ohm | Full set: Fs 126 Hz, Re 6.73 ohm, Le 0.43 mH, Qms 10.29, Qes 2.18, Qts 1.8, Mms 9 g, Cms 176 µm/N, Sd 213.8 cm², Vas 11.4 L, Bl 4.7 Tm, Xmax ±1 mm, 93 dB | [jensentone.com/vintage-ceramic/c8r](https://www.jensentone.com/vintage-ceramic/c8r) |
+| Bass 10 | Eminence Legend B102, 8 ohm | Full set (rev. 2005 sheet): Fs 48 Hz, Re 6.89 ohm, Le 0.67 mH, Qms 5.31, Qes 0.42, Qts 0.39, Vas 65 L, Cms 0.40 mm/N, Bl 11.8 Tm, Mms 28 g, Xmax 3.0 mm, Sd 344.9 cm², 93 dB, 44 Hz-4 kHz, response curve | Eminence datasheet `LEGEND_B102-8.pdf` (as hosted by retailers; the eminence.com URLs tried returned 404) |
+| Bass 15 | Eminence Legend B15, 8 ohm | Full set (form 96180): Fs 40 Hz, Re 6.55 ohm, Le 0.51 mH, Qes 0.47, Qms 11.44, Qts 0.45, Vas 215.1 L, Cms 0.21 mm/N, Bl 16.2 Tm, Mms 74 g, Sd 856.34 cm², 102 dB, 48 Hz-4 kHz, Xmax printed as 0.3 mm, response curve | [pispeakers.com/Components/LegendB15.pdf](https://pispeakers.com/Components/LegendB15.pdf) |
+
+What is not published, and so is an estimate: the Celestions' Mms, Qts, Le, Bl and Xmax (Celestion
+prints only Fs, Re and sensitivity on its pages); all of the ET65's figures; every speaker's breakup
+frequency, breakup Q and top roll-off, except where they are read off a printed curve (the
+Vintage 30, the B102 and the B15). The B15's printed Xmax of 0.3 mm is taken as 3 mm, which is what
+the B102 prints on the same series' sheet: at 0.3 mm the model would compress at a whisper. The
+older B102 sheet (form 96167) prints a different set (Re 5.66, Qts 0.23, Bl 13.76); the newer one
+is used.
+
+### Cabinets
+
+Every preset is a real cabinet. PUBLISHED means the maker's page, manual or chart, or (marked)
+retailers quoting it; DERIVED means worked out from published figures; ESTIMATE means not found.
+Internal volumes are DERIVED for all of them: the outside size less the panels' thickness, the
+slant's wedge, and for a combo an estimated chassis.
+
+| Preset | Cabinet | Published | Estimated | Sources |
+| --- | --- | --- | --- | --- |
+| 1x12 Lemon | Orange PPC112 | 550 × 450 × 290 mm (W×H×D), 18 mm birch ply, closed, Vintage 30 | speaker place | Thomann, Reverb, Adorama listings |
+| 1x12 US Deluxe | Fender '65 Deluxe Reverb | 24.5 × 17.5 × 9.5 in, birch ply, open back (Fender), Jensen C12K | ply thickness (5/8 in, the Twin's), chassis 5 L, back openness | fender.com, Sweetwater |
+| 2x12 UK Combo | Vox AC30 | 702 × 556 × 265 mm (C2X), 12 mm birch (hand-wired), two Alnico Blues, open back | chassis 10 L, back openness, speaker places | zZounds, voxamps.co.uk (rate-limited), Musician's Friend |
+| 2x12 US Twin | Fender '65 Twin Reverb | 26.5 × 19.87 × 10.5 in, 7-ply 5/8 in birch, two C12K, open back | chassis 8 L, back openness | fender.com, Adorama |
+| 2x12 ZLA VS | Zilla vertical angled 2x12 (Big Block) | 620 × 700 × 360 mm, 280 mm deep at the top (slant 12.9°, DERIVED) | board (15 mm birch: only the Panhead is 18 mm), speakers (V30) | [zillacabs.com/vertical-cabinets](https://www.zillacabs.com/vertical-cabinets) |
+| 2x12 ZLA Fat | Zilla Fatboy 2x12 | 760 × 470 × 360 mm, closed | board, speakers | [zillacabs.com/fatboy](https://www.zillacabs.com/fatboy) |
+| 4x12 US Trad / Slant | Mesa Rectifier Traditional | 29 7/8 × 30 1/4 × 14 1/4 in (slant), marine grade Baltic birch, four V30, closed | slant angle 12°, the straight's size = the slant's | legacy.mesaboogie.com (now redirects), gibson.com, Guitar Center |
+| 4x12 US OS / Slant | Mesa Rectifier Standard (oversized) | 30 1/8 × 32 7/8 × 14 1/4 in (slant) | as the Traditional | gibson.com, Guitar Center |
+| 1x15 Brit DBS | Marshall DBS 7115 | 300 W, 8 ohm (1994-2000); DBS cabinets ported, "highest grade birch ply" | size (the earlier DBS 7015's 606 × 606 × 370 mm), driver (Legend B15 stands in), tuning 45 Hz, two 3 in ports | Marshall DBS 7200 and 7400 handbooks (archive.org) |
+| 1x15 MB | Markbass Standard 151HR | 593 × 598 × 483 mm, 400 W, 8 ohm, 40 Hz-20 kHz, rear ported; 18 mm plywood and a B&C neo 15 (retailers) | driver (Legend B15 stands in), tuning 40 Hz, one 4 in port | markbass.it, Musician's Friend, Imuso |
+| 2x15 Brit DBS | Marshall DBS 7215 | 1000 × 698 × 489 mm (H×W×D), 600 W, 4 ohm, ported | driver (B15), tuning 40 Hz, two 4 in ports | Marshall DBS 7400 handbook |
+| 4x10 Brit DBS | Marshall DBS 7410 | 698 × 698 × 380 mm, 800 W, 4 ohm, ported, horn | driver (Legend B102), tuning 50 Hz, two 9 cm ports | Marshall DBS 7400 handbook |
+| 4x10 US SV | Ampeg SVT-410HLF | 24 × 30 × 19 in (retailers), 15 mm poplar ply, four Eminence tens + horn, 3-hole front port, 500 W | driver (Legend BP102), tuning 45 Hz, ports 8 cm | Ampeg Classic Series chart, Sweetwater, GAK |
+| 6x10 US SV | Ampeg SVT-610HLF | 24 × 40 × 16 in (retailers), 15 mm poplar, six tens + horn, 3-hole front port, 53 Hz-18 kHz ±3 dB | driver, tuning 50 Hz, ports 8 cm | Ampeg chart and manual |
+| 8x10 US SV | Ampeg SVT-810E | 26 × 48 × 16 in (retailers), 15 mm poplar, eight tens, sealed in pairs | driver (Legend BP102, Eminence's named replacement) | ampeg.com, Ampeg chart |
+
+Horns and tweeters are not modelled. Cone places and port places are read from photographs.
+
+### Microphones
+
+| Model in PHONICS | Microphone | What the maker publishes, as used | Source |
+| --- | --- | --- | --- |
+| Dynamic 1 | Shure SM57 | Cardioid, 40 Hz-15 kHz, response curve | [shure.com, SM57](https://www.shure.com/en-US/products/microphones/sm57) |
+| Ribbon 1 | Beyerdynamic M 160 | Hypercardioid, 40 Hz-18 kHz, 25 dB rejection at 110° (the polar value 0.745 puts its null there) | [beyerdynamic.com, M 160](https://north-america.beyerdynamic.com/m-160.html) |
+| Condenser 1 | Rode NT1 | Cardioid, one-inch capsule, 20 Hz-20 kHz | [rode.com, NT1](https://rode.com/en-au/products/nt1) |
+| Condenser 2 | Neumann TLM 102 | Cardioid, 20 Hz-20 kHz, body 52 mm across, a slight lift around 10 kHz | [neumann.com, TLM 102](https://www.neumann.com/en-en/products/microphones/tlm-102/) |
+| Dynamic 2 | Sennheiser e 609 | Supercardioid (the textbook null at 126°, a polar value of 0.63) | sennheiser.com |
+| Condenser 3 | AKG C414 | Cardioid setting, extended top | akg.com |
+| Condenser 4, 5 | Neumann U 47 / U 47 fet | Large capsule, cardioid | neumann.com |
+| Condenser 6 | Neumann U 87 Ai | Cardioid setting, 20 Hz-20 kHz, body 56 mm across | [neumann.com, U 87 Ai](https://www.neumann.com/en-en/products/microphones/u-87-ai/) |
+| Ribbon 2 | Royer R-121 | Figure-of-eight, 30 Hz-15 kHz ±3 dB | [royerlabs.com, R-121](https://royerlabs.com/r-121) |
+
+What no maker publishes, and so is an estimate for every microphone: the diaphragm resonance's Q,
+the proximity strength (beyond the pattern), and how much of the body's diffraction reaches the
+capsule. The lift's frequency and size and the low and high corners are read off each maker's
+response curve.
+
+### Ports and panels
+
+The port's end correction, 0.85 of the equivalent radius at the flanged mouth and 0.61 at the free
+inner end (1.46 in all), and the Helmholtz tuning from area over effective length against the volume,
+are the textbook figures (Beranek, *Acoustics*; Kinsler et al., *Fundamentals of Acoustics*). The
+ported presets' bores (four and five inches) and places are typical of the cabinets they stand for,
+not one maker's drawing; their lengths are solved from the tunings. A wall is modelled as a plate's
+acceleration under a pressure -- stiffness controlled below its first mode, mass controlled above --
+which is a resonant second-order high-pass, at the clamped-plate mode of `MaterialSpec::firstModeHz`.
+
 ## Open Questions
 
 - Peer-reviewed status of the 2025 neural acoustic field papers (2507.06826, 2509.15210) was not confirmed; check their venue before relying on them.

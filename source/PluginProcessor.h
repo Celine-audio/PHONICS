@@ -104,6 +104,11 @@ public:
         moved from there, so a preset is where you start, not a lock. */
     void applyPlacementPreset (int index);
 
+    /** Chooses a cabinet preset as the page does: the box, and with it what the cabinet it is drawn
+        from comes with -- its speakers' model, its board and its back. A host moving the cabinet
+        parameter alone changes only the box. */
+    void applyCabinetPreset (int index);
+
     /** The layout the model runs on now: the built one or the preset's. Message thread. */
     Physics::CabinetLayout getEffectiveLayout() const noexcept { return getPhysicsSettings().effectiveLayout(); }
 

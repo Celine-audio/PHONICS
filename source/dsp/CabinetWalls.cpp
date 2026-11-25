@@ -43,8 +43,17 @@ void CabinetWalls::build (const Physics::MaterialSpec& material, const Physics::
     // than as a whistle. So the Q is the loss factor's, capped well short of narrow.
     const auto q = juce::jlimit (1.5f, 5.0f, 0.12f / juce::jmax (0.005f, material.lossFactor));
 
-    panels[0].filter.setShape (Dsp::Biquad::bandPass (baffleHz, q, sampleRate));
-    panels[1].filter.setShape (Dsp::Biquad::bandPass (sideHz, q * 0.8f, sampleRate));
+    // What a plate driven by a pressure does, as its acceleration -- which is what radiates.
+    // Below its first mode it is stiffness controlled: it moves with the pressure, and its
+    // acceleration rises with the square of frequency, as the cone's does. At the mode it rings,
+    // by its Q. Above it, it is mass controlled, and its acceleration follows the pressure. That
+    // is a resonant second-order high-pass. It used to be a band-pass, which falls only 6 dB an
+    // octave below the mode: against a cone falling twelve, the walls of a box rose to twenty or
+    // forty decibels over the cone in the bottom octave -- loudest at a vented box's tuning, where
+    // the cone barely moves and the chamber's pressure is greatest -- and were most of what a
+    // close microphone heard down there.
+    panels[0].filter.setShape (Dsp::Biquad::highPass (baffleHz, q, sampleRate));
+    panels[1].filter.setShape (Dsp::Biquad::highPass (sideHz, q * 0.8f, sampleRate));
 
     const auto gain = std::pow (10.0f, material.gainDb / 20.0f);
     panels[0].targetGain = gain;
@@ -64,6 +73,9 @@ void CabinetWalls::build (const Physics::MaterialSpec& material, const Physics::
     const auto w0 = Dsp::twoPi * baffleHz;
     const auto ratio = std::pow (10.0f, -7.0f / 20.0f);
 
+    // The high-pass peaks at its Q at the mode, where a band-pass peaked at one, so the scale is
+    // divided by it to keep the ring at those seven decibels; below the mode the wall then sits at
+    // a constant -7 dB less the Q under the cone, moving with it.
     panelScale = ratio * boxCompliance * w0 * w0 * Physics::airDensity
-               / (Dsp::twoPi * juce::jmax (0.05f, panels[0].targetGain));
+               / (Dsp::twoPi * juce::jmax (0.05f, panels[0].targetGain) * q);
 }

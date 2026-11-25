@@ -97,7 +97,13 @@ to override; the option is cached, so a build folder keeps the answer it was fir
 | ROOM's inspector: the room, the cabinet's place, the room microphones | `source/ui/RoomList` |
 | The microphone families, short names and patterns, as the page words them | `source/ui/MicCatalog` |
 | PHONICS's look for menus, fields, buttons and the kit's windows | `source/ui/PluginLookAndFeel`, `source/PluginHouseOverrides.h` |
-| The cab builder | `source/ui/CabBuilder` |
+| The cab builder: the front and side elevations, where speakers and front ports are moved | `source/ui/CabBuilder` |
+| The cabinet column's grid, shared so its sections line up | `source/ui/CabinetColumn.h` |
+| ENCLOSURE: size, front (straight or slanted), back, panels | `source/ui/EnclosurePanel` |
+| The speakers as a sheet: size, model, position, add and remove | `source/ui/DriverList` |
+| The ports as a sheet: shape, size, length, position, panel, add and remove | `source/ui/PortList` |
+| TECHNICAL: the figures the cabinet comes out to, and the excursion meter | `source/ui/TechnicalPanel` |
+| Where each driver's and microphone's numbers come from | `source/physics/Drivers.h`, `source/physics/Microphones.h`, `RESEARCH.md` ("Data sources") |
 | Small controls, fonts, the page's spacing (`Ui::Space`) | `source/ui/Controls`, `source/ui/Style` |
 | The window | `source/PluginEditor` — toolbar and a canvas scaled as a whole; layout and wiring only |
 | This plugin's own colours | `source/PluginThemeRoles.h` (the roles) and `source/PluginTheme.h` (the accessors) |
@@ -168,17 +174,32 @@ profiler with extra steps, and the reason to have it is gone.
 3. **Cone acceleration**, which is what radiates pressure: `p = ρ0·Sd·a / 2πr`. Velocity
    and displacement are integrated out of it for the excursion meter and the stiffness
    curve, and nothing else needs them.
-4. **The box**, vented or sealed. A port is a Helmholtz resonator with its own tuning and
-   its own losses; on the 1x15, the 2x15 and the 10s it is most of what the low end
-   *is*.
+4. **The box**, vented or sealed. A port is a Helmholtz resonator with its own losses; on
+   the ported bass cabinets it is most of what the low end *is*. **The tuning is never
+   a number of its own**: it is what the ports' geometry comes out to in this box
+   (`Physics::portTuningHz` -- area over the length plus its end corrections, against the
+   volume), so a port is built the way a real one is. The port's air **radiates from its own
+   mouth**: the motor hands its port's pressure to the conductor rather than adding it to the
+   cone's ring, every port reads one shared ring (`portRing`) in proportion to its
+   conductance, and each microphone hears a front port at its own distance and angle and a
+   back one round the box. A close microphone over a front port hears the tuning; one over a
+   cone on a back-ported box hears the cone's notch there, as a real one does. **With the back
+   off, the ports do nothing**: a port is the air in the tube against the air the box holds,
+   and an open box holds none, so `Motor::build` leaves them out and the open back is the leak.
+   The page greys the port sheet and keeps the ports for when the back goes on again; a test
+   holds an open box with ports and without them to the same output, sample for sample.
 5. **Five cone breakup modes** as high-Q resonances on top of the piston — a cone is not
    rigid, and without them every cabinet has the same upper midrange.
 6. **The box's walls**, ringing. The chamber's pressure pushes on the baffle and on the
    side, and each wall is a plate with its own fundamental — the clamped-plate formula in
    `MaterialSpec::firstModeHz`, from the material's E, density and thickness against this
-   cabinet's own dimensions. `CabinetWalls::build` turns that into a band-pass per wall and
-   sets their level from the box's compliance rather than by ear, so a 4x12
-   in birch rings at 375 Hz and the same 4x12 in MDF rings lower and quieter. A back that
+   cabinet's own dimensions. `CabinetWalls::build` turns that into a resonant second-order
+   **high-pass** per wall -- a plate's acceleration under a pressure: stiffness controlled and
+   rising with ω² below its mode, ringing at it, mass controlled above -- and sets their level
+   from the box's compliance rather than by ear, so a 4x12 in birch rings at 375 Hz and the
+   same 4x12 in MDF rings lower and quieter. It was a band-pass, which falls only 6 dB an octave
+   below the mode; against a cone falling twelve, the walls rose to twenty or forty decibels
+   over the cone in the bottom octave and were most of what a close microphone heard there. A back that
    is off is a **resistance across the compliance** (the cone stops being loaded) plus a
    **rear path**: the cone's own pressure, read from the ring a millisecond and a half
    later, low-passed, inverted and scaled by how open the hole is. Close-miked that is a
@@ -208,10 +229,17 @@ the most cones (`referenceMotor`, the twelve on a tie).
 
 Two halves, because miking and building are separate jobs: **MIC & ROOM** on the left,
 **CABINET** on the right. No section letters or step numbers: the titles are the names.
-The window is a canvas of the design's own size, 1500 by 860 under the kit's 45 px toolbar,
+The window is a canvas of the design's own size, 1620 by 741 under the kit's 45 px toolbar,
 scaled as a whole (`PluginEditor::resized`), so every position in `source/ui` is a pixel of
-the design and nothing re-lays itself out. The page is 1480 by 795, 12 px in from the
-window's edges.
+the design and nothing re-lays itself out. The page is 1600 by 676, 12 px in from the
+window's edges. It was 1500 by 860 and read as too tall, with the cabinet's column spread thin:
+the width went to that column, and **the height is now what the column needs** -- its four
+sections a margin apart (`static_assert` in `PhysicsPanel.cpp`) -- so the right half has no
+empty band and the stage is shorter.
+
+**It opens big.** There is a great deal on the page, so the window's first size
+(`PluginEditor::defaultWindowSize`) is 85% of the screen's free area at the design's aspect,
+between the design's size and 1.4 times it; once the user sizes it, the session keeps their size.
 
 **The spacing is `Ui::Space`** (`source/ui/Style.h`): outer 12, gutter 8, inner 8, cell 4,
 row 22, section header 18. Nothing on the page places itself with a spacing literal of its
@@ -219,13 +247,39 @@ own, so a margin on the left half is the margin on the right, and an inspector's
 the page's padding. A spacing that is not in that list is added to it first.
 
 The left half is a stage over an inspector, both 722 wide: the inspector is 148 px, the
-height of the mic sheet and of ROOM PARAMETERS, and the stage takes the rest (589 px). The right half runs the page's full height. The
-cabinet's controls are three rows at the top, and under them the builder (440 wide) with
-the figures beside it (290 wide): DRIVERS at the top, THE BOX in the middle and CONE
-EXCURSION pinned to the page's foot, which is the builder's bottom edge. THE BOX sits midway
-between the drivers and the excursion, so the spare height is split evenly above and below
-it and the column reads as one block. THE BOX is two columns of readouts, label and value
-side by side.
+height of the mic sheet and of ROOM PARAMETERS, and the stage takes the rest (470 px). The right half takes the left half as its model.
+The preset chooser is at the right end of the CABINET title row, a field's height, the way the
+breadcrumb sits in the left half's (a saved layout, or CUSTOM for the one you built; what the
+preset is, just before it). Under the title, from the stage's top to the page's foot, the builder
+(390 wide) and a column beside it (440 wide, `CabinetColumn`), top to bottom:
+
+- **ENCLOSURE** (`EnclosurePanel`): SIZE as W, H and D, three equal fields with their names in the
+  heading over them; FRONT, STRAIGHT or SLANTED and its angle; BACK, CLOSED or OPEN and how much
+  of it is open (`CabinetLayout::openBack`, an AC30's is half -- it is the leak the model takes
+  and the hole the stage draws); PANELS, a menu of the boards (wood and thickness).
+- **DRIVERS** (`DriverList`): eight slots, a row per speaker with its size, model, X and Y as
+  fields and a × to take it out, then "+ ADD SPEAKER" in the first free slot and the rest drawn
+  as empty slots, so nothing below moves when a speaker is added.
+- **PORTS** (`PortList`): four slots in the same manner -- shape, width (a round port's bore), a
+  slot's height, length, X, Y, FRONT or BACK -- and "+ ADD PORT"; the heading says SEALED or
+  what the box is tuned to.
+- **TECHNICAL** (`TechnicalPanel`) on the page's bottom edge: the figures, two to a line, and
+  CONE EXCURSION at the foot.
+
+The four share one grid: a row's label or number is in the first 84 px and its first field starts
+there in all of them, so the size fields, the speakers' models and the ports' widths begin on one
+vertical. Every width is a whole pixel -- W, H and D were placed on fractions once, and rounded to
+uneven gaps. The height the column has over its contents is shared out evenly between its
+sections (`sectionGap` in `PhysicsPanel.cpp`), which the page's height makes exactly its margin.
+
+**The builder is two elevations at one scale**, the way a cabinet is drawn: FRONT, the baffle
+with its speakers and ports, and SIDE, the box in profile -- the slant's fold, each speaker's
+cone and magnet behind the baffle, each port's tube at its length from its panel, and the back
+dashed when it is off. Both draw the board as thick as it is, a faint band inside the outline.
+They sit side by side or one over the other, whichever draws the cabinet
+bigger in the builder's space (`stackedViews`), and the choice, the scale and the front's place
+are held for the length of a resize so nothing moves under the pointer. The side view's handle
+on its back edge sets the depth.
 
 The left half is **one stage and one inspector**. The stage (`Stage`) is the room, the
 cabinet standing in it and the microphones, drawn as one 3D scene with a camera. The camera
@@ -298,7 +352,7 @@ would stay held. A new control on the page follows the same rules.
 **Editable and information are drawn differently, everywhere on the page.** A value you can
 change is a field, a box with a rule round it (`NumberBox`, `Chooser`, `Segments`). A figure
 the model or the room measures is plain text with no box: TECHNICAL in the mic sheet, MEASURED in
-ROOM, and DRIVERS and THE BOX in the cabinet's column. Nothing plain can be changed by
+ROOM, TECHNICAL in the cabinet's column, and the tuning beside PORTS. Nothing plain can be changed by
 clicking it, so it is not drawn as though it could be.
 
 **ROOM PARAMETERS** is five groups in a row, each a heading over a rule: SPACE (mix, size,
@@ -323,8 +377,11 @@ for labels and the kit's JetBrains Mono for every number.
 
 **The names are families, not badges** (`MicSpec::name` next to `inspiredBy`): *Dynamic 1
 · SM57*. Each slot's chooser is a menu grouped DYNAMIC, RIBBON, CONDENSER (from
-`MicSpec::kind`); the speaker picker says which
-speaker each model's numbers were taken from.
+`MicSpec::kind`); the driver list's model menu says which speaker each model's numbers were
+taken from. **A new microphone goes at the end of the table** (`Physics::mics`, `micNames`), as
+the R-121 (*Ribbon 2*) did: sessions store a microphone as its index, so inserting one would
+change what every later index means. Host automation of a choice is stored as a fraction of the
+list, so a lane recorded with nine microphones lands one off with ten -- the price of adding one.
 
 ### What the stage draws
 
@@ -338,9 +395,15 @@ round each face, corner protectors drawn flat on each face, an arched strap hand
 plates on the top (a ribbon with a floor of a couple of pixels, so it never thins to nothing
 seen along its length, its ends tucked under two small solid brackets so it goes into them
 rather than stopping short; drawn behind the box when the top is turned away), and on the back
-either a panel and jack plate or, **with the back off, an opening** as big as the cabinet's
-openness, through which the inside of the box and the speakers' backs -- basket, struts, magnet
--- are seen, the inner walls drawn over them where a wall stands between. **The front
+either a plain panel (a jack plate there said nothing and sat where a back port goes) or,
+**with the back off, an opening** as big as the cabinet's
+openness, through which the inside of the box, the speakers' backs -- basket, struts, magnet --
+and the front ports' tubes are seen; the hole's cut edges show the board's thickness, and the
+inner walls stand that far in. The inner walls are drawn first, behind them: the sightline
+comes in through the hole, and nothing inside a box can be hidden by its own walls. A back port is
+drawn on a closed back only; with the back off it does nothing and its panel is mostly gone.
+A slanted front is drawn as two faces folded at the middle, the upper speakers in its plane.
+**The front
 is a frame with the cloth flush across its opening and the cones set back behind it by the
 grille's depth**, the gap the model counts a microphone's distance across; the recess's inner
 walls are drawn and everything in the opening is clipped to it, so the cones shift behind the
@@ -368,10 +431,49 @@ whether they read.
 ### The cab builder
 
 A cabinet the model runs is a `Physics::CabinetLayout`: a box (width, height, depth, the
-air in it, port tuning, grille, how open the back is, a level trim) and up to eight
-speakers, each a size (8", 10", 12", 15") at a position on the baffle. **Every preset is
-a layout** — `layoutFor` converts one exactly, so a preset and the same box built by hand
-are the same model, and a test holds them to bit-identical output.
+air in it, grille, how open the back is, a level trim, how far its front is slanted), up to
+eight speakers, each a size (8", 10", 12", 15") at a position on the baffle, and up to four
+ports (`LayoutPort`: round or a slot, its size and length, where its mouth is, front or back).
+The tuning is derived from the ports by `constrain` and stored only as what they come out to.
+**Every preset is a layout** — `layoutFor` converts one exactly, so a preset and the same box
+built by hand are the same model, and a test holds them to bit-identical output. A ported
+preset is given round ports of a stated bore and place (`CabinetSpec::portCount`,
+`portDiameterM`, `portsRear`, `portPositions`) whose length `layoutFor` solves for the preset's
+tuning (`portLengthFor`).
+
+### The presets
+
+**Each preset is a real cabinet**, from what its maker publishes -- seventeen, guitar then bass,
+in `physics/Cabinets.h`: the Orange PPC112, Fender '65 Deluxe Reverb, Vox AC30, Fender '65 Twin
+Reverb, Zilla's vertical angled 2x12 and Fatboy, Mesa's Rectifier Traditional and Standard
+(oversized) 4x12s straight and slanted, Marshall's DBS 7115, 7215 and 7410, the Markbass Standard
+151HR, and Ampeg's SVT-410HLF, 610HLF and 810E. Each is named as a family (US Trad, UK Combo,
+Brit DBS...) with the real one in `inspiredBy`, as the microphones are; the menu shows the size
+and the family in two lined-up columns and the real cabinet at the right, under GUITAR and BASS.
+Every figure in the table says whether it is PUBLISHED, DERIVED or an ESTIMATE, and
+RESEARCH.md ("Cabinets") lists the sources, as does `docs/data-sources-report.html`.
+
+**A preset comes with its speakers, its board and its back.** Choosing one on the page
+(`PluginProcessor::applyCabinetPreset`) sets the cabinet, the size's speaker model (`physSpeaker`
+for a twelve, `physSpeaker10` for a ten, from the spec's `driver`), the board (`material`) and the
+back (`backOff`: the combos come open). A host moving `physCabinet` on its own changes only the
+box. The table's indices are what a session stores; `Physics::Preset` names them for code and
+tests. A session from before this table (it has no `physSpeaker10`) stored an index into the old
+nine and is moved to the nearest cabinet here (`legacyCabinetIndex`, in `setStateInformation`).
+
+What could not be found is an estimate and says so: the Marshall DBS drivers were custom and
+unnamed (the Legend B15 and B102 stand in), as are Ampeg's (Eminence names the Legend BP102 as
+the 810E's replacement) and Markbass's B&C fifteen; no maker publishes a slant's angle (12°, except
+Zilla's, derived from its published top depth), a port's bore, or most tunings; the 7115's size is
+the DBS 1x15 of the earlier handbook. Horns and tweeters are not modelled.
+
+**A slanted front** leans the baffle back above its middle by `slantDegrees` (up to 20). A
+speaker's or a port's y stays its height on the front, as the builder draws it; above the middle
+it is set back by `y · tan(slant)` (`Physics::slantSetbackM`) and faces up by the slant, which the
+model's geometry takes per cone -- distance, incidence and beaming -- and the room takes as the
+cabinet leaning back by the slant over the share of its cones on it. The wedge comes out of the
+volume (`internalLitres`). Straight, the setback is an exact zero and the arithmetic is the one it
+always was; a microphone's distance is still measured from the straight front's cone plane.
 
 `physCustom` chooses between the preset `physCabinet` names and the built one. The built
 one is not a parameter — eight positions and a size each is nothing a host can automate —
@@ -386,19 +488,37 @@ edit lands on the box you were looking at. CUSTOM brings back a cabinet you buil
 starts from the preset if the builder holds nothing of your own. A changed dimension
 replaces the preset's measured volume with `internalLitres` of the new box (18 mm walls).
 
-Which speaker a size is: the twelve takes `physSpeaker` (six models); the 8", 10" and 15"
-have one model each. **The 8" is placeholder figures** (`Physics::guitar8`), typical of an
-8" guitar speaker and flagged as such in the table — replace them with a measured
-driver's before anybody relies on its tone.
+Which speaker a size is: the twelve takes `physSpeaker` (eight models), the ten `physSpeaker10`
+(two); the 8" and the 15" have one model each. New models go at the end of their table, so a
+session's index keeps its meaning. **The model belongs to the size, not to a cone**: every cone of a size is
+the one driver the model integrates once, so the driver list's model chooser on a twelve-inch row
+changes every twelve in the box, and its menu says so. An edit in the driver list that the
+builder would not allow -- a size or a position that overlaps another cone or leaves the baffle
+-- or onto a front port -- is refused (`CabBuilder::fits`), and adding a speaker puts one of the
+last row's size in the first place it fits; a cabinet keeps at least one speaker. A port is held
+to `Physics::portFits`: on its panel, clear of the other ports there and, in the front, of every
+cone; `constrain` drops one that is not rather than guess where it was meant to go. A first port
+is tuned to the speaker's resonance, its bore widened from four inches as far as eight when a
+four-inch tube cannot reach that high. Front ports are dragged on the builder; back ones are drawn
+dashed there and moved in the list. A session saved before ports could be built has a tuning and
+no ports, and is given one round port in the back that keeps it (`LayoutState::read`).
+
+**Every driver and microphone says where its numbers come from**, in the table itself:
+PUBLISHED (the maker's datasheet or page, as printed), DERIVED, CURVE (read off the maker's
+response curve) or ESTIMATE. The Jensens (C8R, C12N, C12K) and the Eminences (Legend B102,
+BP102, B15) are full published Thiele-Small sets; Celestion publishes only Fs, Re and sensitivity
+(the Vintage 30, Greenback, Creamback, G12K-100 and the Blue), so the rest of those are estimates
+and say so. The
+sources and what was found are in RESEARCH.md, "Data sources". A figure changed from an estimate to
+a published one moves the levels: re-measure the trims.
 
 The caption under the baffle sits at the builder's foot, bottom-aligned on the page's margin, and
 the baffle keeps a gutter clear of it, so a speaker on the bottom edge is never drawn over the
 words.
 
-**ENCLOSURE is shown and locked.** A port you build yourself and a slanted front are not
-in the model; the row says what the box is (a ported preset reads PORTED) and that those
-are the choices coming. The model stays honest: nothing on the page changes the sound
-unless the model has it.
+**The tuning is a fact, not a control.** It is what the ports come out to, shown beside the PORTS
+heading and as FB in TECHNICAL; there is no tuning knob, because there is no such knob on a box.
+The model stays honest: nothing on the page changes the sound unless the model has it.
 
 ### The room is a room microphone
 
@@ -539,7 +659,7 @@ snap, changing cabinet would leave the capsule pointed at a join between two con
 the first tick does not have the restored cabinet read as somebody choosing one.
 
 The offset parameters reach ±40 cm across and ±60 cm up, the widest and the tallest
-baffles in the table. The 8x10's outer cones are at ±47 cm; a range that stopped short of
+baffles the builder makes. The 8x10's outer cones are at ±45 cm; a range that stopped short of
 them left two cones out of reach and made the snap land somewhere that is not a cone.
 
 ### What it costs
@@ -591,14 +711,16 @@ lattice, the alignment readout — by `tests/dsp/PhysicalGeometryTests.cpp`, and
 `tests/PhysicsPageTests.cpp`.
 
 **The cabinets' `levelTrimDb` are measurements, not settings.** "Every cabinet comes out
-at the same level" plays pink noise through each with the capsule on its first cone and
-prints every cabinet's offset from the 4x12. A change to the model that moves a cabinet's
+at the same level" plays pink noise through each as it comes -- its own speaker, board and back --
+with the capsule on its first cone, and prints every cabinet's offset from the straight
+Traditional 4x12 (US Trad, the default). A change to the model that moves a cabinet's
 level moves its trim: subtract the printed offset and round to a tenth.
 
 ### What is not modelled
 
 Acoustic coupling between cones sharing a box, the baffle step, the power amplifier's
-saturation, a port you build yourself, and a slanted front. Each is real; each is a study of its own; leaving them out is a decision
+saturation, a port's own pipe resonances and chuffing, and the slant's effect on the box's
+internal standing waves. Each is real; each is a study of its own; leaving them out is a decision
 rather than an oversight, and it is written down here so the next person does not think
 they were forgotten. (The cabinet's own wood resonances were in this list until the panels were
 added; the two walls are modelled now, the rest of the box is not.)

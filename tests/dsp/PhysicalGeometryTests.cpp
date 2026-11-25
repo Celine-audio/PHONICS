@@ -54,8 +54,8 @@ namespace
     float db (float a, float b) { return 20.0f * std::log10 (juce::jmax (1.0e-12f, a) / juce::jmax (1.0e-12f, b)); }
 
     constexpr int condenser = 2;   // a low cut at 20 Hz, so the box is what is measured
-    constexpr int eightByTen = 8;
-    constexpr int oneByFifteen = 4;
+    constexpr int eightByTen = Physics::Preset::usSv810;
+    constexpr int oneByFifteen = Physics::Preset::britDbs115;
 }
 
 //==============================================================================
@@ -77,9 +77,12 @@ TEST_CASE ("Physics: a port cancels the cone below its tuning", "[physics]")
 
     WARN ("1x15: an octave below tuning is " << dropDb << " dB against an octave above");
 
-    // Measured at -23.6 dB across the two octaves; with the port in the cone's polarity
-    // it was -8.2, the port filling in what it should have been cancelling.
-    REQUIRE (dropDb < -18.0f);
+    // With the port in the cone's polarity it was -8.2 dB, the port filling in what it should
+    // have been cancelling. The port now radiates from its own mouth, a third of a metre from a
+    // capsule seven centimetres off the cone, so the capsule hears less of it than of the cone --
+    // as a close microphone on a vented box does, which is why one is miked at the port as well
+    // -- and the drop measures -20.1.
+    REQUIRE (dropDb < -16.0f);
 }
 
 TEST_CASE ("Physics: every cone of the 8x10 is in the sum", "[physics]")
@@ -191,7 +194,7 @@ TEST_CASE ("Physics: a model change taken back before it lands does not land", "
     PhysicalCabinet engine;
     engine.prepare (rate);
 
-    auto settings = dry (3, 0);
+    auto settings = dry (Physics::Preset::usTrad, 0);
     engine.setSettings (settings);
 
     std::vector<float> in (2048), left (2048), right (2048);
@@ -205,7 +208,7 @@ TEST_CASE ("Physics: a model change taken back before it lands does not land", "
     engine.setSettings (settings);
     engine.process (in.data(), left.data(), right.data(), 64);
 
-    settings.cabinet = 3;
+    settings.cabinet = Physics::Preset::usTrad;
     engine.setSettings (settings);
 
     // Long enough for the round trip the bug made: out, rebuild, in, out, rebuild, in.

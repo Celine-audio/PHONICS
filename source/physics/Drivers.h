@@ -41,8 +41,7 @@ namespace Physics
         /** 1 W at 1 m, for the readouts only. Nothing in the signal path uses it. */
         float sensitivityDb = 100.0f;
 
-        /** The speaker these numbers were taken from, for the caption. Empty for the
-            generic bass drivers, which are families rather than models. */
+        /** The speaker these numbers were taken from, for the caption and the model menus. */
         const char* inspiredBy = "";
 
         /** Suspension compliance, from fs and the moving mass: Cms = 1 / (Mms w0^2). */
@@ -70,12 +69,30 @@ namespace Physics
     //==============================================================================
     // The drivers.
     //
-    // Numbers from the kind of driver each cabinet is actually loaded with, rounded to
-    // the two figures that matter. They are not measurements of one particular unit: the
-    // twelve-inch ones are the six the menu offers -- a cabinet with `speakerChoice` takes
-    // whichever is chosen -- and the 15" and 10" bass drivers are families. The model is
-    // honest about being generic. Everything a listener hears -- where the low end sits,
-    // where the cone breaks up, how much it compresses -- follows from them.
+    // Where each number comes from, because a model is only as honest as its table. Three
+    // kinds of figure are in it, and every entry says which it has:
+    //
+    //   PUBLISHED  -- on the manufacturer's own datasheet or product page, as printed.
+    //   DERIVED    -- worked out from published figures (Cms from Fs and Mms, Rms from Qts).
+    //   ESTIMATE   -- not published; chosen to sit with the published figures, and to be
+    //                 replaced when a measured value is found.
+    //
+    // The breakup and roll-off frequencies are never published as such. Where the maker
+    // prints a response curve they are read off it (the first breakup peak, and where the
+    // top falls away); where it does not they are estimates.
+    //
+    // Sources, as read on 2026-11-25:
+    //   Celestion: celestion.com/products/vintage-30, /product/g12m-greenback/,
+    //     /product/g12m-65-creamback/, /products/g12k-100 -- Fs, Re, sensitivity and the
+    //     frequency range only. Celestion does not publish Mms, Qts, Bl, Le or Xmax.
+    //   Celestion Blue (the Alnico Blue fitted to the AC30): celestion.com/product/celestion-blue
+    //     -- Fs, Re, sensitivity and range, as for the other Celestions.
+    //   Jensen: jensentone.com/vintage-ceramic/c12n, /c12k and /c8r -- full Thiele-Small sets.
+    //   Eminence: the Legend B102 datasheet (rev. 2005), the Legend BP102 datasheet and the
+    //     Legend B15 datasheet (form 96180) -- full Thiele-Small sets and response curves.
+    //
+    // Sd is a datasheet's where one is published; elsewhere it is the usual effective area
+    // of a cone of that size.
 
     /** The twelve-inch speakers a guitar cabinet can be loaded with.
 
@@ -84,59 +101,124 @@ namespace Physics
         cleaner, a low-damping American one with a bright top. The names are families and
         `inspiredBy` says which speaker the numbers were taken from, for the same reason
         the microphones are named that way. */
-    inline constexpr std::array<DriverSpec, 6> speakers
+    inline constexpr std::array<DriverSpec, 8> speakers
     {{
+        // Celestion Vintage 30, 8 ohm. PUBLISHED: Fs 75 Hz, Re 7.3 ohm, 100 dB, 70 Hz-5 kHz.
+        // Breakup and roll-off read off Celestion's 8 ohm curve: a peak at 2-3 kHz and a cliff
+        // past 5 kHz. ESTIMATE: Mms, Qts, Le, Bl, Xmax.
         { "Vintage", 0.305f, 0.0455f,
-          0.042f, 70.0f, 0.48f, 7.3f, 0.00075f, 15.8f, 0.0012f,
+          0.042f, 75.0f, 0.48f, 7.3f, 0.00075f, 15.8f, 0.0012f,
           1700.0f, 3.2f, 4500.0f, 100.0f, "Vintage 30" },
 
+        // Celestion G12M Greenback, 8 ohm. PUBLISHED: Fs 75 Hz, Re 6.7 ohm, 98 dB,
+        // 75 Hz-5 kHz. ESTIMATE: everything else.
         { "Greenback", 0.305f, 0.0455f,
           0.038f, 75.0f, 0.52f, 6.7f, 0.00060f, 13.5f, 0.0010f,
-          1950.0f, 3.6f, 4200.0f, 97.0f, "G12M Greenback" },
+          1950.0f, 3.6f, 4200.0f, 98.0f, "G12M Greenback" },
 
+        // Celestion G12M-65 Creamback, 8 ohm. PUBLISHED: Fs 75 Hz, Re 6.7 ohm, 97 dB,
+        // 75 Hz-5 kHz. ESTIMATE: everything else.
         { "Creamback", 0.305f, 0.0455f,
-          0.040f, 72.0f, 0.50f, 6.9f, 0.00065f, 14.2f, 0.0011f,
-          1850.0f, 3.4f, 4600.0f, 98.0f, "G12M-65 Creamback" },
+          0.040f, 75.0f, 0.50f, 6.7f, 0.00065f, 14.2f, 0.0011f,
+          1850.0f, 3.4f, 4600.0f, 97.0f, "G12M-65 Creamback" },
 
+        // Celestion G12K-100, 8 ohm. PUBLISHED: Fs 85 Hz, Re 7.0 ohm, 99 dB. ESTIMATE:
+        // everything else.
         { "Stage", 0.305f, 0.0460f,
-          0.044f, 68.0f, 0.55f, 6.5f, 0.00070f, 16.5f, 0.0016f,
-          1600.0f, 3.0f, 5200.0f, 101.0f, "G12K-100" },
+          0.044f, 85.0f, 0.55f, 7.0f, 0.00070f, 16.5f, 0.0016f,
+          1600.0f, 3.0f, 5200.0f, 99.0f, "G12K-100" },
 
-        { "American", 0.305f, 0.0440f,
-          0.030f, 82.0f, 0.78f, 8.0f, 0.00050f, 11.0f, 0.0008f,
-          2100.0f, 3.8f, 5500.0f, 96.0f, "C12N" },
+        // Jensen C12N, 8 ohm. PUBLISHED, all of it: Fs 113 Hz, Re 6.05 ohm, Le 0.9 mH,
+        // Qts 1.02 (Qms 7.52, Qes 1.25), Mms 29.9 g, Sd 490.9 cm2, Bl 10.46 Tm, Xmax 1 mm,
+        // 97.7 dB. A Qts over one is a lightly damped cone, and it is why this one rings.
+        // ESTIMATE: breakup and roll-off.
+        { "American", 0.305f, 0.04909f,
+          0.0299f, 113.0f, 1.02f, 6.05f, 0.0009f, 10.46f, 0.0010f,
+          2100.0f, 3.8f, 5500.0f, 97.7f, "C12N" },
 
+        // No datasheet for this one was found. ESTIMATE, all of it, kept from the model's
+        // first version: a balanced, mid-weight twelve.
         { "Smooth", 0.305f, 0.0450f,
           0.039f, 74.0f, 0.50f, 6.8f, 0.00060f, 14.0f, 0.0011f,
-          1900.0f, 3.3f, 4800.0f, 98.0f, "ET65" }
+          1900.0f, 3.3f, 4800.0f, 98.0f, "ET65" },
+
+        // Celestion Blue -- the Alnico Blue, "T.530", fitted as standard to the Vox AC30 -- 8 ohm.
+        // PUBLISHED: Fs 75 Hz, Re 6.4 ohm, 100 dB, 75 Hz-5 kHz, 15 W. ESTIMATE: Mms, Qts, Le, Bl,
+        // Xmax, chosen for what a 15 W alnico twelve is: a light cone, a small excursion, and a
+        // breakup bright and early -- the chime is a cone, not an amplifier. Added after the
+        // first six, so a session's speaker index still means what it meant.
+        { "Blue", 0.305f, 0.0455f,
+          0.030f, 75.0f, 0.62f, 6.4f, 0.00055f, 12.5f, 0.0008f,
+          2300.0f, 3.8f, 5200.0f, 100.0f, "Alnico Blue" },
+
+        // Jensen C12K, 8 ohm: the ceramic twelve in Fender's '65 Deluxe Reverb and Twin Reverb
+        // reissues. PUBLISHED, all of it: Fs 115 Hz, Re 6.75 ohm, Le 0.84 mH, Qms 16.4, Qes 0.90,
+        // Qts 0.82, Mms 33.4 g, Cms 57 um/N, Sd 490.9 cm2, Vas 19.6 L, Bl 13.7 Tm, Xmax 1 mm, 99 dB.
+        // ESTIMATE: breakup and roll-off.
+        { "Blackface", 0.305f, 0.04909f,
+          0.0334f, 115.0f, 0.82f, 6.75f, 0.00084f, 13.7f, 0.0010f,
+          2400.0f, 3.6f, 5800.0f, 99.0f, "C12K" }
     }};
 
+    /** Eminence Legend B15, 8 ohm, from its datasheet (form 96180). PUBLISHED: Fs 40 Hz,
+        Re 6.55 ohm, Le 0.51 mH, Qts 0.45 (Qms 11.44, Qes 0.47), Mms 74 g, Sd 856.34 cm2,
+        Bl 16.2 Tm, 102 dB, 48 Hz-4 kHz. The sheet's own figures agree with each other: Fs from
+        its Mms and Cms is 40.4 Hz, and Qes from its Mms, Re and Bl is 0.46.
+
+        Xmax is the exception. The sheet prints 0.3 mm (and a Vd of 27 cc worked from it),
+        which would put the cone past its linear range at a whisper; the B102, the same series
+        on the same sheet layout, prints 3.0 mm. The model takes 3 mm and says so here.
+
+        Breakup and roll-off read off its curve: rising from 1 kHz to a peak at about 3.5 kHz,
+        and a cliff just above 4 kHz. */
     inline constexpr DriverSpec bass15
     {
-        "15\" bass", 0.381f, 0.0855f,
-        0.095f, 38.0f, 0.45f, 5.8f, 0.00090f, 15.0f, 0.0050f,
-        1000.0f, 2.5f, 2400.0f, 97.0f
+        "Bass 15", 0.381f, 0.085634f,
+        0.074f, 40.0f, 0.45f, 6.55f, 0.00051f, 16.2f, 0.0030f,
+        1200.0f, 2.5f, 3800.0f, 102.0f, "Legend B15"
     };
 
-    inline constexpr DriverSpec bass10
-    {
-        "10\" bass", 0.254f, 0.035f,
-        0.038f, 58.0f, 0.46f, 6.2f, 0.00050f, 10.5f, 0.0040f,
-        1600.0f, 3.0f, 3500.0f, 97.0f
-    };
+    /** Eminence Legend B102, 8 ohm, from its datasheet (rev. 2005). PUBLISHED, all of it:
+        Fs 48 Hz, Re 6.89 ohm, Le 0.67 mH, Qts 0.39 (Qms 5.31, Qes 0.42), Mms 28 g,
+        Sd 344.9 cm2, Bl 11.8 Tm, Xmax 3.0 mm, 93 dB, 44 Hz-4 kHz. Its whizzer cone carries
+        the top past the usable range the sheet quotes: the curve dips at 2.5 kHz and holds
+        to about 8 kHz before it falls, which is where the breakup and roll-off are read. */
+    /** The ten-inch bass speakers: a cabinet of tens takes whichever is chosen (`physSpeaker10`).
 
-    /** An eight-inch guitar speaker, for the cab builder.
+        Eminence Legend B102, 8 ohm, from its datasheet (rev. 2005). PUBLISHED, all of it:
+        Fs 48 Hz, Re 6.89 ohm, Le 0.67 mH, Qts 0.39 (Qms 5.31, Qes 0.42), Mms 28 g,
+        Sd 344.9 cm2, Bl 11.8 Tm, Xmax 3.0 mm, 93 dB, 44 Hz-4 kHz. Its whizzer cone carries
+        the top past the usable range the sheet quotes: the curve dips at 2.5 kHz and holds
+        to about 8 kHz before it falls, which is where the breakup and roll-off are read.
 
-        PLACEHOLDER FIGURES. Every other driver here was taken from a published
-        datasheet; these are textbook-typical numbers for a small guitar eight (light
-        paper cone, modest magnet), chosen to be self-consistent -- Qes from Mms, Re and Bl
-        comes out at 1.34, leaving a Qms of 2.7 for the 0.9 total -- and nothing more.
-        Replace them with a measured unit's datasheet before this is trusted. */
+        Eminence Legend BP102, 8 ohm, from its datasheet. PUBLISHED, all of it: Fs 35 Hz,
+        Re 5.59 ohm, Le 0.83 mH, Qts 0.43 (Qms 5.36, Qes 0.47), Mms 38 g, Sd 334.5 cm2,
+        Bl 10 Tm, Xmax 6.2 mm, 91.8 dB, 40 Hz-2 kHz. Eminence names it the direct replacement for
+        the drivers in Ampeg's SVT-810E, whose own custom tens Ampeg does not publish. No whizzer:
+        its curve falls from 2 kHz, read as the roll-off. */
+    inline constexpr std::array<DriverSpec, 2> tens
+    {{
+        { "Bass 10", 0.254f, 0.03449f,
+          0.028f, 48.0f, 0.39f, 6.89f, 0.00067f, 11.8f, 0.0030f,
+          2200.0f, 3.0f, 6000.0f, 93.0f, "Legend B102" },
+
+        { "Deep 10", 0.254f, 0.03345f,
+          0.038f, 35.0f, 0.43f, 5.59f, 0.00083f, 10.0f, 0.0062f,
+          1500.0f, 2.6f, 2600.0f, 91.8f, "Legend BP102" }
+    }};
+
+    inline constexpr const DriverSpec& bass10 = tens[0];
+    inline constexpr int numTens = (int) tens.size();
+
+    /** Jensen C8R, 8 ohm, from jensentone.com. PUBLISHED, all of it: Fs 126 Hz, Re 6.73 ohm,
+        Le 0.43 mH, Qts 1.8 (Qms 10.29, Qes 2.18), Mms 9 g, Sd 213.8 cm2, Bl 4.7 Tm,
+        Xmax 1 mm, 93 dB. A small, light, barely damped cone: the practice-amp eight. ESTIMATE:
+        breakup and roll-off, which Jensen does not plot. */
     inline constexpr DriverSpec guitar8
     {
-        "8\" guitar", 0.203f, 0.022f,
-        0.009f, 110.0f, 0.90f, 6.5f, 0.00030f, 5.5f, 0.0010f,
-        2500.0f, 3.0f, 6000.0f, 92.0f
+        "Vintage 8", 0.203f, 0.02138f,
+        0.009f, 126.0f, 1.80f, 6.73f, 0.00043f, 4.7f, 0.0010f,
+        2500.0f, 3.0f, 6000.0f, 93.0f, "C8R"
     };
 
     inline constexpr int numSpeakers = (int) speakers.size();
@@ -169,19 +251,36 @@ namespace Physics
         return best;
     }
 
-    /** How many models a size offers. Only the twelve has a choice today; the others are
-        the one driver the model has for that size. */
-    inline int modelsForSize (int size) noexcept { return size == size12 ? numSpeakers : 1; }
+    /** How many models a size offers: the twelve and the ten have a choice, the eight and the
+        fifteen are the one driver the model has for that size. */
+    inline int modelsForSize (int size) noexcept
+    {
+        return size == size12 ? numSpeakers : size == size10 ? numTens : 1;
+    }
 
-    /** The driver a size class runs: the chosen twelve-inch, or the one model there is. */
-    inline const DriverSpec& driverForSize (int size, int twelveInchChoice) noexcept
+    /** The driver a size class runs: the chosen twelve-inch, the chosen ten, or the one model there is. */
+    inline const DriverSpec& driverForSize (int size, int twelveInchChoice, int tenInchChoice = 0) noexcept
     {
         switch (size)
         {
             case size8:  return guitar8;
-            case size10: return bass10;
+            case size10: return tens[(size_t) juce::jlimit (0, numTens - 1, tenInchChoice)];
             case size15: return bass15;
             default:     return speakers[(size_t) juce::jlimit (0, numSpeakers - 1, twelveInchChoice)];
         }
+    }
+
+    /** Which entry of its size's table a driver is: the index a preset sets the size's model to. */
+    inline int modelIndexOf (const DriverSpec& driver) noexcept
+    {
+        for (int i = 0; i < numSpeakers; ++i)
+            if (&speakers[(size_t) i] == &driver)
+                return i;
+
+        for (int i = 0; i < numTens; ++i)
+            if (&tens[(size_t) i] == &driver)
+                return i;
+
+        return 0;
     }
 } // namespace Physics

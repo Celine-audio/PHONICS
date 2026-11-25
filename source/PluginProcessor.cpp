@@ -275,6 +275,24 @@ void PluginProcessor::applyPlacementPreset (int index)
     setParameterAsGesture (apvts, ParamID::physCabAngle, preset.angleDegrees);
 }
 
+void PluginProcessor::applyCabinetPreset (int index)
+{
+    const auto chosen = juce::jlimit (0, Physics::numCabinets - 1, index);
+    const auto& spec = Physics::cabinets[(size_t) chosen];
+    const auto size = Physics::sizeOf (*spec.driver);
+
+    setParameterAsGesture (apvts, ParamID::physCabinet, (float) chosen);
+    setParameterAsGesture (apvts, ParamID::physCustom, 0.0f);
+
+    if (size == Physics::size12)
+        setParameterAsGesture (apvts, ParamID::physSpeaker, (float) Physics::modelIndexOf (*spec.driver));
+    else if (size == Physics::size10)
+        setParameterAsGesture (apvts, ParamID::physSpeaker10, (float) Physics::modelIndexOf (*spec.driver));
+
+    setParameterAsGesture (apvts, ParamID::physMaterial, (float) spec.material);
+    setParameterAsGesture (apvts, ParamID::physBack, spec.backOff ? 1.0f : 0.0f);
+}
+
 //==============================================================================
 juce::AudioProcessorEditor* PluginProcessor::createEditor()
 {
@@ -307,8 +325,17 @@ void PluginProcessor::setStateInformation (const void* data, int sizeInBytes)
     const auto hasCabinetPlace = incoming.getChildWithProperty ("id", ParamID::physCabX).isValid();
     const auto hasRoomMicPlace = incoming.getChildWithProperty ("id", ParamID::physRoomMicX).isValid();
     const auto hasMicOneSwitch = incoming.getChildWithProperty ("id", ParamID::physMicOn1).isValid();
+    const auto hasTenInchModel = incoming.getChildWithProperty ("id", ParamID::physSpeaker10).isValid();
 
     apvts.replaceState (incoming);
+
+    // A session saved before the cabinets were the real ones (and the ten had a choice) stored an
+    // index into the old table of nine; it is brought to the nearest cabinet in this one.
+    if (! hasTenInchModel)
+    {
+        const auto old = juce::roundToInt (apvts.getRawParameterValue (ParamID::physCabinet)->load());
+        setParameterAsGesture (apvts, ParamID::physCabinet, (float) Physics::legacyCabinetIndex (old));
+    }
 
     // A session saved before the cabinet could be placed anywhere carries only the
     // placement chooser. The cabinet takes the place that chooser named, so the session

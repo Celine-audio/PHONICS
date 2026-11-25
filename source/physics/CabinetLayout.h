@@ -31,14 +31,92 @@ namespace Physics
     inline constexpr float minHeightM = 0.25f, maxHeightM = 1.20f;
     inline constexpr float minDepthM = 0.20f, maxDepthM = 0.60f;
 
-    /** The air inside a box of these outside dimensions, in litres, for 18 mm panels. */
-    inline float internalLitres (float widthM, float heightM, float depthM) noexcept
+    /** The air inside a box of these outside dimensions, in litres, for 18 mm panels. A slanted
+        front takes a wedge out of the top half: the baffle above the middle leans back by
+        `slantDegrees`, so the box loses a triangle of its depth over that half's height. */
+    inline float internalLitres (float widthM, float heightM, float depthM, float slantDegrees = 0.0f) noexcept
     {
         constexpr auto panel = 0.018f;
         const auto w = juce::jmax (0.05f, widthM - 2.0f * panel);
         const auto h = juce::jmax (0.05f, heightM - 2.0f * panel);
         const auto d = juce::jmax (0.05f, depthM - 2.0f * panel);
-        return w * h * d * 1000.0f;
+        const auto half = 0.5f * h;
+        const auto wedge = 0.5f * half * juce::jmin (d, half * std::tan (juce::degreesToRadians (slantDegrees)));
+        return w * (h * d - wedge) * 1000.0f;
+    }
+
+    //==============================================================================
+    /** A port: a tube or a slot through the box's front or back, which makes the box a
+        Helmholtz resonator. Its mouth is at `x`, `y` on the panel it goes through (metres from
+        the panel's centre, as a speaker's is), so a microphone hears it from where it is. */
+    inline constexpr int maxLayoutPorts = 4;
+
+    struct LayoutPort
+    {
+        /** 0 a round tube, `widthM` across; 1 a slot `widthM` by `heightM`. */
+        int shape = 0;
+        float widthM = 0.10f;
+        float heightM = 0.05f;
+        float lengthM = 0.12f;
+        float x = 0.0f;
+        float y = 0.0f;
+
+        /** Through the back rather than the front: heard by the room, not by a close microphone. */
+        bool rear = false;
+
+        float areaM2() const noexcept
+        {
+            return shape == 0 ? juce::MathConstants<float>::pi * 0.25f * widthM * widthM : widthM * heightM;
+        }
+
+        /** Half its extent across and up the panel, for keeping it on the panel and off the cones. */
+        float halfWidth() const noexcept { return 0.5f * widthM; }
+        float halfHeight() const noexcept { return shape == 0 ? 0.5f * widthM : 0.5f * heightM; }
+
+        bool operator== (const LayoutPort& o) const noexcept
+        {
+            using juce::exactlyEqual;
+            return shape == o.shape && exactlyEqual (widthM, o.widthM) && exactlyEqual (heightM, o.heightM)
+                && exactlyEqual (lengthM, o.lengthM) && exactlyEqual (x, o.x) && exactlyEqual (y, o.y) && rear == o.rear;
+        }
+    };
+
+    /** The air a port's mouth drags with it beyond the tube's own length, metres: an end
+        correction of 0.85 of the equivalent radius for the flanged outer end and 0.61 for the
+        free inner one (Beranek, *Acoustics*; Kinsler et al., *Fundamentals of Acoustics*). A slot
+        is taken at the radius of the circle with its area. */
+    inline float portEffectiveLength (const LayoutPort& port) noexcept
+    {
+        const auto radius = std::sqrt (port.areaM2() / juce::MathConstants<float>::pi);
+        return port.lengthM + 1.46f * radius;
+    }
+
+    /** The Helmholtz tuning of a box of `litres` with these ports, Hz: c / 2pi times the root
+        of the ports' summed area-over-length on the volume. Zero ports is a sealed box. */
+    inline float portTuningHz (const std::array<LayoutPort, maxLayoutPorts>& ports, int count, float litres) noexcept
+    {
+        if (count <= 0 || litres <= 0.0f)
+            return 0.0f;
+
+        auto conductance = 0.0f;
+
+        for (int i = 0; i < count; ++i)
+            conductance += ports[(size_t) i].areaM2() / juce::jmax (0.005f, portEffectiveLength (ports[(size_t) i]));
+
+        return speedOfSound / (2.0f * juce::MathConstants<float>::pi) * std::sqrt (conductance / (litres * 0.001f));
+    }
+
+    /** The length of tube that tunes `count` round ports of `diameter` to `hz` in a box of
+        `litres`: the tuning solved for the tube, less the ports' end corrections. */
+    inline float portLengthFor (float hz, int count, float diameter, float litres) noexcept
+    {
+        LayoutPort probe;
+        probe.widthM = diameter;
+        probe.lengthM = 0.0f;
+
+        const auto k = speedOfSound / (2.0f * juce::MathConstants<float>::pi * hz);
+        const auto effective = k * k * (float) count * probe.areaM2() / (litres * 0.001f);
+        return juce::jmax (0.01f, effective - portEffectiveLength (probe));
     }
 
     struct CabinetLayout
@@ -49,8 +127,9 @@ namespace Physics
             whose dimensions have been edited carries `internalLitres` of them. */
         float boxLitres = 130.0f;
 
-        /** Port tuning, Hz; zero is sealed. Only a ported preset sets it -- building a port
-            yourself is not available yet. */
+        /** Port tuning, Hz; zero is sealed. Derived from the ports and the volume by
+            `constrain` (`portTuningHz`), never set on its own: a tuning is what ports of a size
+            in a box of a volume come out to. */
         float tuningHz = 0.0f;
 
         float grilleDepthM = 0.020f;
@@ -63,6 +142,14 @@ namespace Physics
 
         int count = 0;
         std::array<LayoutDriver, maxLayoutDrivers> drivers {};
+
+        /** How far the top half of the baffle leans back, degrees: zero is a straight front. The
+            slant starts at the baffle's middle, so a speaker above it sits further back and is
+            turned up, as on a slanted 4x12. */
+        float slantDegrees = 0.0f;
+
+        int portCount = 0;
+        std::array<LayoutPort, maxLayoutPorts> ports {};
 
         int conesOfSize (int size) const noexcept
         {
@@ -81,11 +168,16 @@ namespace Physics
             if (! exactlyEqual (widthM, o.widthM) || ! exactlyEqual (heightM, o.heightM) || ! exactlyEqual (depthM, o.depthM)
                 || ! exactlyEqual (boxLitres, o.boxLitres) || ! exactlyEqual (tuningHz, o.tuningHz)
                 || ! exactlyEqual (grilleDepthM, o.grilleDepthM) || ! exactlyEqual (openBack, o.openBack)
-                || ! exactlyEqual (levelTrimDb, o.levelTrimDb) || count != o.count)
+                || ! exactlyEqual (levelTrimDb, o.levelTrimDb) || count != o.count
+                || ! exactlyEqual (slantDegrees, o.slantDegrees) || portCount != o.portCount)
                 return false;
 
             for (int i = 0; i < count; ++i)
                 if (! (drivers[(size_t) i] == o.drivers[(size_t) i]))
+                    return false;
+
+            for (int i = 0; i < portCount; ++i)
+                if (! (ports[(size_t) i] == o.ports[(size_t) i]))
                     return false;
 
             return true;
@@ -108,11 +200,34 @@ namespace Physics
         layout.openBack = cabinet.openBack > 0.0f ? cabinet.openBack : 0.25f;
         layout.levelTrimDb = cabinet.levelTrimDb;
         layout.count = juce::jlimit (0, maxLayoutDrivers, cabinet.driverCount);
+        layout.slantDegrees = cabinet.slantDegrees;
 
         const auto size = sizeOf (*cabinet.driver);
 
         for (int i = 0; i < layout.count; ++i)
             layout.drivers[(size_t) i] = { size, cabinet.positions[i].x, cabinet.positions[i].y };
+
+        // The ports, at the length that tunes this box to the preset's tuning.
+        if (cabinet.tuningHz > 0.0f && cabinet.portCount > 0 && cabinet.portPositions != nullptr)
+        {
+            layout.portCount = juce::jmin (maxLayoutPorts, cabinet.portCount);
+            const auto length = portLengthFor (cabinet.tuningHz, layout.portCount, cabinet.portDiameterM, cabinet.boxVolumeLitres);
+
+            for (int i = 0; i < layout.portCount; ++i)
+            {
+                auto& port = layout.ports[(size_t) i];
+                port.shape = 0;
+                port.widthM = cabinet.portDiameterM;
+                port.lengthM = length;
+                port.x = cabinet.portPositions[i].x;
+                port.y = cabinet.portPositions[i].y;
+                port.rear = cabinet.portsRear;
+            }
+
+            // What those ports come out to, as `constrain` would say it, so a preset held to the
+            // builder's rules is the preset.
+            layout.tuningHz = portTuningHz (layout.ports, layout.portCount, layout.boxLitres);
+        }
 
         return layout;
     }
@@ -120,6 +235,93 @@ namespace Physics
     inline CabinetLayout layoutFor (int cabinetIndex) noexcept
     {
         return layoutFor (cabinets[(size_t) juce::jlimit (0, numCabinets - 1, cabinetIndex)]);
+    }
+
+    /** The limits a port is held to: a bore or slot a cabinet maker would cut, and a tube no
+        shorter than the panel it goes through. */
+    inline constexpr float minPortWidthM = 0.03f, maxPortWidthM = 0.30f;
+    inline constexpr float minPortHeightM = 0.01f, maxPortHeightM = 0.15f;
+    inline constexpr float minPortLengthM = 0.018f, maxPortLengthM = 0.50f;
+
+    /** The gap kept between a cone's rim and anything else on the baffle, metres. */
+    inline constexpr float baffleClearanceM = 0.01f;
+
+    /** Whether this port can be where it is in this layout, ignoring port `except`: on its
+        panel, clear of the other ports on that panel, and -- in the front -- clear of every
+        cone. */
+    inline bool portFits (const CabinetLayout& layout, const LayoutPort& port, int except) noexcept
+    {
+        constexpr auto slack = 1.0e-4f;
+
+        if (std::abs (port.x) + port.halfWidth() > 0.5f * layout.widthM + slack
+            || std::abs (port.y) + port.halfHeight() > 0.5f * layout.heightM + slack)
+            return false;
+
+        // Rectangles against rectangles and circles: a round port is taken as its square, which
+        // keeps a little more clearance at the corners and never less.
+        for (int i = 0; i < layout.portCount; ++i)
+        {
+            const auto& other = layout.ports[(size_t) i];
+
+            if (i == except || other.rear != port.rear)
+                continue;
+
+            if (std::abs (port.x - other.x) < port.halfWidth() + other.halfWidth() + baffleClearanceM - slack
+                && std::abs (port.y - other.y) < port.halfHeight() + other.halfHeight() + baffleClearanceM - slack)
+                return false;
+        }
+
+        if (! port.rear)
+        {
+            for (int i = 0; i < layout.count; ++i)
+            {
+                const auto& cone = layout.drivers[(size_t) i];
+                const auto r = 0.5f * sizeDiametersM[(size_t) cone.size] + baffleClearanceM;
+                const auto nearestX = juce::jlimit (port.x - port.halfWidth(), port.x + port.halfWidth(), cone.x);
+                const auto nearestY = juce::jlimit (port.y - port.halfHeight(), port.y + port.halfHeight(), cone.y);
+
+                if (std::hypot (cone.x - nearestX, cone.y - nearestY) < r - slack)
+                    return false;
+            }
+        }
+
+        return true;
+    }
+
+    /** Whether a cone of `size` at `x`, `y` clears the front ports. */
+    inline bool clearOfPorts (const CabinetLayout& layout, int size, float x, float y) noexcept
+    {
+        const auto r = 0.5f * sizeDiametersM[(size_t) juce::jlimit (0, numSizes - 1, size)] + baffleClearanceM;
+
+        for (int i = 0; i < layout.portCount; ++i)
+        {
+            const auto& port = layout.ports[(size_t) i];
+
+            if (port.rear)
+                continue;
+
+            const auto nearestX = juce::jlimit (port.x - port.halfWidth(), port.x + port.halfWidth(), x);
+            const auto nearestY = juce::jlimit (port.y - port.halfHeight(), port.y + port.halfHeight(), y);
+
+            if (std::hypot (x - nearestX, y - nearestY) < r - 1.0e-4f)
+                return false;
+        }
+
+        return true;
+    }
+
+    /** The steepest slanted front the builder makes, degrees. */
+    inline constexpr float maxSlantDegrees = 20.0f;
+
+    /** How far back a point of the baffle `y` metres from its middle is set by the slant, and
+        the slant's angle in radians, for a speaker or a port on the front. Below the middle
+        the front is straight and the answer is exactly zero. */
+    inline float slantSetbackM (const CabinetLayout& layout, float y) noexcept
+    {
+        if (layout.slantDegrees <= 0.0f || y <= 0.0f)
+            return 0.0f;
+
+        return y * std::tan (juce::degreesToRadians (layout.slantDegrees));
     }
 
     /** The cab builder's rules: sizes in range, the box inside its limits, every cone on
@@ -132,9 +334,10 @@ namespace Physics
         layout.widthM = juce::jlimit (minWidthM, maxWidthM, finite (layout.widthM, 0.60f));
         layout.heightM = juce::jlimit (minHeightM, maxHeightM, finite (layout.heightM, 0.55f));
         layout.depthM = juce::jlimit (minDepthM, maxDepthM, finite (layout.depthM, 0.30f));
+        layout.slantDegrees = juce::jlimit (0.0f, maxSlantDegrees, finite (layout.slantDegrees, 0.0f));
         layout.boxLitres = juce::jlimit (5.0f, 600.0f,
-                                         finite (layout.boxLitres, internalLitres (layout.widthM, layout.heightM, layout.depthM)));
-        layout.tuningHz = juce::jlimit (0.0f, 120.0f, finite (layout.tuningHz, 0.0f));
+                                         finite (layout.boxLitres, internalLitres (layout.widthM, layout.heightM, layout.depthM,
+                                                                                   layout.slantDegrees)));
         layout.grilleDepthM = juce::jlimit (0.005f, 0.04f, finite (layout.grilleDepthM, 0.02f));
         layout.openBack = juce::jlimit (0.05f, 1.0f, finite (layout.openBack, 0.4f));
         layout.levelTrimDb = juce::jlimit (-12.0f, 12.0f, finite (layout.levelTrimDb, 0.0f));
@@ -155,6 +358,34 @@ namespace Physics
 
         for (int i = layout.count; i < maxLayoutDrivers; ++i)
             layout.drivers[(size_t) i] = {};
+
+        // The ports: each a legal size, on its panel. One that overlaps a cone or another port is
+        // dropped rather than moved, because there is no telling where it was meant to go.
+        const auto requested = layout.ports;
+        const auto requestedCount = juce::jlimit (0, maxLayoutPorts, layout.portCount);
+        layout.portCount = 0;
+        layout.ports = {};
+
+        for (int i = 0; i < requestedCount; ++i)
+        {
+            auto port = requested[(size_t) i];
+            port.shape = juce::jlimit (0, 1, port.shape);
+            port.widthM = juce::jlimit (minPortWidthM, juce::jmin (maxPortWidthM, layout.widthM - 0.04f), finite (port.widthM, 0.10f));
+            port.heightM = juce::jlimit (minPortHeightM, maxPortHeightM, finite (port.heightM, 0.05f));
+            port.lengthM = juce::jlimit (minPortLengthM, juce::jmax (minPortLengthM, juce::jmin (maxPortLengthM, layout.depthM - 0.04f)),
+                                         finite (port.lengthM, 0.10f));
+
+            const auto halfW = juce::jmax (0.0f, 0.5f * layout.widthM - port.halfWidth());
+            const auto halfH = juce::jmax (0.0f, 0.5f * layout.heightM - port.halfHeight());
+            port.x = juce::jlimit (-halfW, halfW, finite (port.x, 0.0f));
+            port.y = juce::jlimit (-halfH, halfH, finite (port.y, 0.0f));
+
+            if (portFits (layout, port, -1))
+                layout.ports[(size_t) layout.portCount++] = port;
+        }
+
+        // The tuning is what the ports come out to in this box: never a number of its own.
+        layout.tuningHz = juce::jlimit (0.0f, 200.0f, portTuningHz (layout.ports, layout.portCount, layout.boxLitres));
 
         return layout;
     }

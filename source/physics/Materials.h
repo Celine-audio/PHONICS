@@ -47,12 +47,28 @@ namespace Physics
         }
     };
 
-    inline constexpr std::array<MaterialSpec, 4> materials
+    // The panels. E and density are typical published figures for each board (the wood
+    // handbooks' ranges for birch, spruce and poplar plywood, MDF and pine), the thickness is the
+    // board's own, and the loss factor and re-radiation are ESTIMATES. A thinner panel of the same
+    // wood rings lower -- its bending stiffness goes as the cube of its thickness -- and louder,
+    // which is why the 12 mm birch of a hand-wired AC30 is a different box from an 18 mm 4x12.
+    // New boards go at the end, so a session's material index keeps its meaning.
+    inline constexpr std::array<MaterialSpec, 7> materials
     {{
-        { "Birch plywood", 10.0f, 680.0f, 0.020f, -5.0f },
-        { "MDF", 4.0f, 750.0f, 0.032f, -9.5f },
-        { "Spruce plywood", 8.0f, 480.0f, 0.025f, -6.0f },
-        { "Solid pine", 9.0f, 500.0f, 0.045f, -3.0f }
+        { "Birch ply, 18 mm", 10.0f, 680.0f, 0.020f, -5.0f },
+        { "MDF, 18 mm", 4.0f, 750.0f, 0.032f, -9.5f },
+        { "Spruce ply, 18 mm", 8.0f, 480.0f, 0.025f, -6.0f },
+        { "Solid pine, 18 mm", 9.0f, 500.0f, 0.045f, -3.0f },
+
+        // Vox's hand-wired AC30 and Zilla's Small Vintage: 12 mm birch.
+        { "Birch ply, 12 mm", 10.0f, 680.0f, 0.020f, -4.0f, 0.012f },
+
+        // Fender's '65 reissues: 5/8 inch birch ply.
+        { "Birch ply, 15 mm", 10.0f, 680.0f, 0.020f, -4.5f, 0.015f },
+
+        // Ampeg's Classic Series: 15 mm poplar ply (Ampeg's comparison chart). Lighter and less
+        // stiff than birch.
+        { "Poplar ply, 15 mm", 7.0f, 460.0f, 0.024f, -5.0f, 0.015f }
     }};
 
     inline constexpr int numMaterials = (int) materials.size();

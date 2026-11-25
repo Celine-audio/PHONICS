@@ -106,8 +106,8 @@ TEST_CASE ("No parameter ID is used twice", "[parameters]")
     // capsule on the baffle and the cabinet in a room. Then the cabinet's place in the room
     // and its lean (four), the first microphone's level, polarity, switch and vertical aim (four), and
     // the three microphones that follow it, each with nine controls. Then the room microphones: one
-    // or a pair, the pattern, and the two places (six).
-    CHECK (seen.size() == 2 + 15 + 4 + 4 + 3 * 9 + 6);
+    // or a pair, the pattern, and the two places (six). And the ten-inch speaker's model (one).
+    CHECK (seen.size() == 2 + 15 + 4 + 4 + 3 * 9 + 6 + 1);
 }
 
 TEST_CASE ("Processing a block leaves the signal finite", "[audio]")

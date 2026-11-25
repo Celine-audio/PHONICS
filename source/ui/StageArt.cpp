@@ -136,7 +136,10 @@ namespace StageArt
             bool shown = false;
         };
 
-        enum FaceIndex { faceFront, faceBack, faceRight, faceLeft, faceTop, faceBottom, numFaces };
+        /** The front is two faces: the lower half, and the upper half that a slanted cabinet leans
+            back. A straight cabinet's upper front has no area and is never shown; its lower front
+            is the whole front. */
+        enum FaceIndex { faceFront, faceBack, faceRight, faceLeft, faceTop, faceBottom, faceUpperFront, numFaces };
 
         //==============================================================================
         /** What a capsule is marked with, by family: a dynamic's solid disc, a condenser's
@@ -269,13 +272,31 @@ namespace StageArt
     }
 
     void drawCabinet (juce::Graphics& g, const Pose& pose, const Physics::CabinetLayout& layout, const Scene::Projection& P,
-                      bool backOpen)
+                      bool backOpen, float boardM)
     {
         const auto hw = 0.5f * layout.widthM, hd = 0.5f * layout.depthM, h = layout.heightM;
         const auto front = frontAxis (pose), right = rightAxis (pose), up = upAxis (pose);
         const auto piping = Theme::phWell();
 
+        // A slanted front: above the middle the front leans back, by `slantTan` metres per metre
+        // of height, to `setbackTop` at the top. Straight, both are zero and nothing below moves.
+        const auto slanted = layout.slantDegrees > 0.0f;
+        const auto slantRad = juce::degreesToRadians (layout.slantDegrees);
+        const auto slantTan = std::tan (slantRad);
+        const auto mid = 0.5f * h;
+        const auto setbackTop = mid * slantTan;
+
+        /** How far back the front is at a height: zero below the middle. */
+        const auto setbackAt = [&] (float z) { return slanted ? juce::jmax (0.0f, z - mid) * slantTan : 0.0f; };
+
+        /** The upper front's own directions: up its slope, and out of it. */
+        const auto upSlope = unitOf (add (scaled (up, std::cos (slantRad)), front, -std::sin (slantRad)));
+        const auto upperNormal = unitOf (add (scaled (front, std::cos (slantRad)), up, std::sin (slantRad)));
+
         const auto at = [&] (float across, float along, float upM) { return P.project (cabinetPoint (pose, across, along, upM)); };
+
+        /** A point on the front at a height, `offset` out of it (negative is behind the face). */
+        const auto atFront = [&] (float across, float offset, float upM) { return at (across, hd - setbackAt (upM) + offset, upM); };
         const auto onFace = [&] (const Face& face, float s, float t)
         {
             return at (face.centre.x + face.axisA.x * s + face.axisB.x * t,
@@ -283,18 +304,37 @@ namespace StageArt
                        face.centre.z + face.axisA.z * s + face.axisB.z * t);
         };
 
-        // The six faces, each as a centre and two half-axes in the cabinet's own coordinates.
+        // The faces, each as a centre and two half-axes in the cabinet's own coordinates. Slanted,
+        // the front is split at the middle and the top is shallower by the setback; the sides are
+        // then five-sided, and drawn from their corners (`sideOutline`) rather than as these.
+        const auto frontHalf = slanted ? 0.25f * h : 0.5f * h;
+        const auto topDepth = hd - 0.5f * setbackTop;
+
         std::array<Face, numFaces> faces {{
-            { { 0.0f,  hd, 0.5f * h }, { hw, 0.0f, 0.0f }, { 0.0f, 0.0f, 0.5f * h }, front },
+            { { 0.0f,  hd, frontHalf }, { hw, 0.0f, 0.0f }, { 0.0f, 0.0f, frontHalf }, front },
             { { 0.0f, -hd, 0.5f * h }, { -hw, 0.0f, 0.0f }, { 0.0f, 0.0f, 0.5f * h }, scaled (front, -1.0f) },
             { {  hw, 0.0f, 0.5f * h }, { 0.0f, -hd, 0.0f }, { 0.0f, 0.0f, 0.5f * h }, right },
             { { -hw, 0.0f, 0.5f * h }, { 0.0f, hd, 0.0f }, { 0.0f, 0.0f, 0.5f * h }, scaled (right, -1.0f) },
-            { { 0.0f, 0.0f, h }, { hw, 0.0f, 0.0f }, { 0.0f, hd, 0.0f }, up },
-            { { 0.0f, 0.0f, 0.0f }, { hw, 0.0f, 0.0f }, { 0.0f, -hd, 0.0f }, scaled (up, -1.0f) }
+            { { 0.0f, -0.5f * setbackTop, h }, { hw, 0.0f, 0.0f }, { 0.0f, topDepth, 0.0f }, up },
+            { { 0.0f, 0.0f, 0.0f }, { hw, 0.0f, 0.0f }, { 0.0f, -hd, 0.0f }, scaled (up, -1.0f) },
+            { { 0.0f, hd - 0.5f * setbackTop, 0.75f * h }, { hw, 0.0f, 0.0f }, { 0.0f, -0.5f * setbackTop, 0.25f * h }, upperNormal }
         }};
 
         for (auto& face : faces)
             face.shown = P.faces (face.normal);
+
+        faces[faceUpperFront].shown = slanted && faces[faceUpperFront].shown;
+
+        // The front's two halves, as one: what is drawn on the front is drawn where either half shows.
+        const auto lowerShown = faces[faceFront].shown;
+        const auto upperShown = slanted ? faces[faceUpperFront].shown : lowerShown;
+
+        /** A side of a slanted cabinet, five corners: back foot, front foot, the fold, the top front, the top back. */
+        const auto sideOutline = [&] (float side)
+        {
+            return polygonOf ({ at (side, -hd, 0.0f), at (side, hd, 0.0f), at (side, hd, mid),
+                                at (side, hd - setbackTop, h), at (side, -hd, h) });
+        };
 
         const auto outline = [&] (const Face& face)
         {
@@ -349,6 +389,7 @@ namespace StageArt
         const auto drawHandle = [&]
         {
             const auto reach = juce::jmin (0.2f, 0.25f * layout.widthM);
+            const auto topCentre = -0.5f * setbackTop;
             const auto bracket = V3 { 0.028f, 0.024f, 0.012f };
             const auto lift = h + 0.004f;
 
@@ -362,11 +403,11 @@ namespace StageArt
                 const auto x = -reach + 2.0f * reach * t;
                 const auto z = lift + strapRiseM * std::sin (juce::MathConstants<float>::pi * t);
 
-                nearEdge.push_back (at (x, -strapHalfWidthM, z));
-                farEdge.push_back (at (x, strapHalfWidthM, z));
+                nearEdge.push_back (at (x, topCentre - strapHalfWidthM, z));
+                farEdge.push_back (at (x, topCentre + strapHalfWidthM, z));
 
-                if (k == 0) spine.startNewSubPath (at (x, 0.0f, z));
-                else        spine.lineTo (at (x, 0.0f, z));
+                if (k == 0) spine.startNewSubPath (at (x, topCentre, z));
+                else        spine.lineTo (at (x, topCentre, z));
             }
 
             std::vector<P2> band (nearEdge);
@@ -380,7 +421,7 @@ namespace StageArt
             g.strokePath (polygonOf (band), juce::PathStrokeType (0.7f));
 
             for (const auto side : { -1.0f, 1.0f })
-                drawBlock ({ side * reach, 0.0f, h + bracket.z }, bracket, Theme::phTrack().brighter (0.35f));
+                drawBlock ({ side * reach, topCentre, h + bracket.z }, bracket, Theme::phTrack().brighter (0.35f));
         };
 
         if (! faces[faceTop].shown)
@@ -388,12 +429,15 @@ namespace StageArt
 
         // A box is convex, so the faces turned to the camera never cover one another and are
         // drawn in any order; the ones turned away are simply not drawn.
-        for (const auto& face : faces)
+        for (int index = 0; index < numFaces; ++index)
         {
+            const auto& face = faces[(size_t) index];
+
             if (! face.shown)
                 continue;
 
-            const auto path = outline (face);
+            const auto isSide = index == faceRight || index == faceLeft;
+            const auto path = slanted && isSide ? sideOutline (index == faceRight ? hw : -hw) : outline (face);
             g.setColour (tolexFor (face.normal));
             g.fillPath (path);
             g.setColour (piping);
@@ -404,12 +448,28 @@ namespace StageArt
         // and the cones set back behind the cloth by the grille's depth -- which is the gap the model
         // counts a microphone's distance across. Everything in the opening is clipped to it, so the
         // cones and the recess's walls shift behind the frame as the camera turns.
-        if (faces[faceFront].shown)
+        if (lowerShown || upperShown)
         {
-            const auto iw = hw - frameM, lo = frameM, hi = h - frameM;
-            const auto face = hd + 0.0005f;
-            const auto back = hd - juce::jmax (0.005f, layout.grilleDepthM);
-            const auto opening = quad (at (-iw, face, lo), at (iw, face, lo), at (iw, face, hi), at (-iw, face, hi));
+            const auto iw = hw - frameM;
+
+            // The part of the front drawn: both halves, or the one turned to the camera.
+            const auto lo = lowerShown ? frameM : mid, hi = upperShown ? h - frameM : mid;
+            const auto face = 0.0005f;
+            const auto back = -juce::jmax (0.005f, layout.grilleDepthM);
+
+            /** The front's outline at an offset out of it, from `lo` to `hi`: a quad, or six corners
+                with the fold between them where a slanted front is drawn across its middle. */
+            const auto frontPanel = [&] (float iwidth, float offset)
+            {
+                if (slanted && lo < mid && hi > mid)
+                    return polygonOf ({ atFront (-iwidth, offset, lo), atFront (iwidth, offset, lo), atFront (iwidth, offset, mid),
+                                        atFront (iwidth, offset, hi), atFront (-iwidth, offset, hi), atFront (-iwidth, offset, mid) });
+
+                return quad (atFront (-iwidth, offset, lo), atFront (iwidth, offset, lo), atFront (iwidth, offset, hi),
+                             atFront (-iwidth, offset, hi));
+            };
+
+            const auto opening = frontPanel (iw, face);
 
             {
                 juce::Graphics::ScopedSaveState state (g);
@@ -417,16 +477,45 @@ namespace StageArt
 
                 // The back of the recess, the baffle the cones are on.
                 g.setColour (piping);
-                g.fillPath (quad (at (-iw, back, lo), at (iw, back, lo), at (iw, back, hi), at (-iw, back, hi)));
+                g.fillPath (frontPanel (iw, back));
+
+                // The front ports, on the baffle beside the cones: a dark mouth with the tube's lip
+                // round it, so the cloth over them reads as covering a hole.
+                for (int i = 0; i < layout.portCount; ++i)
+                {
+                    const auto& port = layout.ports[(size_t) i];
+
+                    if (port.rear)
+                        continue;
+
+                    const auto z = mid + port.y;
+                    const auto onSlope = slanted && port.y > 0.0f;
+                    const auto centre = cabinetPoint (pose, port.x, hd - setbackAt (z) + back, z);
+                    const auto upward = onSlope ? upSlope : up;
+                    const auto mouth = port.shape == 0
+                                         ? circleIn (P, centre, right, upward, port.halfWidth())
+                                         : polygonOf ({ P.project (add (add (centre, right, -port.halfWidth()), upward, -port.halfHeight())),
+                                                        P.project (add (add (centre, right, port.halfWidth()), upward, -port.halfHeight())),
+                                                        P.project (add (add (centre, right, port.halfWidth()), upward, port.halfHeight())),
+                                                        P.project (add (add (centre, right, -port.halfWidth()), upward, port.halfHeight())) });
+
+                    g.setColour (Theme::phWell().darker (0.6f));
+                    g.fillPath (mouth);
+                    g.setColour (Theme::phTrack().brighter (0.1f));
+                    g.strokePath (mouth, juce::PathStrokeType (1.2f));
+                }
 
                 // The cones: the frame round each, the surround, the cone, and a dust cap, all in the
-                // baffle's plane so they are foreshortened with it.
+                // baffle's plane so they are foreshortened with it -- on a slanted front, the upper
+                // ones in the slope's plane.
                 for (int i = 0; i < layout.count; ++i)
                 {
                     const auto& driver = layout.drivers[(size_t) i];
                     const auto r = Physics::sizeDiametersM[(size_t) driver.size] * 0.5f;
-                    const auto centre = cabinetPoint (pose, driver.x, back, 0.5f * h + driver.y);
-                    const auto circle = [&] (float radius) { return circleIn (P, centre, right, up, radius); };
+                    const auto z = mid + driver.y;
+                    const auto centre = cabinetPoint (pose, driver.x, hd - setbackAt (z) + back, z);
+                    const auto upward = slanted && driver.y > 0.0f ? upSlope : up;
+                    const auto circle = [&] (float radius) { return circleIn (P, centre, right, upward, radius); };
 
                     g.setColour (Theme::phTrack().darker (0.1f));
                     g.fillPath (circle (r));
@@ -457,11 +546,21 @@ namespace StageArt
 
                 // The recess's four inner walls, the ones turned to the camera: they are what shows
                 // the cones are set back, a band of shade inside the frame on the far sides.
+                const auto sideWall = [&] (float x)
+                {
+                    if (slanted && lo < mid && hi > mid)
+                        return polygonOf ({ atFront (x, back, lo), atFront (x, back, mid), atFront (x, back, hi),
+                                            atFront (x, face, hi), atFront (x, face, mid), atFront (x, face, lo) });
+
+                    return quad (atFront (x, back, lo), atFront (x, back, hi), atFront (x, face, hi), atFront (x, face, lo));
+                };
+
                 const std::array<std::pair<V3, juce::Path>, 4> walls {{
-                    { scaled (up, -1.0f), quad (at (-iw, back, hi), at (iw, back, hi), at (iw, face, hi), at (-iw, face, hi)) },
-                    { up,                 quad (at (-iw, back, lo), at (iw, back, lo), at (iw, face, lo), at (-iw, face, lo)) },
-                    { scaled (right, -1.0f), quad (at (iw, back, lo), at (iw, back, hi), at (iw, face, hi), at (iw, face, lo)) },
-                    { right,              quad (at (-iw, back, lo), at (-iw, back, hi), at (-iw, face, hi), at (-iw, face, lo)) }
+                    { scaled (upperShown && slanted ? upSlope : up, -1.0f),
+                      quad (atFront (-iw, back, hi), atFront (iw, back, hi), atFront (iw, face, hi), atFront (-iw, face, hi)) },
+                    { up,                    quad (atFront (-iw, back, lo), atFront (iw, back, lo), atFront (iw, face, lo), atFront (-iw, face, lo)) },
+                    { scaled (right, -1.0f), sideWall (iw) },
+                    { right,                 sideWall (-iw) }
                 }};
 
                 for (const auto& [normal, path] : walls)
@@ -484,14 +583,18 @@ namespace StageArt
 
                     for (float x = -iw; x <= iw; x += clothWeaveM)
                     {
-                        weave.startNewSubPath (at (x, face, lo));
-                        weave.lineTo (at (x, face, hi));
+                        weave.startNewSubPath (atFront (x, face, lo));
+
+                        if (slanted && lo < mid && hi > mid)
+                            weave.lineTo (atFront (x, face, mid));
+
+                        weave.lineTo (atFront (x, face, hi));
                     }
 
                     for (float z = lo; z <= hi; z += clothWeaveM)
                     {
-                        weave.startNewSubPath (at (-iw, face, z));
-                        weave.lineTo (at (iw, face, z));
+                        weave.startNewSubPath (atFront (-iw, face, z));
+                        weave.lineTo (atFront (iw, face, z));
                     }
 
                     g.setColour (Theme::phInk().withAlpha (0.06f));
@@ -503,10 +606,10 @@ namespace StageArt
             g.strokePath (opening, juce::PathStrokeType (1.2f));
 
             // The logo plate, on the cloth low in the frame where a maker puts one.
-            if (detailed)
+            if (detailed && lowerShown)
             {
-                const auto logo = quad (at (-logoHalfWidthM, face, lo + 0.012f), at (logoHalfWidthM, face, lo + 0.012f),
-                                        at (logoHalfWidthM, face, lo + 0.032f), at (-logoHalfWidthM, face, lo + 0.032f));
+                const auto logo = quad (atFront (-logoHalfWidthM, face, lo + 0.012f), atFront (logoHalfWidthM, face, lo + 0.012f),
+                                        atFront (logoHalfWidthM, face, lo + 0.032f), atFront (-logoHalfWidthM, face, lo + 0.032f));
                 g.setColour (Theme::phTrack().brighter (0.35f));
                 g.fillPath (logo);
                 g.setColour (piping);
@@ -514,8 +617,8 @@ namespace StageArt
             }
         }
 
-        // The back, when it is turned to the camera. Closed, it is a panel let into the frame with
-        // the jack plate on it. Open, the panel is cut away across the middle -- as much of it as
+        // The back, when it is turned to the camera. Closed, it is a panel let into the frame, plain:
+        // a jack plate there said nothing and sat where a back port goes. Open, the panel is cut away across the middle -- as much of it as
         // the cabinet's openness says -- and the backs of the speakers show through the hole: each
         // basket, and its magnet standing out behind the cone.
         if (faces[faceBack].shown)
@@ -528,10 +631,35 @@ namespace StageArt
             g.setColour (Theme::phRule());
             g.strokePath (panel, juce::PathStrokeType (1.0f));
 
+            // The ports in the back, at the place the builder shows them through the box (its x is the
+            // cabinet's own, so seen from behind it is on the other hand). Not with the back off: the
+            // panel they would be cut in is mostly gone, and a port without a closed box is no port.
+            for (int i = 0; i < layout.portCount; ++i)
+            {
+                const auto& port = layout.ports[(size_t) i];
+
+                if (! port.rear || backOpen)
+                    continue;
+
+                const auto centre = cabinetPoint (pose, port.x, -hd - 0.001f, mid + port.y);
+                const auto mouth = port.shape == 0
+                                     ? circleIn (P, centre, right, up, port.halfWidth())
+                                     : polygonOf ({ P.project (add (add (centre, right, -port.halfWidth()), up, -port.halfHeight())),
+                                                    P.project (add (add (centre, right, port.halfWidth()), up, -port.halfHeight())),
+                                                    P.project (add (add (centre, right, port.halfWidth()), up, port.halfHeight())),
+                                                    P.project (add (add (centre, right, -port.halfWidth()), up, port.halfHeight())) });
+
+                g.setColour (Theme::phWell().darker (0.6f));
+                g.fillPath (mouth);
+                g.setColour (Theme::phTrack().brighter (0.1f));
+                g.strokePath (mouth, juce::PathStrokeType (1.2f));
+            }
+
             if (backOpen)
             {
+                // As much of the back is open as the cabinet's openness says: an AC30's is half.
                 const auto inner = h - 2.0f * frameM;
-                const auto openHeight = inner * juce::jlimit (0.2f, 0.95f, layout.openBack + 0.35f);
+                const auto openHeight = inner * juce::jlimit (0.05f, 1.0f, layout.openBack);
                 const auto bottom = frameM + 0.5f * (inner - openHeight), top = bottom + openHeight;
                 const auto hole = quad (at (-iw, back, bottom), at (iw, back, bottom), at (iw, back, top), at (-iw, back, top));
 
@@ -549,14 +677,41 @@ namespace StageArt
                 g.setColour (Theme::phTile());
                 g.fillPath (quad (at (-iw, cones, frameM), at (iw, cones, frameM), at (iw, cones, h - frameM), at (-iw, cones, h - frameM)));
 
+                // The box's inner walls, the ones turned to the camera, from the back to the baffle,
+                // the board's thickness in from the outside. Behind everything inside: the sightline
+                // comes in through the hole, and in a box nothing inside can be hidden by its own
+                // walls, so they are the ground the speakers' backs and the ports' tubes are seen
+                // against. Drawn over them, they hid both.
+                const auto board = juce::jlimit (0.006f, 0.03f, boardM);
+                const auto lo = board, hi = h - board;
+                const auto wall = hw - board;
+                const std::array<std::pair<V3, juce::Path>, 4> inside {{
+                    { scaled (right, -1.0f), quad (at (wall, back, lo), at (wall, cones, lo), at (wall, cones, hi), at (wall, back, hi)) },
+                    { right,                 quad (at (-wall, back, lo), at (-wall, cones, lo), at (-wall, cones, hi), at (-wall, back, hi)) },
+                    { scaled (up, -1.0f),    quad (at (-wall, back, hi), at (wall, back, hi), at (wall, cones, hi), at (-wall, cones, hi)) },
+                    { up,                    quad (at (-wall, back, lo), at (wall, back, lo), at (wall, cones, lo), at (-wall, cones, lo)) }
+                }};
+
+                for (const auto& [normal, path] : inside)
+                {
+                    if (! P.faces (normal))
+                        continue;
+
+                    g.setColour (tolexFor (normal).darker (0.35f));
+                    g.fillPath (path);
+                    g.setColour (piping);
+                    g.strokePath (path, juce::PathStrokeType (0.8f));
+                }
+
                 for (int i = 0; i < layout.count; ++i)
                 {
                     const auto& driver = layout.drivers[(size_t) i];
                     const auto radius = Physics::sizeDiametersM[(size_t) driver.size] * 0.5f;
                     const auto y = 0.5f * h + driver.y;
-                    const auto rim = cabinetPoint (pose, driver.x, cones - 0.004f, y);
-                    const auto magnetFront = cabinetPoint (pose, driver.x, cones - 0.09f, y);
-                    const auto magnetBack = cabinetPoint (pose, driver.x, cones - 0.13f, y);
+                    const auto set = setbackAt (y);
+                    const auto rim = cabinetPoint (pose, driver.x, cones - set - 0.004f, y);
+                    const auto magnetFront = cabinetPoint (pose, driver.x, cones - set - 0.09f, y);
+                    const auto magnetBack = cabinetPoint (pose, driver.x, cones - set - 0.13f, y);
 
                     // The basket: the rim, and the cone of struts from it to the magnet.
                     g.setColour (Theme::phTrack());
@@ -583,47 +738,70 @@ namespace StageArt
                     drawCylinder (g, P, drum, 1.0f);
                 }
 
-                // The box's inner walls, the ones turned to the camera, from the back to the baffle.
-                // Looked into at an angle, the far wall is most of what the hole shows; drawn after
-                // the speakers, they cover them where a wall stands between the camera and a cone.
-                const auto lo = frameM, hi = h - frameM;
-                const std::array<std::pair<V3, juce::Path>, 4> inside {{
-                    { scaled (right, -1.0f), quad (at (iw, back, lo), at (iw, cones, lo), at (iw, cones, hi), at (iw, back, hi)) },
-                    { right,                 quad (at (-iw, back, lo), at (-iw, cones, lo), at (-iw, cones, hi), at (-iw, back, hi)) },
-                    { scaled (up, -1.0f),    quad (at (-iw, back, hi), at (iw, back, hi), at (iw, cones, hi), at (-iw, cones, hi)) },
-                    { up,                    quad (at (-iw, back, lo), at (iw, back, lo), at (iw, cones, lo), at (-iw, cones, lo)) }
-                }};
-
-                for (const auto& [normal, path] : inside)
+                // The front ports, from inside: each tube standing back from the baffle by its length,
+                // its inner mouth dark. A round one is a cylinder, a slot a flat box.
+                for (int i = 0; i < layout.portCount; ++i)
                 {
-                    if (! P.faces (normal))
+                    const auto& port = layout.ports[(size_t) i];
+
+                    if (port.rear)
                         continue;
 
-                    g.setColour (tolexFor (normal).darker (0.35f));
-                    g.fillPath (path);
-                    g.setColour (piping);
-                    g.strokePath (path, juce::PathStrokeType (0.8f));
+                    const auto z = mid + port.y;
+                    const auto baffle = cones - setbackAt (z);
+                    const auto length = juce::jmin (port.lengthM, baffle + hd - 0.02f);
+
+                    if (port.shape == 0)
+                    {
+                        const Cylinder tube { cabinetPoint (pose, port.x, baffle, z), cabinetPoint (pose, port.x, baffle - length, z),
+                                              port.halfWidth(), Theme::phTrack().brighter (0.05f), Theme::phWell().darker (0.5f) };
+                        drawCylinder (g, P, tube, 1.0f);
+                    }
+                    else
+                    {
+                        drawBlock ({ port.x, baffle - 0.5f * length, z },
+                                   { port.halfWidth(), 0.5f * length, port.halfHeight() }, Theme::phTrack().brighter (0.05f));
+                    }
                 }
+
+                // The cut: the hole goes through a board, and its edges show how thick it is -- a
+                // band at the top and the bottom of the opening, the board's thickness deep, where
+                // the camera can see it.
+                {
+                    const auto cutIw = hw - frameM;
+                    const auto through = back + board;
+                    const std::array<std::pair<V3, juce::Path>, 2> cuts {{
+                        { scaled (up, -1.0f), quad (at (-cutIw, back, top), at (cutIw, back, top), at (cutIw, through, top), at (-cutIw, through, top)) },
+                        { up,                 quad (at (-cutIw, back, bottom), at (cutIw, back, bottom), at (cutIw, through, bottom), at (-cutIw, through, bottom)) }
+                    }};
+
+                    for (const auto& [normal, path] : cuts)
+                    {
+                        if (! P.faces (normal))
+                            continue;
+
+                        g.setColour (Theme::phTrack().brighter (0.3f));
+                        g.fillPath (path);
+                        g.setColour (piping);
+                        g.strokePath (path, juce::PathStrokeType (0.6f));
+                    }
+                }
+
             }
-            else if (detailed)
-            {
-                const auto jack = quad (at (-0.05f, back - 0.001f, 0.12f), at (0.05f, back - 0.001f, 0.12f),
-                                        at (0.05f, back - 0.001f, 0.18f), at (-0.05f, back - 0.001f, 0.18f));
-                g.setColour (Theme::phTrack().brighter (0.25f));
-                g.fillPath (jack);
-                g.setColour (piping);
-                g.strokePath (jack, juce::PathStrokeType (0.8f));
-                g.fillEllipse (juce::Rectangle<float> (4.0f, 4.0f).withCentre (at (0.0f, back - 0.002f, 0.15f)));
-            }
+
         }
 
         // The corner protectors: a small metal plate in each face's plane at each of its corners,
         // so they sit on the box at whatever angle it is seen from rather than floating over it.
         if (detailed)
         {
-            for (const auto& face : faces)
+            for (int index = 0; index < numFaces; ++index)
             {
-                if (! face.shown)
+                const auto& face = faces[(size_t) index];
+
+                // A slanted cabinet's sides and fronts meet at the fold, which is not a corner a
+                // protector goes on: those are left plain.
+                if (! face.shown || (slanted && (index == faceRight || index == faceLeft || index == faceFront || index == faceUpperFront)))
                     continue;
 
                 const auto lengthA = std::sqrt (dot (face.axisA, face.axisA));

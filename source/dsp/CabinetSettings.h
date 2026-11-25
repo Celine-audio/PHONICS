@@ -74,6 +74,9 @@ struct CabinetSettings
     /** Which twelve-inch speaker is in the box, for the cabinets that take one. */
     int speaker = 0;
 
+    /** Which ten-inch speaker, likewise: every ten in the box is this one. */
+    int speaker10 = 0;
+
     /** The panels, from Physics::materials. */
     int material = 0;
 
@@ -152,6 +155,7 @@ struct CabinetSettings
             || next.customLayout != customLayout
             || (next.customLayout && next.layout != layout)
             || next.speaker != speaker
+            || next.speaker10 != speaker10
             || next.material != material
             || next.openBack != openBack
             || next.roomMicMode != roomMicMode
@@ -180,6 +184,7 @@ struct CabinetSettings
             && mics == other.mics
             && exactlyEqual (driveDb, other.driveDb)
             && speaker == other.speaker
+            && speaker10 == other.speaker10
             && material == other.material
             && openBack == other.openBack
             && exactlyEqual (roomMix, other.roomMix)

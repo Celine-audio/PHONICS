@@ -31,8 +31,9 @@ PluginEditor::PluginEditor (PluginProcessor& p)
     // Read before anything below can lay the window out: everything that does writes the
     // size back into the state.
     const auto& state = processorRef.getAPVTS().state;
-    const auto storedWidth = (int) state.getProperty ("uiWidth", designWidth);
-    const auto storedHeight = (int) state.getProperty ("uiHeight", designHeight);
+    const auto opening = defaultWindowSize();
+    const auto storedWidth = (int) state.getProperty ("uiWidth", opening.getWidth());
+    const auto storedHeight = (int) state.getProperty ("uiHeight", opening.getHeight());
 
     canvas.painter = [this] (juce::Graphics& g) { paintToolbar (g); };
     canvas.setSize (designWidth, designHeight);
@@ -87,6 +88,24 @@ PluginEditor::PluginEditor (PluginProcessor& p)
 
     // Last: setSize fires resized(), which scales the canvas built above.
     setSize (storedWidth, storedHeight);
+}
+
+juce::Rectangle<int> PluginEditor::defaultWindowSize()
+{
+    // A big plugin with a great deal on it opens big: as much of the screen as leaves room round
+    // it -- 85% of the display's free area either way -- at the design's aspect, never smaller than
+    // the design and never more than 1.4 times it. A window the user has sized is kept as they left
+    // it; this is only the first opening. Without a display (a test, a headless host), 1.2 times.
+    auto scale = 1.2f;
+
+    if (auto* display = juce::Desktop::getInstance().getDisplays().getPrimaryDisplay())
+    {
+        const auto area = display->userBounds.toFloat();
+        scale = juce::jmin (0.85f * area.getWidth() / (float) designWidth, 0.85f * area.getHeight() / (float) designHeight);
+    }
+
+    scale = juce::jlimit (1.0f, 1.4f, scale);
+    return { juce::roundToInt ((float) designWidth * scale), juce::roundToInt ((float) designHeight * scale) };
 }
 
 PluginEditor::~PluginEditor()

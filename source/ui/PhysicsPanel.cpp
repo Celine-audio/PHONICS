@@ -9,13 +9,6 @@ namespace
     const juce::String dot = juce::String::fromUTF8 ("\xc2\xb7");
     const juce::String times = juce::String::fromUTF8 ("\xc3\x97");
 
-    /** "Birch plywood" is BIRCH and "Solid pine" is PINE: the word that names the wood. */
-    juce::String materialLabel (const char* name)
-    {
-        auto words = juce::StringArray::fromTokens (name, " ", "");
-        const auto word = words.size() > 1 && words[0] == "Solid" ? words[1] : words[0];
-        return word.toUpperCase();
-    }
 
     bool isPresetLayout (const Physics::CabinetLayout& layout)
     {
@@ -46,8 +39,6 @@ namespace
     constexpr int gutter = Space::gutter;
     constexpr int row = Space::row;
     constexpr int heading = Space::sectionHeader;
-    constexpr int labelHeight = 12;
-    constexpr int labelGap = Space::cell;
 
     constexpr int titleTop = margin;
     constexpr int pageBottom = PhysicsPanel::designHeight - margin;
@@ -56,10 +47,6 @@ namespace
     constexpr int dividerX = leftX + leftWidth + gutter;
 
     constexpr int rightX = dividerX + gutter, rightWidth = PhysicsPanel::designWidth - margin - rightX;
-    constexpr int rightColumnWidth = 468;
-    constexpr int rightColumnX = rightX + rightColumnWidth + gutter;
-    constexpr int rightColumnRight = rightX + rightWidth;
-
     // The inspector is only as tall as the microphone sheet, which is the room list's height too: its
     // rows are what the two need. The stage has what is left of the left half, so the inspector is
     // taken from the bottom and the stage is measured down to it.
@@ -71,24 +58,31 @@ namespace
     static_assert (RoomList::designHeight == MicSheet::designHeight,
                    "The two inspectors share one place on the page, so they are the same height");
 
-    // The cabinet's rows: a label band, then the controls under it.
-    constexpr int labelTop1 = stageTop;
-    constexpr int controlTop1 = labelTop1 + labelHeight + labelGap;
-    constexpr int labelTop2 = controlTop1 + row + gutter;
-    constexpr int controlTop2 = labelTop2 + labelHeight + labelGap;
-    constexpr int labelTop3 = controlTop2 + row + gutter;
-    constexpr int controlTop3 = labelTop3 + labelHeight + labelGap;
-    constexpr int builderTop = controlTop3 + row + gutter;
+    // The cabinet: the preset chooser at the right end of the title row, a field's height, so it sits
+    // in the row the way the breadcrumb sits in the left half's. Under the title, the builder on the
+    // left and beside it the column -- ENCLOSURE, DRIVERS, PORTS, TECHNICAL -- both from the stage's
+    // top down to the page's bottom edge, the stage's and the inspector's lines.
+    constexpr int presetWidth = 150;
+    constexpr int fieldHeight = row - Space::cell;
+    constexpr int builderTop = stageTop;
     constexpr int builderHeight = pageBottom - builderTop;
+    constexpr int columnX = rightX + CabBuilder::designWidth + gutter;
+    constexpr int columnWidth = rightX + rightWidth - columnX;
 
-    // The drivers column beside the builder: as wide as what is left of the right half.
-    constexpr int figuresX = rightX + CabBuilder::designWidth + gutter;
-    constexpr int figuresWidth = rightX + rightWidth - figuresX;
-    constexpr int excursionHeight = 34;
+    // The column's sections from the top, TECHNICAL on the page's bottom edge, and the height left
+    // over shared out evenly between them. The page's height is chosen so that is the page's own
+    // margin: the column is as tall as its contents and no taller, with nothing left empty.
+    constexpr int columnContent = EnclosurePanel::designHeight + DriverList::designHeight + PortList::designHeight
+                                + TechnicalPanel::designHeight;
+    constexpr int sectionGap = (builderHeight - columnContent) / 3;
+    constexpr int enclosureTop = builderTop;
+    constexpr int driversTop = enclosureTop + EnclosurePanel::designHeight + sectionGap;
+    constexpr int portsTop = driversTop + DriverList::designHeight + sectionGap;
+    constexpr int technicalTop = pageBottom - TechnicalPanel::designHeight;
 
-    // The preset and custom choices take the left of the first row of the cabinet's controls.
-    constexpr int presetWidth = 74;
-    constexpr int choiceGap = 2;
+    static_assert (columnWidth == CabinetColumn::width, "The cabinet's column fills the right half beside the builder");
+    static_assert (builderHeight == CabBuilder::designHeight, "The builder runs the right half's height under its title");
+    static_assert (sectionGap == CabinetColumn::sectionGap, "The page is as tall as the cabinet's column needs, with its sections a margin apart");
 }
 
 //==============================================================================
@@ -169,14 +163,9 @@ PhysicsPanel::PhysicsPanel (PluginProcessor& p)
 
     addAndMakeVisible (builder);
     builder.onLayoutChanged = [this] (const Physics::CabinetLayout& next) { applyLayout (next); };
-    builder.onPaletteChosen = [this] (int size)
-    {
-        paletteSize = size;
-        builder.setPaletteSize (size);
-        modelButton.repaint();
-        repaint();
-    };
-    builder.onHighlightChanged = [this] { repaint(); };
+
+    // A cone touched on the builder is the row picked in the driver list, and the other way round.
+    builder.onHighlightChanged = [this] { drivers.setState (layout, settings.speaker, settings.speaker10, builder.getHighlightedCone()); };
 
     buildCabinetControls();
 
@@ -283,51 +272,40 @@ void PhysicsPanel::showPresetMenu()
 {
     juce::PopupMenu menu;
 
+    // Guitar, then bass. Each row is the size and the family in two columns -- the size in the mono
+    // the page sets numbers in, so the families line up whatever the size -- and, at the right,
+    // the cabinet it was drawn from. Choosing one sets the box and what it comes with: its speakers,
+    // its board and its back.
     for (int c = 0; c < Physics::numCabinets; ++c)
     {
-        juce::PopupMenu::Item item (juce::String (Physics::cabinetNames[(size_t) c]) + "   "
-                                    + Physics::cabinets[(size_t) c].description);
+        if (c == 0)
+            menu.addSectionHeader ("GUITAR");
+        else if (c == Physics::firstBassCabinet)
+            menu.addSectionHeader ("BASS");
+
+        const auto label = juce::String (Physics::cabinetNames[(size_t) c]);
+        juce::PopupMenu::Item item (label.upToFirstOccurrenceOf (" ", false, false) + "\t"
+                                    + label.fromFirstOccurrenceOf (" ", false, false));
+        item.shortcutKeyDescription = juce::String (Physics::cabinets[(size_t) c].inspiredBy).toUpperCase();
         item.setTicked (! settings.customLayout && c == settings.cabinet);
         item.setAction ([this, c]
         {
-            setParameter (ParamID::physCabinet, (float) c);
-            setParameter (ParamID::physCustom, 0.0f);
+            processorRef.applyCabinetPreset (c);
             refresh();
         });
         menu.addItem (item);
     }
 
-    menu.setLookAndFeel (&getLookAndFeel());
-    menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&presetButton));
-}
-
-void PhysicsPanel::showModelMenu()
-{
-    juce::PopupMenu menu;
-
-    if (paletteSize == Physics::size12)
-    {
-        for (int s = 0; s < Physics::numSpeakers; ++s)
-        {
-            const auto& speaker = Physics::speakers[(size_t) s];
-            juce::PopupMenu::Item item (juce::String (speaker.name) + "   inspired by " + speaker.inspiredBy);
-            item.setTicked (s == settings.speaker);
-            item.setAction ([this, s] { setParameter (ParamID::physSpeaker, (float) s); });
-            menu.addItem (item);
-        }
-    }
-    else
-    {
-        const auto& driver = Physics::driverForSize (paletteSize, settings.speaker);
-        juce::PopupMenu::Item item (juce::String (driver.name) + "   the one " + Physics::sizeNames[(size_t) paletteSize]
-                                    + " the model has");
-        item.setTicked (true);
-        item.setEnabled (false);
-        menu.addItem (item);
-    }
+    // The cabinet built by hand, which a preset chosen here sets aside rather than forgets.
+    menu.addSeparator();
+    juce::PopupMenu::Item custom ("\tCUSTOM");
+    custom.shortcutKeyDescription = "THE CABINET YOU BUILT";
+    custom.setTicked (settings.customLayout);
+    custom.setAction ([this] { chooseCustom(); });
+    menu.addItem (custom);
 
     menu.setLookAndFeel (&getLookAndFeel());
-    menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&modelButton));
+    menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&preset));
 }
 
 int PhysicsPanel::mainSize (const Physics::CabinetLayout& layout)
@@ -347,141 +325,26 @@ int PhysicsPanel::mainSize (const Physics::CabinetLayout& layout)
 //==============================================================================
 void PhysicsPanel::buildCabinetControls()
 {
-    presetButton.painter = [this] (juce::Graphics& g, juce::Rectangle<float> area, bool hovered, bool down)
-    {
-        const auto chosen = ! settings.customLayout;
-        g.setColour (choiceFill (chosen, hovered, down));
-        g.fillRect (area);
+    preset.setTooltip ("A saved cabinet to start from, or the one you built");
+    preset.onClick = [this] { showPresetMenu(); };
+    addAndMakeVisible (preset);
 
-        const auto name = juce::String (Physics::cabinetNames[(size_t) juce::jlimit (0, Physics::numCabinets - 1, settings.cabinet)]);
-        const auto ink = chosen ? juce::Colours::white : Theme::phDim();
-        text (g, name.toUpperCase(), area.reduced (8.0f, 0.0f), chosen ? heavy (11.0f) : bold (11.0f), ink);
-        drawChevron (g, { area.getRight() - 12.0f, area.getCentreY() }, ink);
+    enclosure.onLayout = [this] (const Physics::CabinetLayout& next) { applyLayout (next); };
+    enclosure.onParameter = [this] (const char* id, float value) { setParameter (id, value); };
+    addAndMakeVisible (enclosure);
+
+    drivers.onLayout = [this] (const Physics::CabinetLayout& next) { applyLayout (next); };
+    drivers.onSpeaker = [this] (int size, int model)
+    {
+        setParameter (size == Physics::size10 ? ParamID::physSpeaker10 : ParamID::physSpeaker, (float) model);
     };
-    presetButton.setTooltip ("Cabinet presets");
-    presetButton.onClick = [this] { showPresetMenu(); };
+    drivers.onHighlight = [this] (int cone) { builder.setHighlightedCone (cone); };
+    addAndMakeVisible (drivers);
 
-    customButton.painter = [this] (juce::Graphics& g, juce::Rectangle<float> area, bool hovered, bool down)
-    {
-        const auto chosen = settings.customLayout;
-        g.setColour (choiceFill (chosen, hovered, down));
-        g.fillRect (area);
-        text (g, "CUSTOM", area, chosen ? heavy (11.0f) : bold (11.0f), chosen ? juce::Colours::white : Theme::phDim(),
-              juce::Justification::centred);
-    };
-    customButton.setTooltip ("The cabinet you build below");
-    customButton.onClick = [this] { chooseCustom(); };
+    ports.onLayout = [this] (const Physics::CabinetLayout& next) { applyLayout (next); };
+    addAndMakeVisible (ports);
 
-    const auto dimension = [this] (Ui::NumberField& field, float Physics::CabinetLayout::*member, float low, float high)
-    {
-        field.onCommit = [this, member, low, high] (float cm)
-        {
-            auto next = layout;
-            next.*member = juce::jlimit (low, high, cm * 0.01f);
-
-            // Never smaller than the speakers on it.
-            for (int i = 0; i < next.count; ++i)
-            {
-                const auto& d = next.drivers[(size_t) i];
-                const auto r = Physics::sizeDiametersM[(size_t) d.size] * 0.5f;
-                next.widthM = juce::jmax (next.widthM, 2.0f * (std::abs (d.x) + r));
-                next.heightM = juce::jmax (next.heightM, 2.0f * (std::abs (d.y) + r));
-            }
-
-            next.boxLitres = Physics::internalLitres (next.widthM, next.heightM, next.depthM);
-            applyLayout (next);
-        };
-        addAndMakeVisible (field);
-    };
-
-    dimension (widthField, &Physics::CabinetLayout::widthM, Physics::minWidthM, Physics::maxWidthM);
-    dimension (heightField, &Physics::CabinetLayout::heightM, Physics::minHeightM, Physics::maxHeightM);
-    dimension (depthField, &Physics::CabinetLayout::depthM, Physics::minDepthM, Physics::maxDepthM);
-    widthField.setTooltip ("Width, " + juce::String (juce::roundToInt (Physics::minWidthM * 100.0f)) + " to "
-                           + juce::String (juce::roundToInt (Physics::maxWidthM * 100.0f)) + " cm");
-    heightField.setTooltip ("Height, " + juce::String (juce::roundToInt (Physics::minHeightM * 100.0f)) + " to "
-                            + juce::String (juce::roundToInt (Physics::maxHeightM * 100.0f)) + " cm");
-    depthField.setTooltip ("Depth, " + juce::String (juce::roundToInt (Physics::minDepthM * 100.0f)) + " to "
-                           + juce::String (juce::roundToInt (Physics::maxDepthM * 100.0f)) + " cm");
-
-    addAndMakeVisible (presetButton);
-    addAndMakeVisible (customButton);
-
-    backChoice.setOptions ({ "CLOSED", "OPEN" });
-    backChoice.setTitle ("Back");
-    backChoice.onSelect = [this] (int i) { setParameter (ParamID::physBack, (float) i); };
-    addAndMakeVisible (backChoice);
-
-    {
-        juce::StringArray labels, tips;
-
-        for (const auto& material : Physics::materials)
-        {
-            labels.add (materialLabel (material.name));
-            tips.add (material.name);
-        }
-
-        materialChoice.setOptions (labels);
-        materialChoice.setOptionTooltips (tips);
-        materialChoice.setStyle (false, 10.0f);
-        materialChoice.setTitle ("Panels");
-        materialChoice.onSelect = [this] (int i) { setParameter (ParamID::physMaterial, (float) i); };
-        addAndMakeVisible (materialChoice);
-    }
-
-    modelButton.painter = [this] (juce::Graphics& g, juce::Rectangle<float> area, bool hovered, bool down)
-    {
-        g.setColour (Theme::underPointer (Theme::phControl(), hovered, down));
-        g.fillRect (area);
-
-        const auto& driver = Physics::driverForSize (paletteSize, settings.speaker);
-        const auto models = Physics::modelsForSize (paletteSize);
-        const auto which = paletteSize == Physics::size12 ? juce::jlimit (0, models - 1, settings.speaker) : 0;
-
-        auto inner = area.reduced (12.0f, 0.0f);
-        const auto put = [&g, &inner] (const juce::String& s, juce::Font font, juce::Colour colour)
-        {
-            const auto w = juce::GlyphArrangement::getStringWidth (font, s);
-            text (g, s, inner.removeFromLeft (w + 1.0f), font, colour);
-            inner.removeFromLeft (10.0f);
-        };
-
-        put (Physics::sizeNames[(size_t) paletteSize], mono (11.0f), Theme::accent());
-        put (juce::String (driver.name).toUpperCase(), heavy (11.0f), Theme::phInk());
-        put (juce::String (driver.inspiredBy).toUpperCase() + " " + dot + " " + juce::String (which + 1) + " OF "
-                 + juce::String (models) + " FOR THIS SIZE",
-             mono (9.0f), Theme::phLabel());
-
-        drawChevron (g, { area.getRight() - 16.0f, area.getCentreY() }, Theme::phDim());
-    };
-    modelButton.setTooltip ("Which speaker of this size is in the box");
-    modelButton.onClick = [this] { showModelMenu(); };
-    addAndMakeVisible (modelButton);
-
-    // ENCLOSURE: what the box is, and the port and front choices still to come. Locked.
-    boxChoice.setOptions ({ "SEALED", "PORTED" });
-    portShape.setOptions ({ "SLOT", "ROUND" });
-    portSide.setOptions ({ "FRONT", "REAR" });
-    frontChoice.setOptions ({ "STRAIGHT", "SLANTED" });
-    portShape.setPrefix ("PORT", 30);
-    portShape.setStyle (false, 10.0f);
-    portSide.setStyle (false, 10.0f);
-    portShape.setSelected (0);
-    portSide.setSelected (0);
-    frontChoice.setSelected (0);
-
-    for (auto* choice : { &boxChoice, &portShape, &portSide, &frontChoice })
-    {
-        choice->setLocked (true);
-        choice->setTooltip ("Building a port, and a slanted front, are not in the model yet");
-        addAndMakeVisible (*choice);
-    }
-
-    portTuning.setLocked (true);
-    portTuning.setValue (70.0f);
-    portTuning.setTooltip ("Port tuning: not in the model yet");
-    portTuning.setAlpha (0.35f);
-    addAndMakeVisible (portTuning);
+    addAndMakeVisible (technical);
 }
 
 //==============================================================================
@@ -498,43 +361,14 @@ void PhysicsPanel::resized()
     sheet.setBounds (inspector);
     roomList.setBounds (inspector);
 
-    // Cabinet and back: a row of the preset and custom choices, the three dimensions, and the back on the right.
-    {
-        presetButton.setBounds (rightX, controlTop1, presetWidth, row);
-        customButton.setBounds (rightX + presetWidth + choiceGap, controlTop1, presetWidth, row);
-
-        const auto fieldsLeft = rightX + 2 * presetWidth + choiceGap + gutter;
-        const auto fieldsRight = rightX + rightColumnWidth;
-        const auto fieldWidth = (fieldsRight - fieldsLeft - 2 * gutter) / 3;
-
-        widthField.setBounds (fieldsLeft, controlTop1, fieldWidth, row);
-        heightField.setBounds (fieldsLeft + fieldWidth + gutter, controlTop1, fieldWidth, row);
-        depthField.setBounds (fieldsLeft + 2 * (fieldWidth + gutter), controlTop1, fieldsRight - (fieldsLeft + 2 * (fieldWidth + gutter)), row);
-
-        backChoice.setBounds (rightColumnX, controlTop1, rightColumnRight - rightColumnX, row);
-    }
-
-    // Speaker model and panels.
-    modelButton.setBounds (rightX, controlTop2, rightColumnWidth, row);
-    materialChoice.setBounds (rightColumnX, controlTop2, rightColumnRight - rightColumnX, row);
-
-    // Enclosure: the box, the port's choices and the front, across the whole of the right half.
-    {
-        auto line = juce::Rectangle<int> (rightX, controlTop3, rightWidth, row);
-        boxChoice.setBounds (line.removeFromLeft (150));
-        line.removeFromLeft (gutter);
-        frontChoice.setBounds (line.removeFromRight (170));
-        line.removeFromRight (gutter);
-
-        portTuning.setBounds (line.removeFromRight (84));
-        line.removeFromRight (6);
-        const auto pair = (line.getWidth() - 30 - 6) / 2;
-        portShape.setBounds (line.removeFromLeft (30 + pair));
-        line.removeFromLeft (6);
-        portSide.setBounds (line);
-    }
-
+    // Cabinet: the preset chooser at the title row's right end, the builder under the title, and the
+    // column beside it.
+    preset.setBounds (rightX + rightWidth - presetWidth, titleTop + (heading - fieldHeight) / 2, presetWidth, fieldHeight);
     builder.setBounds (rightX, builderTop, CabBuilder::designWidth, builderHeight);
+    enclosure.setBounds (columnX, enclosureTop, columnWidth, EnclosurePanel::designHeight);
+    drivers.setBounds (columnX, driversTop, columnWidth, DriverList::designHeight);
+    ports.setBounds (columnX, portsTop, columnWidth, PortList::designHeight);
+    technical.setBounds (columnX, technicalTop, columnWidth, TechnicalPanel::designHeight);
 }
 
 //==============================================================================
@@ -545,18 +379,9 @@ void PhysicsPanel::refresh()
     const auto nextExcursion = processorRef.getPhysics().getExcursion();
 
     const auto changed = ! (next == settings) || nextLayout != layout || next.customLayout != settings.customLayout;
-    const auto layoutChanged = nextLayout != layout;
 
     settings = next;
     layout = nextLayout;
-
-    // A new cabinet puts the palette on the size it is made of, so the model picker talks
-    // about the speakers that are actually in it.
-    if (layoutChanged && layout.conesOfSize (paletteSize) == 0 && layout.count > 0)
-    {
-        paletteSize = mainSize (layout);
-        builder.setPaletteSize (paletteSize);
-    }
 
     const auto& physics = processorRef.getPhysics();
     const auto room = settings.placedRoom();
@@ -567,31 +392,20 @@ void PhysicsPanel::refresh()
                                    physics.getReflectionCount(), physics.getRoomMicDistance() });
 
 
-    widthField.setValue (layout.widthM * 100.0f);
-    heightField.setValue (layout.heightM * 100.0f);
-    depthField.setValue (layout.depthM * 100.0f);
-
-    backChoice.setSelected (settings.openBack ? 1 : 0);
-    materialChoice.setSelected (settings.material);
-    boxChoice.setSelected (layout.tuningHz > 0.0f ? 1 : 0);
-
-    if (layout.tuningHz > 0.0f)
-        portTuning.setValue (layout.tuningHz);
+    preset.setText (settings.customLayout ? juce::String ("CUSTOM")
+                                          : juce::String (Physics::cabinetNames[(size_t) juce::jlimit (0, Physics::numCabinets - 1, settings.cabinet)]).toUpperCase());
+    enclosure.setState (settings, layout);
+    drivers.setState (layout, settings.speaker, settings.speaker10, builder.getHighlightedCone());
+    ports.setState (layout, Physics::driverForSize (mainSize (layout), settings.speaker, settings.speaker10).fs, settings.openBack);
+    technical.setState (settings, layout);
+    technical.setExcursion (nextExcursion);
 
     const auto& material = Physics::materials[(size_t) juce::jlimit (0, Physics::numMaterials - 1, settings.material)];
-    builder.setLayout (layout, { materialLabel (material.name), layout.tuningHz <= 0.0f, settings.openBack });
+    builder.setLayout (layout, { juce::String (material.name).toUpperCase(), layout.tuningHz <= 0.0f || settings.openBack, settings.openBack,
+                                 material.thicknessM });
 
     if (changed)
-    {
-        presetButton.repaint();
-        customButton.repaint();
-        modelButton.repaint();
         repaint();
-    }
-    else if (std::abs (nextExcursion - excursion) > 0.005f)
-    {
-        repaint (figuresX, pageBottom - excursionHeight, figuresWidth, excursionHeight);
-    }
 
     excursion = nextExcursion;
 }
@@ -610,7 +424,6 @@ void PhysicsPanel::paint (juce::Graphics& g)
     g.fillRect (juce::Rectangle<int> (leftX, inspectorTop, leftWidth, inspectorHeight));
 
     const auto sectionTitle = spaced (heavy (11.0f), 2.0f);
-    const auto sectionNote = spaced (bold (8.5f), 1.2f);
     const auto note = spaced (bold (9.0f), 1.2f);
 
     textOnCaps (g, "MIC & ROOM", { (float) leftX, (float) titleTop, 360.0f, (float) heading }, sectionTitle, Theme::phInk());
@@ -620,163 +433,14 @@ void PhysicsPanel::paint (juce::Graphics& g)
     g.fillRect ((float) dividerX, (float) titleTop, 1.0f, (float) (pageBottom - titleTop));
 
     textOnCaps (g, "CABINET", { (float) rightX, (float) titleTop, (float) rightWidth, (float) heading }, sectionTitle, Theme::phInk());
-    textOnCaps (g, "WHAT THEY ARE POINTED AT", { (float) rightX, (float) titleTop, (float) rightWidth, (float) heading }, sectionNote,
-          Theme::phIndex(), juce::Justification::centredRight);
 
-    const auto presetName = juce::String (Physics::cabinetNames[(size_t) juce::jlimit (0, Physics::numCabinets - 1, settings.cabinet)]);
-    const auto presetSpec = Physics::cabinets[(size_t) juce::jlimit (0, Physics::numCabinets - 1, settings.cabinet)];
-
-    drawTitle (g, { (float) rightX, (float) labelTop1, (float) rightColumnWidth, (float) labelHeight }, "SIZE");
-    text (g, settings.customLayout ? juce::String ("CUSTOM")
-                                   : (presetName + " " + dot + " " + presetSpec.description).toUpperCase(),
-          { (float) rightX, (float) labelTop1, (float) rightColumnWidth, (float) labelHeight }, note, Theme::phDim(),
-          juce::Justification::centredRight);
-
-    drawTitle (g, { (float) rightColumnX, (float) labelTop1, (float) (rightColumnRight - rightColumnX), (float) labelHeight }, "BACK");
-
-    drawTitle (g, { (float) rightX, (float) labelTop2, (float) rightColumnWidth, (float) labelHeight }, "SPEAKER MODEL");
-    text (g, "SIZE FROM THE PALETTE " + dot + " " + juce::String (layout.conesOfSize (paletteSize)) + " PLACED",
-          { (float) rightX, (float) labelTop2, (float) rightColumnWidth, (float) labelHeight }, note, Theme::phDim(),
-          juce::Justification::centredRight);
-
-    drawTitle (g, { (float) rightColumnX, (float) labelTop2, (float) (rightColumnRight - rightColumnX), (float) labelHeight }, "PANELS");
-
-    drawTitle (g, { (float) rightX, (float) labelTop3, (float) rightWidth, (float) labelHeight }, "ENCLOSURE");
-    text (g, "PORT AND SLANT " + dot + " NOT MODELLED YET", { (float) rightX, (float) labelTop3, (float) rightWidth, (float) labelHeight },
-          note, Theme::phFaint(), juce::Justification::centredRight);
-
-    drawFigures (g);
-}
-
-void PhysicsPanel::drawFigures (juce::Graphics& g)
-{
-    const auto x = (float) figuresX;
-    const auto width = (float) figuresWidth;
-    auto y = (float) builderTop;
-
-    // The driver table is information: it lists what is placed and cannot be edited here, so it is
-    // text on the page with a rule under each row, and no box.
-    drawTitle (g, { x, y, width, (float) labelHeight }, "DRIVERS");
-    y += (float) heading;
-
-    const std::array<float, 5> columns { 0.0f, 34.0f, 80.0f, 172.0f, 218.0f };
-    const auto cell = [&] (int column, float rowY, float rowHeight, const juce::String& s, juce::Font font, juce::Colour colour)
+    // What the preset on the chooser is, just before it in the title row. A cabinet of your own is
+    // what the builder shows, and needs no words here.
+    if (! settings.customLayout)
     {
-        const auto x0 = x + columns[(size_t) column] + 6.0f;
-        const auto x1 = column + 1 < (int) columns.size() ? x + columns[(size_t) column + 1] - 6.0f : x + width - 6.0f;
-        text (g, s, { x0, rowY, x1 - x0, rowHeight }, font, colour,
-              column >= 3 ? juce::Justification::centredRight : juce::Justification::centredLeft);
-    };
-
-    {
-        const auto head = mono (8.0f);
-        cell (0, y, (float) heading, "#", head, Theme::phFaint());
-        cell (1, y, (float) heading, "SIZE", head, Theme::phFaint());
-        cell (2, y, (float) heading, "MODEL", head, Theme::phFaint());
-        cell (3, y, (float) heading, "X", head, Theme::phFaint());
-        cell (4, y, (float) heading, "Y", head, Theme::phFaint());
-
-        g.setColour (Theme::phRule());
-        g.fillRect (juce::Rectangle<float> (x, y + (float) heading - 1.0f, width, 1.0f));
-        y += (float) heading;
-    }
-
-    const auto highlighted = builder.getHighlightedCone();
-
-    for (int i = 0; i < layout.count; ++i)
-    {
-        const auto& d = layout.drivers[(size_t) i];
-        const auto line = juce::Rectangle<float> (x, y, width, (float) row);
-        const auto marked = i == highlighted;
-
-        // The cone the builder is pointing at is the selection: the one place this table takes the accent.
-        if (marked)
-        {
-            juce::Path outline, dashed;
-            outline.addRectangle (line.reduced (0.5f));
-            const float dashes[] = { 3.0f, 2.0f };
-            juce::PathStrokeType (1.0f).createDashedStroke (dashed, outline, dashes, 2);
-            g.setColour (Theme::accent());
-            g.fillPath (dashed);
-        }
-
-        const auto& driver = Physics::driverForSize (d.size, settings.speaker);
-        const auto ink = marked ? Theme::accent() : Theme::phDim();
-        const auto font = mono (9.5f);
-
-        cell (0, y, (float) row, juce::String (i + 1).paddedLeft ('0', 2), font, marked ? ink : Theme::phLabel());
-        cell (1, y, (float) row, Physics::sizeNames[(size_t) d.size], font, ink);
-        cell (2, y, (float) row, juce::String (driver.name).toUpperCase(), font, ink);
-        cell (3, y, (float) row, juce::String (d.x * 100.0f, 1), font, ink);
-        cell (4, y, (float) row, juce::String (d.y * 100.0f, 1), font, ink);
-
-        g.setColour (Theme::phRule());
-        g.fillRect (juce::Rectangle<float> (x, y + (float) row - 1.0f, width, 1.0f));
-        y += (float) row;
-    }
-
-    if (layout.count == 0)
-    {
-        text (g, "DRAG A SPEAKER ONTO THE BAFFLE", { x, y, width, (float) row }, mono (9.0f), Theme::phLabel());
-        y += (float) row;
-    }
-
-    // The box sits midway between the drivers and the excursion, so the column's spare height is split
-    // evenly above and below it instead of collecting in one band. A full column of eight drivers
-    // leaves no spare height at all, and the box then follows the table straight on.
-    const auto excursionTop = (float) (pageBottom - excursionHeight);
-    const auto boxHeight = (float) (heading + 4 * row);
-    y += juce::jmax ((float) gutter, (excursionTop - y - boxHeight) * 0.5f);
-
-    // The box's figures, for the size most of it is made of: two readouts to a line, label and value
-    // side by side, so the eight figures take four rows and read as a grid rather than a long list.
-    drawTitle (g, { x, y, width, (float) labelHeight }, "THE BOX");
-    y += (float) heading;
-
-    {
-        const auto size = mainSize (layout);
-        const auto& driver = Physics::driverForSize (size, settings.speaker);
-        const auto alignment = Physics::alignmentFor (layout, driver);
-        const auto& material = Physics::materials[(size_t) juce::jlimit (0, Physics::numMaterials - 1, settings.material)];
-        const auto ported = layout.tuningHz > 0.0f;
-
-        const juce::String rows[][2] = {
-            { "INT VOL", juce::String (juce::roundToInt (layout.boxLitres)) + " L" },
-            { "PER CONE", juce::String (juce::roundToInt (layout.boxLitres / (float) juce::jmax (1, layout.count))) + " L" },
-            { "FS", juce::String (driver.fs, 1) },
-            { ported ? "FB" : "FC", juce::String (alignment.boxResonanceHz, 1) },
-            { ported ? "F3" : "QTC", ported ? juce::String (alignment.f3Hz, 1) : juce::String (alignment.qtc, 2) },
-            { "XMAX", juce::String (driver.xmax * 1000.0f, 1) + " MM" },
-            { "PANEL", juce::String (juce::roundToInt (material.firstModeHz (layout.widthM, layout.heightM))) + " HZ" },
-            { "DRIVER", juce::String (driver.name).toUpperCase() },
-        };
-
-        // Two columns of readouts, each half the column less the gutter between them.
-        const auto half = (width - (float) gutter) * 0.5f;
-
-        for (int i = 0; i < 8; ++i)
-        {
-            const auto column = (i % 2) * (half + (float) gutter);
-            const auto line = (float) (i / 2) * (float) row;
-            drawReadout (g, { x + column, y + line, half, (float) row }, rows[i][0], rows[i][1], Theme::phDim());
-        }
-    }
-
-    // How hard the cones are working, against their linear excursion. Pinned to the bottom of the
-    // column, where the page's bottom edge is, so it reads as the column's foot.
-    {
-        const auto block = juce::Rectangle<float> (x, excursionTop, width, (float) excursionHeight);
-
-        text (g, "CONE EXCURSION", block.withHeight (12.0f), spaced (bold (8.0f), 1.0f), Theme::phLabel());
-        text (g, juce::String (excursion, 2) + " " + times + " XMAX", block.withHeight (12.0f), mono (9.5f), Theme::phDim(),
-              juce::Justification::centredRight);
-
-        const auto meter = juce::Rectangle<float> (x, block.getBottom() - 6.0f, width, 6.0f);
-        g.setColour (Theme::phControl());
-        g.fillRect (meter);
-        g.setColour (Theme::phDim());
-        g.fillRect (meter.withWidth (meter.getWidth() * juce::jlimit (0.0f, 1.0f, excursion * 0.5f)));
-        g.setColour (Theme::phFaint());
-        g.fillRect (juce::Rectangle<float> (1.0f, 12.0f).withCentre ({ meter.getX() + meter.getWidth() * 0.5f, meter.getCentreY() }));
+        const auto& presetSpec = Physics::cabinets[(size_t) juce::jlimit (0, Physics::numCabinets - 1, settings.cabinet)];
+        textOnCaps (g, juce::String (presetSpec.inspiredBy).toUpperCase(),
+                    { (float) (rightX + 200), (float) titleTop, (float) (rightWidth - presetWidth - gutter - 200), (float) heading },
+                    note, Theme::phDim(), juce::Justification::centredRight);
     }
 }

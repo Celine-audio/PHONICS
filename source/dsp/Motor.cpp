@@ -56,7 +56,11 @@ void Motor::build (const Physics::DriverSpec& spec, int conesOfThisSize, int tot
     c.invImpedance = 1.0f / (spec.re + c.inductanceOverDt);
     c.boxCompliance = boxCompliance;
 
-    if (layout.tuningHz > 0.0f)
+    // A port needs a sealed box: it is the air in the tube against the air the box holds. With
+    // the back off the box holds no pressure for it to work against, and the port is one more hole
+    // beside a far bigger one -- so an open back leaves the ports out, and the open back is the
+    // leak below.
+    if (layout.tuningHz > 0.0f && ! backOff)
     {
         const auto wb = Dsp::twoPi * layout.tuningHz;
         c.portMass = 1.0f / (wb * wb * boxCompliance);

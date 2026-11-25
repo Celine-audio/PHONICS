@@ -59,9 +59,10 @@ namespace StageArt
     /** The cabinet's corners and its handle, for the camera to frame and the pointer to find. */
     void cabinetExtent (const Pose&, const Physics::CabinetLayout&, std::vector<Scene::Point>& out);
 
-    /** The cabinet, with its back taken off when `backOpen` says so. */
+    /** The cabinet, with its back taken off when `backOpen` says so -- as much of it as the layout's
+        openness -- and its panels `boardM` thick where a cut shows them. */
     void drawCabinet (juce::Graphics&, const Pose&, const Physics::CabinetLayout&, const Scene::Projection&,
-                      bool backOpen);
+                      bool backOpen, float boardM = 0.018f);
 
     /** A microphone as it is drawn: its capsule, the way its axis points, and its badge. */
     struct MicGlyph

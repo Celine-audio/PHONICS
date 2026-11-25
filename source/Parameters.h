@@ -31,6 +31,7 @@ namespace ParamID
         player compares cabinets, not models of cabinets -- and because a session that
         remembered the sound but not the box would not be the same rig. */
     inline constexpr auto physSpeaker = "physSpeaker";
+    inline constexpr auto physSpeaker10 = "physSpeaker10";
     inline constexpr auto physBack = "physBack";
     inline constexpr auto physMaterial = "physMaterial";
     inline constexpr auto physDrive = "physDrive";
@@ -104,7 +105,7 @@ namespace ParamID
 
     /** The cabinet and microphone the plugin opens on: a 4x12 with a small dynamic seven
         centimetres from the cone, which is where every guitar record starts. */
-    inline constexpr int defaultCabinet = 3;
+    inline constexpr int defaultCabinet = 6;   // the straight Traditional 4x12
     inline constexpr int defaultMic = 0;
 
     /** A closed box of birch with the speaker that cabinet is known for in it. */

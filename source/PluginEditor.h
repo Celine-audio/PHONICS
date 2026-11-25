@@ -16,7 +16,7 @@
     and settings -- and the page beneath it.
 
     **Laid out once and scaled.** Everything lives on a canvas of the design's own size,
-    1500 by 860, and the window scales that canvas as a whole; nothing re-lays itself out
+    1620 by 741, and the window scales that canvas as a whole; nothing re-lays itself out
     as the window is dragged, so a pixel in the design is a pixel here at the default size
     and the same proportion of the window at any other. The aspect is locked to match.
 
@@ -35,7 +35,10 @@ public:
     void paint (juce::Graphics&) override;
     void resized() override;
 
-    static constexpr int designWidth = 1500, designHeight = 860;
+    static constexpr int designWidth = 1620, designHeight = 741;
+
+    /** The size the window first opens at, before the user has sized it: big, as the screen allows. */
+    static juce::Rectangle<int> defaultWindowSize();
 
 private:
     struct Canvas : juce::Component

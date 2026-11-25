@@ -19,6 +19,7 @@ ModelControls::ModelControls (juce::AudioProcessorValueTreeState& apvts)
       cabinet (raw (apvts, ParamID::physCabinet)),
       custom (raw (apvts, ParamID::physCustom)),
       speaker (raw (apvts, ParamID::physSpeaker)),
+      speaker10 (raw (apvts, ParamID::physSpeaker10)),
       back (raw (apvts, ParamID::physBack)),
       material (raw (apvts, ParamID::physMaterial)),
       drive (raw (apvts, ParamID::physDrive)),
@@ -60,6 +61,7 @@ CabinetSettings ModelControls::read() const noexcept
 
     settings.cabinet = (int) cabinet->load();
     settings.speaker = (int) speaker->load();
+    settings.speaker10 = (int) speaker10->load();
     settings.material = (int) material->load();
     settings.openBack = back->load() > 0.5f;
 

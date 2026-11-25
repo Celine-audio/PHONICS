@@ -11,6 +11,7 @@
 
 #include <array>
 #include <atomic>
+#include <vector>
 
 /**
     A speaker, up to four microphones and a room, as one signal path that runs in real time.
@@ -123,6 +124,17 @@ private:
         float lpState = 0.0f;
     };
 
+    /** One port, as a microphone hears it: a read of the ports' ring at its own delay, its
+        share of the ports' air, its own 1/r and the capsule's polar response towards it. A port
+        in the back is heard round the box, as the rear of the cone is. */
+    struct PortTap
+    {
+        float delaySamples = 8.0f;
+        float targetDelay = 8.0f;
+        float gain = 0.0f;
+        float targetGain = 0.0f;
+    };
+
     /** As many as the biggest cabinet in the table: an 8x10 is eight cones. */
     static constexpr int maxCones = Physics::maxLayoutDrivers;
 
@@ -137,6 +149,7 @@ private:
         const Physics::MicSpec* spec = &Physics::mics[0];
 
         std::array<ConeTap, maxCones> taps {};
+        std::array<PortTap, Physics::maxLayoutPorts> portTaps {};
         RearPath rear;
         CabinetWalls walls;
         Capsule capsule;
@@ -210,6 +223,9 @@ private:
     /** The cones of one microphone, read out of the motors' rings. */
     float readCones (CloseMic&, const Dsp::Ramps&) noexcept;
 
+    /** The ports of one microphone, read out of the ports' ring. */
+    float readPorts (CloseMic&, const Dsp::Ramps&) noexcept;
+
     /** One microphone's capsule output for one sample: its cones, the walls, the rear of
         the cone, and the capsule. The chamber pressure is what every microphone hears
         from the same box. */
@@ -257,6 +273,14 @@ private:
     Dsp::Biquad inputHighPass;
 
     std::array<Motor, Physics::numSizes> motors {};
+
+    /** The air the ports push out, all of it, at a metre: every motor's share summed by its
+        cones. One ring for every port, because every port carries the same air in proportion
+        to its conductance; each microphone reads it at each port's own distance. */
+    std::vector<float> portRing;
+    int portMask = 0;
+    int portWrite = 0;
+    int activePorts = 0;
 
     /** The motor the output is normalised against: the size with the most cones. */
     int referenceMotor = Physics::size12;

@@ -217,6 +217,22 @@ TEST_CASE ("The stage is drawn in both views at the page's sizes, and saved for 
 
         const auto backFile = save (snapshot (stage, width, 430), "/tmp/phonics-stage-close-back.png");
         REQUIRE (backFile.getSize() > 0);
+
+        // Round the back of the front-ported 1x15, from lower down and with the back fully off: the
+        // speaker's back and the ports' tubes standing back from the baffle inside the box.
+        auto ported = Physics::layoutFor (Physics::Preset::britDbs115);
+        ported.openBack = 1.0f;
+        stage.setState (openBack, ported, 0);
+        stage.setMode (Stage::Mode::room, false);
+        stage.setMode (Stage::Mode::close, false);
+
+        const juce::Point<float> low { 600.0f, 150.0f };
+        stage.mouseDown ({ source, start, right, 1.0f, 0.0f, 0.0f, 0.0f, 0.0f, &stage, &stage, now, start, now, 1, false });
+        stage.mouseDrag ({ source, low, right, 1.0f, 0.0f, 0.0f, 0.0f, 0.0f, &stage, &stage, now, start, now, 1, true });
+        stage.mouseUp ({ source, low, right, 1.0f, 0.0f, 0.0f, 0.0f, 0.0f, &stage, &stage, now, start, now, 1, true });
+
+        const auto portsFile = save (snapshot (stage, width, 430), "/tmp/phonics-stage-close-back-ports.png");
+        REQUIRE (portsFile.getSize() > 0);
     }
 }
 

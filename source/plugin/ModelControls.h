@@ -61,6 +61,7 @@ private:
     std::atomic<float>* cabinet = nullptr;
     std::atomic<float>* custom = nullptr;
     std::atomic<float>* speaker = nullptr;
+    std::atomic<float>* speaker10 = nullptr;
     std::atomic<float>* back = nullptr;
     std::atomic<float>* material = nullptr;
     std::atomic<float>* drive = nullptr;

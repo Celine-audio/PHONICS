@@ -86,6 +86,17 @@ namespace Parameters
                 ParamID::defaultSpeaker));
         }
 
+        // The ten-inch model, for a box of tens: every ten in it is this one.
+        {
+            juce::StringArray choices;
+
+            for (const auto& speaker : Physics::tens)
+                choices.add (speaker.name);
+
+            layout.add (std::make_unique<juce::AudioParameterChoice> (
+                juce::ParameterID { ParamID::physSpeaker10, 1 }, "Speaker 10\"", choices, 0));
+        }
+
         {
             juce::StringArray choices;
 

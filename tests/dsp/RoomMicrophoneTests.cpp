@@ -26,7 +26,7 @@ namespace
     PhysicalCabinet::Settings defaults()
     {
         PhysicalCabinet::Settings settings;
-        settings.cabinet = 3;
+        settings.cabinet = Physics::Preset::usTrad;
         settings.mics[0].distanceCm = 7.0f;
         settings.mics[0].offsetXCm = -18.5f;
         settings.mics[0].offsetYCm = 18.5f;
@@ -414,7 +414,8 @@ TEST_CASE ("Room microphones: a session saved before them opens where the old ro
 
     // The place the old code would have put it: out along the cabinet's front at 1.2 + 1.3 x size
     // metres, across by the close microphone's offset, held inside the walls.
-    const auto room = Physics::placeCabinet (Physics::roomFor (0.75f), { 0.3f, 0.2f, -25.0f }, 0.78f, 0.36f);
+    const auto& cabinet = Physics::cabinets[(size_t) ParamID::defaultCabinet];
+    const auto room = Physics::placeCabinet (Physics::roomFor (0.75f), { 0.3f, 0.2f, -25.0f }, cabinet.baffleWidthM, cabinet.depthM);
     const auto distance = 1.2f + 1.3f * 0.75f;
     const auto yaw = juce::degreesToRadians (-25.0f);
     const auto across = 0.12f;

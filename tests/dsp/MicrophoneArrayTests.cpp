@@ -98,7 +98,7 @@ namespace
 //==============================================================================
 TEST_CASE ("Microphones: two at one place are one microphone twice", "[microphones]")
 {
-    const auto one = settingsFor (3);
+    const auto one = settingsFor (Physics::Preset::usTrad);
 
     auto two = one;
     two.mics[1] = one.mics[0];   // same model, place, angle and level, and switched on
@@ -127,7 +127,7 @@ TEST_CASE ("Microphones: tipping one up or down changes what it hears, and level
     // Off the centre of a cone, aimed at it: tipping the capsule up turns it towards one part of
     // the baffle and away from another, so what it hears changes -- and tipping it down by the
     // same amount is not the same picture, because the cones are not placed symmetrically about it.
-    const auto level = settingsFor (3);
+    const auto level = settingsFor (Physics::Preset::usTrad);
 
     auto up = level;
     up.mics[0].elevationDegrees = 30.0f;
@@ -161,7 +161,7 @@ TEST_CASE ("Microphones: tipping one up or down changes what it hears, and level
 
 TEST_CASE ("Microphones: one flipped beside another cancels it", "[microphones]")
 {
-    const auto one = settingsFor (3);
+    const auto one = settingsFor (Physics::Preset::usTrad);
 
     auto flipped = one;
     flipped.mics[1] = one.mics[0];
@@ -181,7 +181,7 @@ TEST_CASE ("Microphones: one flipped beside another cancels it", "[microphones]"
 
 TEST_CASE ("Microphones: switching one on and off is a fade, and it leaves nothing behind", "[microphones]")
 {
-    const auto one = settingsFor (3);
+    const auto one = settingsFor (Physics::Preset::usTrad);
 
     auto two = one;
     two.mics[1] = one.mics[0];
@@ -243,7 +243,7 @@ TEST_CASE ("Microphones: a switched-off microphone costs nothing", "[microphones
 {
     // A model with four microphones, three of them off, must be the one-microphone model
     // to the bit: an off microphone is not run at all.
-    const auto one = settingsFor (3);
+    const auto one = settingsFor (Physics::Preset::usTrad);
 
     auto allOff = one;
     for (auto& mic : allOff.mics)
@@ -269,7 +269,7 @@ TEST_CASE ("Microphones: microphone 1 switched off is silent up close and leaves
     // The primary is switched like the others, but the room is fed by the cabinet and its share is
     // scaled by the primary's level, which is still followed while the primary is off. So the room
     // heard with microphone 1 off must be the room heard with it on, and the close sound must go.
-    auto on = settingsFor (3);
+    auto on = settingsFor (Physics::Preset::usTrad);
     on.roomMix = 0.35f;
 
     auto off = on;
@@ -319,7 +319,7 @@ TEST_CASE ("Microphones: with microphone 1 off the room does not depend on the p
 {
     // The room's share is divided by the primary's level and multiplied back in, so the primary's
     // distance (which sets that level) must not reach the room while the primary is off.
-    auto near = settingsFor (3);
+    auto near = settingsFor (Physics::Preset::usTrad);
     near.roomMix = 0.35f;
     near.mics[0].enabled = false;
 
@@ -344,7 +344,7 @@ TEST_CASE ("Microphones: with microphone 1 off the room does not depend on the p
 
 TEST_CASE ("Microphones: all of them off leaves the room audible and the close sound silent", "[microphones][room]")
 {
-    auto allOff = settingsFor (3);
+    auto allOff = settingsFor (Physics::Preset::usTrad);
     allOff.roomMix = 0.35f;
 
     for (auto& mic : allOff.mics)
@@ -379,7 +379,7 @@ TEST_CASE ("Room: turning the cabinet changes what the room hears", "[room]")
         return rmsOf (difference, in.size() / 2, in.size());
     };
 
-    auto into = settingsFor (3);
+    auto into = settingsFor (Physics::Preset::usTrad);
     into.cabX = 0.5f;
     into.cabY = 0.0f;
     into.cabAngleDegrees = 0.0f;
@@ -406,7 +406,7 @@ TEST_CASE ("Room: the cabinet's footprint stays off every wall", "[room]")
             for (float y = 0.0f; y <= 1.0f; y += 0.25f)
                 for (float angle = -90.0f; angle <= 90.0f; angle += 15.0f)
                 {
-                    const auto cabinet = Physics::layoutFor (3);
+                    const auto cabinet = Physics::layoutFor (Physics::Preset::usTrad);
                     const auto room = Physics::placeCabinet (Physics::roomFor (size),
                                                              { x, y, angle },
                                                              cabinet.widthM, cabinet.depthM);
