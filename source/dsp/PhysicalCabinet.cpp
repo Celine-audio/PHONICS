@@ -50,6 +50,11 @@ void PhysicalCabinet::CloseMic::reset() noexcept
 void PhysicalCabinet::CloseMic::snap() noexcept
 {
     levelSmooth = levelCompensation;
+    landOnTargets();
+}
+
+void PhysicalCabinet::CloseMic::landOnTargets() noexcept
+{
     capsule.snap();
     walls.snap();
     rear.gain = rear.targetGain;
@@ -81,6 +86,10 @@ void PhysicalCabinet::prepare (double newSampleRate)
 
     inputHighPass = Dsp::Biquad::highPass (7.0f, 0.7f, sampleRate);
 
+    // The primary starts running, as a microphone that is on does: the first settings land it,
+    // and the first block with it off is what switches it off.
+    closeMics[0].active = true;
+
     settingsValid = false;
     pendingValid = false;
     targetValid = false;
@@ -105,10 +114,15 @@ void PhysicalCabinet::resetModel() noexcept
 
     inputHighPass.reset();
 
-    for (auto& mic : closeMics)
+    for (size_t i = 0; i < closeMics.size(); ++i)
     {
-        mic.reset();
-        mic.active = false;
+        closeMics[i].reset();
+
+        // A secondary microphone starts again from its targets when it is next on. The primary
+        // is not re-landed here: it runs on through a reset as it always has, and is only
+        // landed again when it comes back from being switched off (see `process`).
+        if (i != 0)
+            closeMics[i].active = false;
     }
 }
 
@@ -219,6 +233,13 @@ void PhysicalCabinet::settle() noexcept
     next.cabX = approach (current.cabX, target.cabX);
     next.cabY = approach (current.cabY, target.cabY);
     next.cabAngleDegrees = approach (current.cabAngleDegrees, target.cabAngleDegrees);
+    next.cabTiltDegrees = approach (current.cabTiltDegrees, target.cabTiltDegrees);
+
+    for (int i = 0; i < 2; ++i)
+    {
+        next.roomMics[(size_t) i].x = approach (current.roomMics[(size_t) i].x, target.roomMics[(size_t) i].x);
+        next.roomMics[(size_t) i].y = approach (current.roomMics[(size_t) i].y, target.roomMics[(size_t) i].y);
+    }
 
     for (int i = 0; i < CabinetSettings::maxMics; ++i)
     {
@@ -230,6 +251,7 @@ void PhysicalCabinet::settle() noexcept
         out.offsetXCm = approach (from.offsetXCm, to.offsetXCm);
         out.offsetYCm = approach (from.offsetYCm, to.offsetYCm);
         out.angleDegrees = approach (from.angleDegrees, to.angleDegrees);
+        out.elevationDegrees = approach (from.elevationDegrees, to.elevationDegrees);
         out.levelDb = approach (from.levelDb, to.levelDb);
 
         // Not walked. A microphone is switched on and off, its polarity is flipped, and a
@@ -262,22 +284,28 @@ void PhysicalCabinet::settle() noexcept
                               || ! exactlyEqual (out.offsetYCm, from.offsetYCm);
 
         geometryMoved[(size_t) i] = capsuleMoved[(size_t) i] || offsetMoved
-                                 || ! exactlyEqual (out.angleDegrees, from.angleDegrees);
+                                 || ! exactlyEqual (out.angleDegrees, from.angleDegrees)
+                                 || ! exactlyEqual (out.elevationDegrees, from.elevationDegrees);
     }
 
     // Everything the room is built from, and only that: the room's own geometry, where the
-    // cabinet stands and which way it faces in it, and where the primary microphone is on
-    // the baffle, which the room microphone shares. Rebuilding it is the one expensive
-    // thing the model does, so a drive knob must not drag it along.
-    const auto primaryOffsetMoved = ! exactlyEqual (next.mics[0].offsetXCm, current.mics[0].offsetXCm)
-                                 || ! exactlyEqual (next.mics[0].offsetYCm, current.mics[0].offsetYCm);
+    // cabinet stands and which way it faces in it, and where each room microphone stands on
+    // the floor. Rebuilding it is the one expensive thing the model does, so a drive knob must
+    // not drag it along. The close microphones are not in it: the room hears the cabinet.
+    const auto roomMicMoved = [this, &next] (int i)
+    {
+        return ! exactlyEqual (next.roomMics[(size_t) i].x, current.roomMics[(size_t) i].x)
+            || ! exactlyEqual (next.roomMics[(size_t) i].y, current.roomMics[(size_t) i].y);
+    };
 
-    const auto roomMoved = primaryOffsetMoved
-                        || ! exactlyEqual (next.roomSize, current.roomSize)
+    const auto roomMoved = ! exactlyEqual (next.roomSize, current.roomSize)
                         || ! exactlyEqual (next.roomDamping, current.roomDamping)
                         || ! exactlyEqual (next.cabX, current.cabX)
                         || ! exactlyEqual (next.cabY, current.cabY)
-                        || ! exactlyEqual (next.cabAngleDegrees, current.cabAngleDegrees);
+                        || ! exactlyEqual (next.cabAngleDegrees, current.cabAngleDegrees)
+                        || ! exactlyEqual (next.cabTiltDegrees, current.cabTiltDegrees)
+                        || roomMicMoved (0)
+                        || roomMicMoved (1);
 
     current = next;
 
@@ -359,9 +387,8 @@ void PhysicalCabinet::updateMicGains() noexcept
         const auto& settings = current.mics[(size_t) i];
         auto& mic = closeMics[(size_t) i];
 
-        // The primary is always on; the others are on or silent, and the gain walks
-        // between the two in `process`.
-        const auto on = i == 0 || settings.enabled;
+        // On or silent, and the gain walks between the two in `process`.
+        const auto on = settings.enabled;
         const auto level = std::pow (10.0f, settings.levelDb / 20.0f);
 
         mic.gainTarget = on ? (settings.invert ? -level : level) : 0.0f;
@@ -419,12 +446,23 @@ void PhysicalCabinet::rebuildMicCapsule (int slot) noexcept
 void PhysicalCabinet::rebuildRoom() noexcept
 {
     // Rebuilt with the size control rather than only with the model, so the walls, the
-    // reflections and the RT60 move with the picture, which is drawn from the same room.
-    // The cabinet is placed in the room, and the room microphone stands on its axis.
-    room.build ({ current.roomSize, current.roomDamping,
-                  current.cabX, current.cabY, current.cabAngleDegrees,
-                  layout.widthM, layout.depthM,
-                  current.microphoneOffset (0), closeMics[0].spec->polar });
+    // reflections and the RT60 move with the picture, which is drawn from the same room. The
+    // cabinet is placed in the room, and each room microphone stands where its fractions say,
+    // aimed at the cabinet.
+    Room::Shape shape;
+    shape.size = current.roomSize;
+    shape.damping = current.roomDamping;
+    shape.cabX = current.cabX;
+    shape.cabY = current.cabY;
+    shape.cabAngleDegrees = current.cabAngleDegrees;
+    shape.cabTiltDegrees = current.cabTiltDegrees;
+    shape.cabWidthM = layout.widthM;
+    shape.cabDepthM = layout.depthM;
+    shape.pair = current.roomMicMode != 0;
+    shape.micPolar = Physics::roomMicPolar (current.roomMicPattern);
+    shape.micFractions = current.roomMics;
+
+    room.build (shape);
 }
 
 void PhysicalCabinet::rebuildMicGeometry (int slot) noexcept
@@ -434,11 +472,16 @@ void PhysicalCabinet::rebuildMicGeometry (int slot) noexcept
 
     const auto offset = current.microphoneOffset (slot);
     const auto angle = juce::degreesToRadians (juce::jlimit (-70.0f, 70.0f, settings.angleDegrees));
+    const auto elevation = juce::degreesToRadians (juce::jlimit (-70.0f, 70.0f, settings.elevationDegrees));
 
     // Which way the capsule faces. At zero it faces the baffle, which is where it is in
-    // every photograph of a close-miked cabinet.
-    const auto axisX = std::sin (angle);
-    const auto axisZ = -std::cos (angle);
+    // every photograph of a close-miked cabinet; the angle turns it across the baffle and the
+    // elevation tips it up or down. At zero elevation its cosine is exactly one and its sine
+    // exactly zero, so a microphone aimed level is the same arithmetic it always was.
+    const auto level = std::cos (elevation);
+    const auto axisX = std::sin (angle) * level;
+    const auto axisY = std::sin (elevation);
+    const auto axisZ = -std::cos (angle) * level;
 
     // `distanceCm` is what the control says: the distance from the cone to the capsule,
     // cloth included. What the geometry needs is the air between the baffle and the
@@ -493,7 +536,9 @@ void PhysicalCabinet::rebuildMicGeometry (int slot) noexcept
         // The wave arrives travelling from the cone to the capsule. A microphone pointed
         // at the cone has its front axis facing the other way, so the cosine of the
         // incidence angle is the dot product against the reverse of its axis.
-        const auto cosIncidence = juce::jlimit (-1.0f, 1.0f, -(dx / distance) * axisX - (dz / distance) * axisZ);
+        // The vertical term is last, and is an exact zero for a microphone aimed level.
+        const auto cosIncidence = juce::jlimit (-1.0f, 1.0f, -(dx / distance) * axisX - (dz / distance) * axisZ
+                                                              - (dy / distance) * axisY);
 
         tap.targetGain = 1.0f / juce::jmax (0.01f, distance);
         tap.targetPattern = (1.0f - polar) + polar * cosIncidence;
@@ -616,43 +661,79 @@ void PhysicalCabinet::process (const float* input, float* left, float* right, in
         // share weighted by how many of its cones are pushing.
         auto chamberPressure = 0.0f;
 
+        // What the cabinet radiates into the room, summed over its sizes in proportion to the
+        // cones of each: the room hears the cabinet, and not any one close microphone's
+        // version of it.
+        auto radiated = 0.0f;
+
         for (auto& motor : motors)
         {
             if (motor.cones() == 0)
                 continue;
 
             motor.step (voltage, peak);
-            chamberPressure += motor.boxPressure() * ((float) motor.cones() / (float) totalCones);
+
+            const auto share = (float) motor.cones() / (float) totalCones;
+            chamberPressure += motor.boxPressure() * share;
+            radiated += motor.radiatedPressure() * share;
         }
 
         //----------------------------------------------------------------------
-        // The primary microphone. The room listens to it, so it is what the room is fed.
+        // The primary microphone. Its level is followed whether or not it is on: the room's share
+        // is divided by it below, so a primary that stopped following would make the room jump when
+        // it was switched off. Its capsule, cones and walls only run while it is on, and are landed
+        // on their targets when it comes back on, as the others are.
         primary.levelSmooth += ramps.level * (primary.levelCompensation - primary.levelSmooth);
         primary.gain += ramps.gain * (primary.gainTarget - primary.gain);
 
-        const auto microphone = capture (primary, chamberPressure, ramps);
+        if (primary.gainTarget == 0.0f && std::abs (primary.gain) < 1.0e-6f)
+            primary.gain = 0.0f;
+
+        auto microphone = 0.0f;
+
+        if (primary.gainTarget == 0.0f && primary.gain == 0.0f)
+        {
+            primary.active = false;
+        }
+        else
+        {
+            if (! primary.active)
+            {
+                primary.reset();
+                primary.landOnTargets();
+                primary.active = true;
+            }
+
+            microphone = capture (primary, chamberPressure, ramps);
+        }
 
         // Smoothstep rather than a straight line: a linear fade starts and stops with a
         // corner in its slope, and a corner in a gain is a small click on its own.
         const auto fadeCurve = fadeGain * fadeGain * (3.0f - 2.0f * fadeGain);
 
-        // The room is fed the *faded* signal. A model change swaps the model while the
-        // output is silent, and a room fed the unfaded capsule would store that step in
-        // its delay lines and play it back at full gain a loop length later.
-        const auto late = room.process (microphone * fadeCurve, ramps);
+        // The room is fed the *faded* radiation. A model change swaps the model while the
+        // output is silent, and a room fed the unfaded cabinet would store that step in its
+        // delay lines and play it back at full gain a loop length later.
+        const auto late = room.process (radiated * fadeCurve, ramps);
 
         const auto gain = outputScale * primary.levelSmooth * fadeCurve;
-        const auto diffuse = primary.capsule.diffuseFactor();
 
         // The primary's level and polarity, applied to its own capsule. At the default
         // they are exactly one, and the sum below is the sum it always was.
         const auto direct = microphone * primary.gain;
 
-        // One microphone in one place: the direct sound and every distinct reflection are
-        // where they are, in both channels. What is allowed to differ is the diffuse tail,
-        // which in a real room arrives from everywhere at once.
-        left[n] = (direct + roomSend * (late.early + diffuse * late.lateLeft)) * gain;
-        right[n] = (direct + roomSend * (late.early + diffuse * late.lateRight)) * gain;
+        // The room's share is divided by the primary's level compensation here, and `gain`
+        // multiplies that same compensation back in, so the room never carries the primary's
+        // level at all. Moving the close microphone, or changing its model, moves the close
+        // sound and leaves the room where it was.
+        const auto roomShare = roomSend * (Room::levelCalibration / primary.levelSmooth);
+
+        // The direct sound and every distinct reflection are where they are, in both channels.
+        // Mono is one room microphone in both channels; a pair is the first in the left and the
+        // second in the right. The diffuse tail, which in a real room arrives from everywhere at
+        // once, is in the room's output already.
+        left[n] = (direct + roomShare * (late.earlyLeft + late.lateLeft)) * gain;
+        right[n] = (direct + roomShare * (late.earlyRight + late.lateRight)) * gain;
 
         //----------------------------------------------------------------------
         // The other close microphones, each added beside the primary. One that is off, and

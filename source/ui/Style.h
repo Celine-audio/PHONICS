@@ -21,6 +21,31 @@ namespace Ui
 {
     using namespace Celine;
 
+    /** The page's spacing, in design pixels: one set of numbers for the whole page, so a margin on
+        the left half is the margin on the right half, and an inspector's padding is the page's
+        padding. Nothing on the page is placed with a spacing literal of its own. */
+    namespace Space
+    {
+        /** From the page's edge to its first block. */
+        inline constexpr int outer = 12;
+
+        /** Between two blocks. */
+        inline constexpr int gutter = 8;
+
+        /** From a block's edge to what is inside it. */
+        inline constexpr int inner = 8;
+
+        /** Between two cells of a grid: a field's border sits half of this inside its cell, so two
+            neighbouring fields are a cell's width apart. */
+        inline constexpr int cell = 4;
+
+        /** One row of controls or readouts. */
+        inline constexpr int row = 22;
+
+        /** A section's heading band, which carries its own rule and needs no gap under it. */
+        inline constexpr int sectionHeader = 18;
+    }
+
     /** Inter, 700. */
     juce::Font bold (float height);
 
@@ -40,32 +65,20 @@ namespace Ui
     void drawReadout (juce::Graphics&, juce::Rectangle<float> row, const juce::String& label,
                       const juce::String& value, juce::Colour valueColour);
 
+    /** How tall a font's capitals are, in pixels: the height of an H as it is drawn. */
+    float capHeight (const juce::Font&);
+
+    /** Text drawn on one line with its capitals centred on the area's middle, rather than its whole
+        line box. Two sizes of type set side by side in one row this way share a centre line, which
+        is what makes a title and the controls beside it look level. Justified left, right or
+        centred across the area; never wrapped. */
+    void textOnCaps (juce::Graphics&, const juce::String&, juce::Rectangle<float>, juce::Font,
+                     juce::Colour, juce::Justification = juce::Justification::centredLeft);
+
     /** Text drawn into a rectangle, single line, in the given font and colour. */
     void text (juce::Graphics&, const juce::String&, juce::Rectangle<float>, juce::Font,
                juce::Colour, juce::Justification = juce::Justification::centredLeft);
 
     /** The design's mono values are upper-case: "7.0 CM", "0.34 S". */
     inline juce::String upper (const juce::String& s) { return s.toUpperCase(); }
-
-    /** Draws a view at a scale about its centre and at an opacity, while it moves between two
-        places on the page, and keeps everything inside its own bounds.
-
-        This is done in paint rather than with a component transform, because a transformed
-        component is not clipped to where it was: a view grown by a quarter to draw the room
-        larger painted over the cabinet beside it. Here the clip is set first, to the pane,
-        and the scale is added after it. Restores the graphics context when it goes out of
-        scope. */
-    class PresentationScope
-    {
-    public:
-        PresentationScope (juce::Graphics&, juce::Rectangle<float> bounds, float scale, float alpha);
-        ~PresentationScope();
-
-        PresentationScope (const PresentationScope&) = delete;
-        PresentationScope& operator= (const PresentationScope&) = delete;
-
-    private:
-        juce::Graphics& graphics;
-        bool layer;
-    };
 }

@@ -218,16 +218,29 @@ TEST_CASE ("The audio thread never reaches the allocator", "[realtime]")
         auto* distance = fixture.plugin.getAPVTS().getRawParameterValue (ParamID::physDistance);
         auto* offsetX = fixture.plugin.getAPVTS().getRawParameterValue (ParamID::physOffsetX);
         auto* angle = fixture.plugin.getAPVTS().getRawParameterValue (ParamID::physAngle);
+        auto* angleV = fixture.plugin.getAPVTS().getRawParameterValue (ParamID::physAngleV);
         auto* drive = fixture.plugin.getAPVTS().getRawParameterValue (ParamID::physDrive);
         auto* roomSize = fixture.plugin.getAPVTS().getRawParameterValue (ParamID::physRoomSize);
         auto* roomMix = fixture.plugin.getAPVTS().getRawParameterValue (ParamID::physRoomMix);
         auto* cabX = fixture.plugin.getAPVTS().getRawParameterValue (ParamID::physCabX);
         auto* cabY = fixture.plugin.getAPVTS().getRawParameterValue (ParamID::physCabY);
         auto* cabAngle = fixture.plugin.getAPVTS().getRawParameterValue (ParamID::physCabAngle);
+        auto* cabTilt = fixture.plugin.getAPVTS().getRawParameterValue (ParamID::physCabTilt);
+
+        // The room microphones: both moved across the floor, the second switched in and out of a
+        // pair, and the pattern changed. Both the mode and the pattern are structural, so each
+        // change is a fade through the model, and that is on the audio thread too.
+        auto* roomMicMode = fixture.plugin.getAPVTS().getRawParameterValue (ParamID::physRoomMicMode);
+        auto* roomMicPattern = fixture.plugin.getAPVTS().getRawParameterValue (ParamID::physRoomMicPattern);
+        auto* roomMicX = fixture.plugin.getAPVTS().getRawParameterValue (ParamID::physRoomMicX);
+        auto* roomMicY = fixture.plugin.getAPVTS().getRawParameterValue (ParamID::physRoomMicY);
+        auto* roomMic2X = fixture.plugin.getAPVTS().getRawParameterValue (ParamID::physRoomMic2X);
+        auto* roomMic2Y = fixture.plugin.getAPVTS().getRawParameterValue (ParamID::physRoomMic2Y);
 
         // The second to fourth microphones, each one switched on and off, moved, flipped
         // and levelled while the others are running.
         std::array<std::atomic<float>*, 3> micOn {}, micOffsetX {}, micOffsetY {}, micLevel {}, micInvert {};
+        auto* mic1On = fixture.plugin.getAPVTS().getRawParameterValue (ParamID::mic[0].enabled);
 
         for (int slot = 1; slot < CabinetSettings::maxMics; ++slot)
         {
@@ -250,6 +263,7 @@ TEST_CASE ("The audio thread never reaches the allocator", "[realtime]")
             distance->store (2.0f + (float) i * 0.9f);
             offsetX->store (-12.0f + (float) i * 0.7f);
             angle->store (-40.0f + 2.5f * (float) i);
+            angleV->store (30.0f - 2.0f * (float) i);
             drive->store (-12.0f + (float) i * 0.9f);
             roomSize->store (0.05f + 0.028f * (float) i);
             roomMix->store ((float) (i % 2));
@@ -257,6 +271,17 @@ TEST_CASE ("The audio thread never reaches the allocator", "[realtime]")
             cabX->store (0.1f + 0.025f * (float) i);
             cabY->store (0.5f - 0.015f * (float) i);
             cabAngle->store (-80.0f + 5.0f * (float) i);
+            cabTilt->store (2.0f * (float) (i % 20));
+
+            roomMicMode->store ((float) (i % 2));
+            roomMicPattern->store ((float) (i % 3));
+            roomMicX->store (0.05f + 0.028f * (float) i);
+            roomMicY->store (0.95f - 0.028f * (float) i);
+            roomMic2X->store (0.9f - 0.025f * (float) i);
+            roomMic2Y->store (0.1f + 0.027f * (float) i);
+
+            // Microphone 1 is switched too, so the primary is off in some blocks and on in others.
+            mic1On->store ((float) (i % 3 != 1));
 
             for (size_t m = 0; m < micOn.size(); ++m)
             {

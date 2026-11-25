@@ -28,9 +28,11 @@
     -> the box's walls, ringing                                      (CabinetWalls)
     -> the rear of the cone, when the back is off                    (here: the rear path)
     -> the capsule: proximity, low cut, resonance, body diffraction  (Capsule)
-    -> the room, as a second microphone a metre or two out, fed from
-       the primary microphone                                        (Room)
-    -> each microphone's own level and polarity, summed             (here)
+    -> the room: one or two room microphones on its floor, each
+       hearing the cabinet's radiated pressure directly and by its
+       reflections, and a shared diffuse tail                        (Room)
+    -> each microphone's own level and polarity, summed, and the
+       room's share added beside them                                 (here)
 
     This class owns none of the physics itself. What it owns is *time*: which settings are
     in force, the walk from those towards what the controls are asking for (`settle`), and
@@ -44,10 +46,11 @@
     microphone reads the same rings, so a second microphone costs its own cone reads and
     its own capsule -- never another motor.
 
-    **Why the primary microphone is the one the room hears.** The room is a microphone
-    of its own, a metre or two out, and it is fed from what the primary close microphone
-    hears. The other microphones are added beside it: they are close microphones on the
-    same cabinet, and they do not change where the room is listening from.
+    **Why the room hears the cabinet and not a microphone.** A room microphone stands a
+    metre or two out, on the floor, and what it hears is the cabinet's radiation as the room
+    carries it. The model feeds the room the pressure the cabinet radiates, summed over its
+    motors, so the close microphones do not change what the room hears: moving one, or
+    changing its distance, moves the close sound and leaves the room where it was.
 
     Everything is prepared on the message thread (`prepare`) or once per block
     (`setSettings`), and `process` only reads numbers it was handed. No allocation, no
@@ -80,10 +83,14 @@ public:
     /** The room's reverberation time for the settings in force, seconds. */
     float getRoomReverbSeconds() const noexcept { return room.reverbSeconds(); }
 
-    /** How many distinct early reflections the room has, and how loud the first is
+    /** How many distinct early reflections room microphone A has, and how loud the first is
         relative to the direct sound. */
     int getReflectionCount() const noexcept { return room.reflectionCount(); }
     float getFirstReflectionGain() const noexcept { return room.firstReflectionGain(); }
+
+    /** How far room microphone A stands from the cabinet's source, metres: the number the
+        picture reads out. */
+    float getRoomMicDistance() const noexcept { return room.roomMicrophoneDistance(); }
 
 private:
     //==============================================================================
@@ -153,8 +160,13 @@ private:
             and the cones' filters. The coefficients and the targets are kept. */
         void reset() noexcept;
 
-        /** Lands every walked value on its target, so nothing ramps from an old model. */
+        /** Lands every walked value on its target, so nothing ramps from an old model. The
+            level is included; `landOnTargets` is the rest, for a microphone that is switched
+            on and whose level must keep following the model while it was off. */
         void snap() noexcept;
+
+        /** Lands the capsule, the walls, the rear path and the cones on their targets. */
+        void landOnTargets() noexcept;
     };
 
     //==============================================================================
@@ -171,6 +183,7 @@ private:
     void rebuildMicCapsule (int slot) noexcept;
     void rebuildMicGeometry (int slot) noexcept;
 
+    /** The room, rebuilt from the controls that shape it and where the room microphones stand. */
     void rebuildRoom() noexcept;
 
     /** The gains that follow a control directly rather than through a rebuild. */
@@ -250,7 +263,8 @@ private:
     int totalCones = 1;
     int activeCones = 1;
 
-    /** The microphones. Slot 0 is the primary and always runs; the others run while on. */
+    /** The microphones. Each one runs while it is on, the primary included; the primary's
+        level is followed always, because the room's share is scaled by it. */
     std::array<CloseMic, CabinetSettings::maxMics> closeMics {};
 
     Room room;

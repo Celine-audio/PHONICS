@@ -3,13 +3,43 @@
 #include "physics/Rooms.h"
 
 #include <algorithm>
+#include <cmath>
+
+namespace
+{
+    /** Which way a sound leaving the cabinet along (`leftX`, `leftY`, `leftZ`) is heard, as
+        the cabinet's front is pointed. The front is horizontal, so only the horizontal part
+        of the direction is compared against it.
+
+        **A guitar cabinet beams forward.** The cone's top octaves leave in its front, and
+        a sound that left towards the back is quieter and duller than one that left towards
+        the room. Straight out of the back it keeps 0.35 of its level and 0.3 of its top end,
+        which is what turning the cabinet to a wall changes in a real room. */
+    struct Directivity
+    {
+        float radiation = 1.0f;
+        float dullness = 1.0f;
+    };
+
+    Directivity directivityToward (float leftX, float leftY, float leftZ,
+                                   float facingX, float facingY, float facingZ) noexcept
+    {
+        // The vertical term is last and is an exact zero for a cabinet standing level, so a level
+        // cabinet's room is the room it was before cabinets could lean back.
+        const auto length = juce::jmax (1.0e-6f, std::sqrt (leftX * leftX + leftY * leftY + leftZ * leftZ));
+        const auto cosTheta = juce::jlimit (-1.0f, 1.0f, (leftX * facingX + leftY * facingY + leftZ * facingZ) / length);
+        const auto front = 0.5f + 0.5f * cosTheta;
+
+        return { 0.35f + 0.65f * front, 0.3f + 0.7f * front };
+    }
+}
 
 void Room::prepare (double newSampleRate)
 {
     sampleRate = newSampleRate;
     dcPole = 1.0f - Dsp::twoPi * 5.0f / (float) sampleRate;
 
-    // Two hundred milliseconds of what the capsule heard, and sixty per tail line: more
+    // Two hundred milliseconds of what the cabinet radiated, and sixty per tail line: more
     // than a room of any size this side of a cathedral can use. Allocated here, once.
     const auto ringSize = Dsp::ringSizeFor ((int) (sampleRate * 0.20));
     ring.assign ((size_t) ringSize, 0.0f);
@@ -33,12 +63,18 @@ void Room::clear() noexcept
     std::fill (ring.begin(), ring.end(), 0.0f);
     ringWrite = 0;
     built = false;
+    pairGain = 0.0f;
 }
 
 void Room::resetState() noexcept
 {
-    for (auto& tap : taps)
-        tap.lpState = 0.0f;
+    for (auto& mic : mics)
+    {
+        mic.direct.lpState = 0.0f;
+
+        for (auto& tap : mic.taps)
+            tap.lpState = 0.0f;
+    }
 
     for (auto& line : lines)
     {
@@ -48,18 +84,35 @@ void Room::resetState() noexcept
         line.dcState = 0.0f;
         line.dcInput = 0.0f;
     }
+
+    // The second microphone starts again from its targets when it is next in use.
+    pairActive = false;
+}
+
+namespace
+{
+    void landTap (float& gain, float& delay, float& lpCoefficient, float targetGain, float targetDelay, float targetLp) noexcept
+    {
+        gain = targetGain;
+        delay = targetDelay;
+        lpCoefficient = targetLp;
+    }
 }
 
 void Room::snap() noexcept
 {
     lateGain = lateGainTarget;
 
-    for (auto& tap : taps)
+    for (auto& mic : mics)
     {
-        tap.gain = tap.targetGain;
-        tap.delaySamples = tap.targetDelay;
-        tap.lpCoefficient = tap.targetLp;
+        landTap (mic.direct.gain, mic.direct.delaySamples, mic.direct.lpCoefficient,
+                 mic.direct.targetGain, mic.direct.targetDelay, mic.direct.targetLp);
+
+        for (auto& tap : mic.taps)
+            landTap (tap.gain, tap.delaySamples, tap.lpCoefficient, tap.targetGain, tap.targetDelay, tap.targetLp);
     }
+
+    pairGain = pairGainTarget;
 
     for (auto& line : lines)
     {
@@ -68,67 +121,80 @@ void Room::snap() noexcept
     }
 }
 
+void Room::startMic (RoomMic& mic) noexcept
+{
+    // Every filter is cleared and every gain and delay lands on its target: a microphone
+    // coming into use has no history to sweep out of.
+    landTap (mic.direct.gain, mic.direct.delaySamples, mic.direct.lpCoefficient,
+             mic.direct.targetGain, mic.direct.targetDelay, mic.direct.targetLp);
+    mic.direct.lpState = 0.0f;
+
+    for (auto& tap : mic.taps)
+    {
+        landTap (tap.gain, tap.delaySamples, tap.lpCoefficient, tap.targetGain, tap.targetDelay, tap.targetLp);
+        tap.lpState = 0.0f;
+    }
+}
+
 //==============================================================================
 void Room::build (const Shape& shape) noexcept
 {
     const auto room = Physics::placeCabinet (Physics::roomFor (shape.size),
-                                             { shape.cabX, shape.cabY, shape.cabAngleDegrees },
+                                             { shape.cabX, shape.cabY, shape.cabAngleDegrees, shape.cabTiltDegrees },
                                              shape.cabWidthM, shape.cabDepthM);
 
     const auto absorption = juce::jlimit (0.05f, 0.9f, 0.06f + 0.62f * shape.damping);
     const auto seconds = juce::jlimit (0.18f, 4.0f, Physics::reverberationTime (room, absorption));
     reverb.store (seconds, std::memory_order_relaxed);
 
-    buildReflections (room, shape, absorption);
+    diffuse = Physics::diffuseSensitivityOf (shape.micPolar);
+
+    const auto first = buildMic (mics[0], room, shape.micFractions[0], shape, absorption);
+    buildMic (mics[1], room, shape.micFractions[1], shape, absorption);
+
+    pairGainTarget = shape.pair ? 1.0f : 0.0f;
+
+    activeTaps.store (first.active, std::memory_order_relaxed);
+    firstReflection.store (first.firstGain, std::memory_order_relaxed);
+    micDistance.store (first.distance, std::memory_order_relaxed);
+
     buildTail (room, shape.damping, seconds);
 }
 
-void Room::buildReflections (const Physics::RoomSpec& room, const Shape& shape, float alpha) noexcept
+Room::MicBuild Room::buildMic (RoomMic& mic, const Physics::RoomSpec& room, Physics::RoomPoint fractions,
+                               const Shape& shape, float alpha) noexcept
 {
-    // **The room is listened to from inside the room, not from the grille.** A capsule
-    // five centimetres from a cone is 30 dB above the walls; mixing that spill back in
-    // would be a room nobody could hear, and turning the send up to compensate would be
-    // an effect pretending to be physics. What this computes instead is the room *as a
-    // room microphone would hear it* -- a metre or two out, where the reflections stand
-    // at a level worth having. The mix control is the fader between the close microphone
-    // and that one, which is exactly how a room is added in a real session.
-    // The room microphone's position is `roomMicrophonePosition`, which the picture draws
-    // from as well, so the two cannot disagree about where it stands.
-    const auto sourcePoint = sourcePosition (room);
-    const auto sourceX = sourcePoint.x;
-    const auto sourceY = sourcePoint.y;
-    const auto sourceZ = sourcePoint.z;
+    const auto placed = roomMicrophone (room, fractions);
+    const auto source = sourcePosition (room);
 
-    // The cabinet's front points where `yaw` says: at zero, into the room along +y, and
-    // turning towards +x as it grows. The room microphone is set out along that front,
-    // so it stays on the cabinet's axis however the cabinet is turned. Its offset on the
-    // baffle turns with the cabinet too, sideways along the baffle.
-    const auto yaw = juce::degreesToRadians (room.yawDegrees);
-    const auto frontX = std::sin (yaw), frontY = std::cos (yaw);
+    const auto micX = placed.position.x;
+    const auto micY = placed.position.y;
+    const auto micZ = placed.position.z;
 
-    const auto mic = roomMicrophonePosition (room, shape.micOffset, shape.size);
-    const auto micPosX = mic.x;
-    const auto micPosY = mic.y;
-    const auto micPosZ = mic.z;
+    // The microphone is aimed at the cabinet's source, so a sound arriving from the cabinet is
+    // on axis: `axis` is the unit vector from the microphone to the source.
+    const auto axisX = placed.axis.x;
+    const auto axisY = placed.axis.y;
+    const auto axisZ = placed.axis.z;
 
-    const auto directX = micPosX - sourceX;
-    const auto directY = micPosY - sourceY;
-    const auto directZ = micPosZ - sourceZ;
-    // The direct sound is normalised against the path it really takes. Usually that is the
-    // distance the microphone was set out at; a microphone pulled off a wall to keep it in
-    // the room is nearer, and the reflections are judged against the nearer path.
+    // The direct sound's path, from the source to the microphone.
+    const auto directX = micX - source.x;
+    const auto directY = micY - source.y;
+    const auto directZ = micZ - source.z;
+
+    // Every reflection is normalised against the path the direct sound takes, so it is judged
+    // at the microphone's own distance, and a reflection of the direct sound is never louder
+    // than the sound it follows.
     const auto directDistance = juce::jmax (1.0e-3f, std::sqrt (directX * directX + directY * directY + directZ * directZ));
 
-    // The microphone points at the baffle, so a wave arriving from the front is on axis.
-    // Used to weight each reflection by where it comes from, which is how a cardioid
-    // rejects the wall behind it.
-    const auto micAxisX = -directX / directDistance;
-    const auto micAxisY = -directY / directDistance;
-    const auto micAxisZ = -directZ / directDistance;
-
-    // The cabinet's facing direction, horizontal: what source directivity is measured
-    // against.
-    const auto facingX = frontX, facingY = frontY;
+    // The cabinet's facing direction: what source directivity is measured against. The front
+    // points where `yaw` says -- at zero, into the room along +y, turning towards +x as it
+    // grows -- and is lifted towards the ceiling by the tilt, so a cabinet leaned back sends
+    // its beam up and gives the floor less and the ceiling more.
+    const auto yaw = juce::degreesToRadians (room.yawDegrees);
+    const auto tilt = juce::degreesToRadians (room.tiltDegrees);
+    const auto level = std::cos (tilt);
+    const auto facingX = std::sin (yaw) * level, facingY = std::cos (yaw) * level, facingZ = std::sin (tilt);
 
     const auto polar = juce::jlimit (0.0f, 1.0f, shape.micPolar);
 
@@ -137,6 +203,25 @@ void Room::buildReflections (const Physics::RoomSpec& room, const Shape& shape, 
         return (1.0f - polar) + polar * juce::jlimit (-1.0f, 1.0f, cosIncidence);
     };
 
+    //----------------------------------------------------------------------
+    // The direct sound: the cabinet's radiation toward the microphone, one path long. Its
+    // incidence is on axis by construction, so the pattern is one for every microphone, but it
+    // is still computed against the aim, the same as a reflection, so a change to the aim is
+    // a change to the sound rather than a constant left behind.
+    {
+        const auto incidence = ((source.x - micX) * axisX + (source.y - micY) * axisY + (source.z - micZ) * axisZ)
+                             / directDistance;
+        const auto directivity = directivityToward (directX, directY, directZ, facingX, facingY, facingZ);
+
+        mic.direct.targetDelay = juce::jmax (1.0f, directDistance / Physics::speedOfSound * (float) sampleRate);
+        mic.direct.targetGain = directivity.radiation * patternFor (incidence);
+        mic.direct.targetLp = Dsp::onePoleCoefficient (Dsp::clampFrequency (20000.0f * std::exp (-directDistance / 55.0f) * directivity.dullness,
+                                                                            sampleRate),
+                                                       sampleRate);
+    }
+
+    //----------------------------------------------------------------------
+    // The reflections.
     struct Candidate
     {
         float delaySamples = 0.0f;
@@ -150,50 +235,44 @@ void Room::buildReflections (const Physics::RoomSpec& room, const Shape& shape, 
     // Per axis, the image is reached by reflecting off that axis's walls |2m - p| times.
     // The ones it took an odd number of times have been flipped, and that is what the
     // direction the ray really left the cabinet in looks like.
-    const auto consider = [&] (float x, float y, float z, int bounces, int reflectionsX, int reflectionsY, int reflectionsZ)
+    const auto consider = [&] (float x, float y, float z, int order, int reflectionsX, int reflectionsY, int reflectionsZ)
     {
         if (count >= (int) candidates.size())
             return;
 
-        const auto dx = x - micPosX;
-        const auto dy = y - micPosY;
-        const auto dz = z - micPosZ;
+        const auto dx = x - micX;
+        const auto dy = y - micY;
+        const auto dz = z - micZ;
         const auto distance = std::sqrt (dx * dx + dy * dy + dz * dz);
 
         if (distance <= directDistance || distance > 80.0f)
             return;
 
-        // The reflection leaves the cabinet and arrives at the room microphone after the
-        // whole path, not after the difference from a close one: the close capsule's own
-        // delay is a fraction of a millisecond and is already in the direct sound.
+        // The reflection leaves the cabinet and arrives at the microphone after the whole path,
+        // not after the difference from a close one: the close capsule's own delay is a fraction
+        // of a millisecond and is already in the direct sound.
         const auto delay = distance / Physics::speedOfSound;
 
         if (delay > 0.12f || delay < 1.0f / (float) sampleRate)
             return;
 
-        // Each reflection loses what the wall and the air take. Beyond the second order
-        // the model stops enumerating them and the diffuse tail takes over, so the ones
-        // it does enumerate carry a small lift for the ones it does not.
-        const auto reflection = std::pow (1.0f - alpha, (float) juce::jlimit (1, 4, bounces));
-        const auto incidence = (dx * micAxisX + dy * micAxisY + dz * micAxisZ) / juce::jmax (1.0e-6f, distance);
+        // Each reflection loses what the wall and the air take. Beyond the second order the model
+        // stops enumerating them and the diffuse tail takes over, so the ones it does enumerate
+        // carry a small lift for the ones it does not.
+        const auto reflection = std::pow (1.0f - alpha, (float) juce::jlimit (1, 4, order));
 
-        // **A guitar cabinet beams forward.** The cone's top octaves leave in its front and
-        // a reflection that left the cabinet towards the back is quieter and duller than
-        // one that left it towards the room. The direction it left in is the vector from
-        // the image back to the microphone, folded back along the axes that were reflected
-        // an odd number of times; its cosine against the facing axis says which it was.
-        // Rear radiation loses a third of its level and a good part of its top end, which
-        // is what turning the cabinet to a wall changes in a real room.
+        // The microphone's pattern is judged against its own aim: a wave arriving from the cabinet's
+        // side is on axis, and one arriving from behind the microphone is rejected by a cardioid.
+        const auto incidence = (dx * axisX + dy * axisY + dz * axisZ) / juce::jmax (1.0e-6f, distance);
+
+        // The direction the ray really left the cabinet in: the vector from the image back to the
+        // microphone, folded back along the axes that were reflected an odd number of times.
         const auto leftX = -dx * ((reflectionsX & 1) ? -1.0f : 1.0f);
         const auto leftY = -dy * ((reflectionsY & 1) ? -1.0f : 1.0f);
         const auto leftZ = -dz * ((reflectionsZ & 1) ? -1.0f : 1.0f);
-        const auto leftLength = juce::jmax (1.0e-6f, std::sqrt (leftX * leftX + leftY * leftY + leftZ * leftZ));
-        const auto cosTheta = juce::jlimit (-1.0f, 1.0f, (leftX * facingX + leftY * facingY) / leftLength);
-        const auto front = 0.5f + 0.5f * cosTheta;
-        const auto radiation = 0.35f + 0.65f * front;
-        const auto dullness = 0.3f + 0.7f * front;
+        const auto directivity = directivityToward (leftX, leftY, leftZ, facingX, facingY, facingZ);
 
-        const auto gain = (directDistance / distance) * reflection * patternFor (incidence) * 1.2f * radiation;
+        const auto gain = (directDistance / distance) * reflection * patternFor (incidence) * 1.2f * directivity.radiation;
 
         if (std::abs (gain) < 1.0e-4f)
             return;
@@ -201,21 +280,20 @@ void Room::buildReflections (const Physics::RoomSpec& room, const Shape& shape, 
         Candidate candidate;
         candidate.delaySamples = delay * (float) sampleRate;
         candidate.gain = gain;
-        candidate.corner = 20000.0f * std::exp (-distance / 55.0f) * dullness;
+        candidate.corner = 20000.0f * std::exp (-distance / 55.0f) * directivity.dullness;
         candidates[(size_t) count++] = candidate;
     };
 
-    // The image sources, up to two reflections deep, which is where the ear stops counting
-    // them and the diffuse tail takes over.
+    // The image sources, up to two reflections deep, which is where the ear stops counting them
+    // and the diffuse tail takes over.
     //
-    // Per axis an image sits at 2mL + (1 - 2p)s, for a source at s in a room L long and p
-    // either 0 or 1, and it has been reflected |2m - p| times: (0, 0) is the source
-    // itself, (0, 1) and (1, 1) are the two walls once each, (+-1, 0) is both walls.
-    // Orders one and two over three axes are 6 + 18 = 24 images, which is the number of
-    // early taps.
-    const auto image = [] (int m, int p, float length, float source)
+    // Per axis an image sits at 2mL + (1 - 2p)s, for a source at s in a room L long and p either
+    // 0 or 1, and it has been reflected |2m - p| times: (0, 0) is the source itself, (0, 1) and
+    // (1, 1) are the two walls once each, (+-1, 0) is both walls. Orders one and two over three
+    // axes are 6 + 18 = 24 images, which is the number of early taps.
+    const auto image = [] (int m, int p, float length, float at)
     {
-        return 2.0f * (float) m * length + (p == 0 ? source : -source);
+        return 2.0f * (float) m * length + (p == 0 ? at : -at);
     };
 
     for (int mx = -1; mx <= 1; ++mx)
@@ -233,24 +311,22 @@ void Room::buildReflections (const Physics::RoomSpec& room, const Shape& shape, 
                             if (order == 0 || order > 2)
                                 continue;
 
-                            consider (image (mx, px, room.width, sourceX),
-                                      image (my, py, room.depth, sourceY),
-                                      image (mz, pz, room.height, sourceZ),
+                            consider (image (mx, px, room.width, source.x),
+                                      image (my, py, room.depth, source.y),
+                                      image (mz, pz, room.height, source.z),
                                       order, reflectionsX, reflectionsY, reflectionsZ);
                         }
 
-    // Shortest first, and only as many as there are taps. The earliest are the ones an
-    // ear separates; the rest are the beginning of the tail.
+    // Shortest first, and only as many as there are taps. The earliest are the ones an ear
+    // separates; the rest are the beginning of the tail.
     std::sort (candidates.begin(), candidates.begin() + count,
                [] (const Candidate& a, const Candidate& b) { return a.delaySamples < b.delaySamples; });
 
     const auto active = juce::jmin (count, numTaps);
-    activeTaps.store (active, std::memory_order_relaxed);
-    firstReflection.store (active > 0 ? candidates[0].gain : 0.0f, std::memory_order_relaxed);
 
     for (int i = 0; i < numTaps; ++i)
     {
-        auto& tap = taps[(size_t) i];
+        auto& tap = mic.taps[(size_t) i];
 
         if (i < active)
         {
@@ -266,10 +342,16 @@ void Room::buildReflections (const Physics::RoomSpec& room, const Shape& shape, 
             tap.targetLp = 1.0f;
         }
 
-        // The filter's state is deliberately left alone: zeroing it is right only when the
-        // room is built from nothing, and is a click every time the room is merely
-        // adjusted. `resetState` owns that, after a model change.
+        // The filter's state is deliberately left alone: zeroing it is right only when the room is
+        // built from nothing, and is a click every time the room is merely adjusted. `resetState`
+        // owns that, after a model change.
     }
+
+    MicBuild result;
+    result.active = active;
+    result.firstGain = active > 0 ? candidates[0].gain : 0.0f;
+    result.distance = directDistance;
+    return result;
 }
 
 Room::Point3 Room::sourcePosition (const Physics::RoomSpec& room) noexcept
@@ -277,33 +359,27 @@ Room::Point3 Room::sourcePosition (const Physics::RoomSpec& room) noexcept
     return { room.positionX, room.positionY, sourceHeightM };
 }
 
-Room::Point3 Room::roomMicrophonePosition (const Physics::RoomSpec& room, Physics::Point2 micOffset, float size) noexcept
+Room::RoomMicrophone Room::roomMicrophone (const Physics::RoomSpec& room, Physics::RoomPoint fractions) noexcept
 {
-    // Set out from the cabinet along its front, `microphoneDistance` away, and offset
-    // sideways and up by the close microphone's position on the baffle, so the room
-    // microphone is always on the same axis as the close one.
-    const auto distance = microphoneDistance (size);
-    const auto yaw = juce::degreesToRadians (room.yawDegrees);
-    const auto frontX = std::sin (yaw), frontY = std::cos (yaw);
-    const auto rightX = std::cos (yaw), rightY = -std::sin (yaw);
+    const auto spot = Physics::roomMicPosition (room, fractions.x, fractions.y);
+    const Point3 position { spot.x, spot.y, roomMicHeightM };
 
-    const auto sourceX = room.positionX;
-    const auto sourceY = room.positionY;
-    const auto sourceZ = sourceHeightM;
+    // A microphone stands at 1.2 m and the source at 0.38 m, so the two are never in the same
+    // place and the aim is always defined.
+    const auto source = sourcePosition (room);
+    const auto dx = source.x - position.x;
+    const auto dy = source.y - position.y;
+    const auto dz = source.z - position.z;
+    const auto length = juce::jmax (1.0e-6f, std::sqrt (dx * dx + dy * dy + dz * dz));
 
-    // The room microphone is a room's worth of listening, so it is kept at least 0.3 m
-    // inside the walls even when the cabinet is turned against one.
-    return { juce::jlimit (0.3f, room.width - 0.3f, sourceX + micOffset.x * rightX + distance * frontX),
-             juce::jlimit (0.3f, room.depth - 0.3f, sourceY + micOffset.x * rightY + distance * frontY),
-             juce::jlimit (0.3f, room.height - 0.3f, sourceZ + micOffset.y) };
+    return { position, { dx / length, dy / length, dz / length } };
 }
 
 void Room::buildTail (const Physics::RoomSpec& room, float damping, float reverbSeconds) noexcept
 {
-    // Eight delay lines at the room's mean free path, mixed through a Hadamard matrix:
-    // the standard feedback delay network, whose decay time is set from Sabine rather
-    // than dialled in by ear, and whose lines are long enough in a bigger room to give a
-    // bigger room.
+    // Eight delay lines at the room's mean free path, mixed through a Hadamard matrix: the
+    // standard feedback delay network, whose decay time is set from Sabine rather than dialled
+    // in by ear, and whose lines are long enough in a bigger room to give a bigger room.
     const auto volume = room.volume();
     const auto surface = juce::jmax (1.0f, room.surfaceArea());
     const auto meanFreePath = 4.0f * volume / surface;

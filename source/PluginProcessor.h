@@ -99,7 +99,7 @@ public:
 
     //==============================================================================
     /** Message thread. Moves the cabinet to the room placement `index` names -- Corner,
-        Wall or Free -- as gestures: the three placement controls take the preset's values,
+        Wall or Center -- as gestures: the three placement controls take the preset's values,
         and the placement chooser records which preset was picked. The cabinet can be
         moved from there, so a preset is where you start, not a lock. */
     void applyPlacementPreset (int index);

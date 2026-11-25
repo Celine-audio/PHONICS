@@ -140,6 +140,11 @@ namespace Parameters
         // Three centimetres is the grille with a centimetre to spare; past thirty the
         // room control is the one doing the work. Skewed towards the close end, where
         // every decision is actually made.
+        // Microphone 1's switch. On by default, so a session saved before it existed loads with
+        // the microphone on, as it always was. Switched off, its close output is silent and the
+        // room is unchanged: the room is fed by the cabinet, not by this microphone.
+        layout.add (boolParam (ParamID::physMicOn1, "Mic 1 On", true));
+
         layout.add (floatParam (ParamID::physDistance, "Mic Distance",
                                 frequencyRange (3.0f, 32.0f, 6.0f), 7.0f, distanceInCentimetres));
 
@@ -155,7 +160,12 @@ namespace Parameters
                                 juce::NormalisableRange<float> { -60.0f, 60.0f, 0.1f },
                                 ParamID::defaultOffsetYCm, centimetres));
 
+        // The aim: left or right across the baffle, and up or down. Two angles, because a
+        // microphone tipped off a cone is tipped in whichever direction the stand allows.
         layout.add (floatParam (ParamID::physAngle, "Mic Angle",
+                                juce::NormalisableRange<float> { -60.0f, 60.0f, 0.5f },
+                                0.0f, degrees));
+        layout.add (floatParam (ParamID::physAngleV, "Mic Angle V",
                                 juce::NormalisableRange<float> { -60.0f, 60.0f, 0.5f },
                                 0.0f, degrees));
 
@@ -208,6 +218,9 @@ namespace Parameters
                 layout.add (floatParam (ids.angle, name + " Angle",
                                         juce::NormalisableRange<float> { -60.0f, 60.0f, 0.5f },
                                         0.0f, degrees));
+                layout.add (floatParam (ids.angleV, name + " Angle V",
+                                        juce::NormalisableRange<float> { -60.0f, 60.0f, 0.5f },
+                                        0.0f, degrees));
 
                 layout.add (floatParam (ids.level, name + " Level",
                                         juce::NormalisableRange<float> { -30.0f, 6.0f, 0.1f },
@@ -233,6 +246,8 @@ namespace Parameters
                                 proportionRange, 0.0f, proportion));
         layout.add (floatParam (ParamID::physCabAngle, "Cabinet Angle",
                                 juce::NormalisableRange<float> { -90.0f, 90.0f, 0.5f }, 0.0f, degrees));
+        layout.add (floatParam (ParamID::physCabTilt, "Cabinet Tilt",
+                                juce::NormalisableRange<float> { 0.0f, Physics::maxTiltDegrees, 0.5f }, 0.0f, degrees));
 
         // A preset chooser: setting it moves the cabinet to the place the name says (see
         // PluginProcessor::applyPlacementPreset). The model reads the three controls above,
@@ -247,6 +262,42 @@ namespace Parameters
                 juce::ParameterID { ParamID::physRoomPlacement, 1 }, "Cabinet Position",
                 choices, 1));
         }
+
+        // The room microphones. A choice of one or a pair, and of the pattern they both have,
+        // then where each one stands on the floor. The defaults are the places a room
+        // microphone started at before it could be moved (Physics::defaultRoomMics).
+        {
+            juce::StringArray choices { "Mono", "Pair" };
+
+            layout.add (std::make_unique<juce::AudioParameterChoice> (
+                juce::ParameterID { ParamID::physRoomMicMode, 1 }, "Room Mics",
+                choices, Physics::defaultRoomMicMode));
+        }
+
+        {
+            juce::StringArray choices;
+
+            for (const auto* name : Physics::roomMicPatternNames)
+                choices.add (name);
+
+            layout.add (std::make_unique<juce::AudioParameterChoice> (
+                juce::ParameterID { ParamID::physRoomMicPattern, 1 }, "Room Mic Pattern",
+                choices, Physics::defaultRoomMicPattern));
+        }
+
+        // The floor's fractions, to a ten-thousandth: a step of a thousandth is nearly five
+        // millimetres on a floor five metres deep, and a session moved to its old place would
+        // be out by that much.
+        const juce::NormalisableRange<float> floorRange { 0.0f, 1.0f, 0.0001f };
+
+        layout.add (floatParam (ParamID::physRoomMicX, "Room Mic X", floorRange,
+                                Physics::defaultRoomMics[0].x, proportion));
+        layout.add (floatParam (ParamID::physRoomMicY, "Room Mic Y", floorRange,
+                                Physics::defaultRoomMics[0].y, proportion));
+        layout.add (floatParam (ParamID::physRoomMic2X, "Room Mic 2 X", floorRange,
+                                Physics::defaultRoomMics[1].x, proportion));
+        layout.add (floatParam (ParamID::physRoomMic2Y, "Room Mic 2 Y", floorRange,
+                                Physics::defaultRoomMics[1].y, proportion));
 
         return layout;
     }

@@ -48,7 +48,7 @@ TEST_CASE ("A session without a cabinet place takes the place its chooser named"
     const std::array<Case, 3> cases { {
         { 0, { 0.0f, 0.0f, 45.0f } },   // Corner
         { 1, { 0.5f, 0.0f, 0.0f } },    // Wall
-        { 2, { 0.5f, 0.5f, 0.0f } }     // Free
+        { 2, { 0.5f, 0.5f, 0.0f } }     // Center
     } };
 
     for (const auto& test : cases)

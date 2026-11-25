@@ -4,6 +4,31 @@
 #include "plugin/LayoutState.h"
 #include "physics/Physics.h"
 
+namespace
+{
+    /** Where the room microphone stood before the room microphones could be placed: out from
+        the cabinet along its front, at the distance the room control sets, and across the
+        cabinet's axis by the close microphone's offset on the baffle, held inside the walls.
+        The old on-axis placement, kept only so a session saved then opens where it sounded:
+        it is not the model any more, and nothing else calls it.
+
+        Returns the fractions of the usable floor that put the microphone there. */
+    Physics::RoomPoint legacyRoomMicFractions (const Physics::RoomSpec& room, float closeOffsetAcrossM, float size) noexcept
+    {
+        const auto distance = 1.2f + 1.3f * juce::jlimit (0.0f, 1.0f, size);
+        const auto yaw = juce::degreesToRadians (room.yawDegrees);
+        const auto frontX = std::sin (yaw), frontY = std::cos (yaw);
+        const auto rightX = std::cos (yaw), rightY = -std::sin (yaw);
+
+        const auto x = juce::jlimit (Physics::roomMicMarginM, room.width - Physics::roomMicMarginM,
+                                     room.positionX + closeOffsetAcrossM * rightX + distance * frontX);
+        const auto y = juce::jlimit (Physics::roomMicMarginM, room.depth - Physics::roomMicMarginM,
+                                     room.positionY + closeOffsetAcrossM * rightY + distance * frontY);
+
+        return Physics::roomMicFractions (room, x, y);
+    }
+}
+
 //==============================================================================
 PluginProcessor::PluginProcessor()
     : AudioProcessor (BusesProperties()
@@ -280,6 +305,8 @@ void PluginProcessor::setStateInformation (const void* data, int sizeInBytes)
 
     const auto incoming = juce::ValueTree::fromXml (*xml);
     const auto hasCabinetPlace = incoming.getChildWithProperty ("id", ParamID::physCabX).isValid();
+    const auto hasRoomMicPlace = incoming.getChildWithProperty ("id", ParamID::physRoomMicX).isValid();
+    const auto hasMicOneSwitch = incoming.getChildWithProperty ("id", ParamID::physMicOn1).isValid();
 
     apvts.replaceState (incoming);
 
@@ -296,9 +323,34 @@ void PluginProcessor::setStateInformation (const void* data, int sizeInBytes)
         setParameterAsGesture (apvts, ParamID::physCabAngle, preset.angleDegrees);
     }
 
+    // A session saved before microphone 1 had a switch was always on. replaceState leaves a
+    // parameter the session does not carry where it was, so it is put back on here, whatever
+    // this instance had switched off before the session was loaded.
+    if (! hasMicOneSwitch)
+        setParameterAsGesture (apvts, ParamID::physMicOn1, 1.0f);
+
     // A session saved before the builder existed: the builder starts on its preset.
     builtCabinet.publish (LayoutState::read (apvts.state)
                               .value_or (Physics::layoutFor (controls.presetCabinet())));
+
+    // A session saved before the room microphones could be placed: the room microphone stood
+    // on the cabinet's axis, and it is brought to exactly that place, as a Mono cardioid with the
+    // second microphone at its default. Read after the cabinet is restored, because the place
+    // depends on it.
+    if (! hasRoomMicPlace)
+    {
+        const auto settings = getPhysicsSettings();
+        const auto room = settings.placedRoom();
+        const auto micOffsetAcross = settings.microphoneOffset (0).x;
+        const auto fractions = legacyRoomMicFractions (room, micOffsetAcross, settings.roomSize);
+
+        setParameterAsGesture (apvts, ParamID::physRoomMicMode, (float) Physics::defaultRoomMicMode);
+        setParameterAsGesture (apvts, ParamID::physRoomMicPattern, (float) Physics::defaultRoomMicPattern);
+        setParameterAsGesture (apvts, ParamID::physRoomMicX, fractions.x);
+        setParameterAsGesture (apvts, ParamID::physRoomMicY, fractions.y);
+        setParameterAsGesture (apvts, ParamID::physRoomMic2X, Physics::defaultRoomMics[1].x);
+        setParameterAsGesture (apvts, ParamID::physRoomMic2Y, Physics::defaultRoomMics[1].y);
+    }
 
     cabinetRestored.store (true);
 }

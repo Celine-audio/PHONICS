@@ -15,8 +15,9 @@
     one cancels the first, and one switched on and off in the middle of a tone is a fade,
     not a click, and leaves nothing behind once it is off.
 
-    The room is checked the way the room is heard: what it adds, and whether turning the
-    cabinet toward a wall gives that wall a louder first word.
+    The room is checked the way the room is heard: what it adds, whether turning the cabinet
+    toward a wall gives that wall a louder first word, and that it does not move when the
+    primary microphone is switched off.
 */
 
 namespace
@@ -119,6 +120,43 @@ TEST_CASE ("Microphones: two at one place are one microphone twice", "[microphon
     INFO ("worst difference " << worst << " against a peak of " << scale);
     REQUIRE (scale > 0.01f);
     REQUIRE (worst < 1.0e-4f * scale);
+}
+
+TEST_CASE ("Microphones: tipping one up or down changes what it hears, and level is the old aim", "[microphones]")
+{
+    // Off the centre of a cone, aimed at it: tipping the capsule up turns it towards one part of
+    // the baffle and away from another, so what it hears changes -- and tipping it down by the
+    // same amount is not the same picture, because the cones are not placed symmetrically about it.
+    const auto level = settingsFor (3);
+
+    auto up = level;
+    up.mics[0].elevationDegrees = 30.0f;
+
+    auto down = level;
+    down.mics[0].elevationDegrees = -30.0f;
+
+    const auto in = tone (24000, 2000.0, 0.05f);
+    const auto a = renderAll (level, in);
+    const auto b = renderAll (up, in);
+    const auto c = renderAll (down, in);
+
+    const auto from = in.size() / 2;
+    const auto levelRms = rmsOf (a.left, from, in.size());
+    const auto upRms = rmsOf (b.left, from, in.size());
+    const auto downRms = rmsOf (c.left, from, in.size());
+
+    INFO ("level " << levelRms << " up " << upRms << " down " << downRms);
+    REQUIRE (std::abs (upRms - levelRms) > 0.01f * levelRms);
+    REQUIRE (std::abs (downRms - levelRms) > 0.01f * levelRms);
+
+    // Aimed level, the vertical aim adds an exact zero: the output is the output it always was,
+    // sample for sample, with the elevation set to zero on purpose.
+    auto explicitZero = level;
+    explicitZero.mics[0].elevationDegrees = 0.0f;
+    const auto d = renderAll (explicitZero, in);
+
+    for (size_t i = 0; i < in.size(); ++i)
+        REQUIRE (juce::exactlyEqual (a.left[i], d.left[i]));
 }
 
 TEST_CASE ("Microphones: one flipped beside another cancels it", "[microphones]")
@@ -226,6 +264,99 @@ TEST_CASE ("Microphones: a switched-off microphone costs nothing", "[microphones
 }
 
 //==============================================================================
+TEST_CASE ("Microphones: microphone 1 switched off is silent up close and leaves the room where it was", "[microphones][room]")
+{
+    // The primary is switched like the others, but the room is fed by the cabinet and its share is
+    // scaled by the primary's level, which is still followed while the primary is off. So the room
+    // heard with microphone 1 off must be the room heard with it on, and the close sound must go.
+    auto on = settingsFor (3);
+    on.roomMix = 0.35f;
+
+    auto off = on;
+    off.mics[0].enabled = false;
+
+    auto onDry = on;
+    onDry.roomMix = 0.0f;
+    auto offDry = off;
+    offDry.roomMix = 0.0f;
+
+    const auto in = tone (96000, 110.0, 0.2f);
+
+    // The room alone, as the difference between a mix of 0.35 and a mix of nothing.
+    const auto roomOn = renderAll (on, in);
+    const auto roomOnDry = renderAll (onDry, in);
+    const auto roomOff = renderAll (off, in);
+    const auto roomOffDry = renderAll (offDry, in);
+
+    std::vector<float> heardOn (in.size()), heardOff (in.size());
+
+    for (size_t i = 0; i < in.size(); ++i)
+    {
+        heardOn[i] = roomOn.left[i] - roomOnDry.left[i];
+        heardOff[i] = roomOff.left[i] - roomOffDry.left[i];
+    }
+
+    const auto peakRoom = peakOf (heardOn, 0, heardOn.size());
+    REQUIRE (peakRoom > 1.0e-3f);
+    REQUIRE (peakOf (heardOff, 0, heardOff.size()) > 1.0e-3f);
+
+    auto worst = 0.0f;
+
+    for (size_t i = 0; i < in.size(); ++i)
+        worst = juce::jmax (worst, std::abs (heardOn[i] - heardOff[i]));
+
+    INFO ("room difference " << worst << " against a peak of " << peakRoom);
+    REQUIRE (worst <= 1.0e-4f * peakRoom);
+
+    // With microphone 1 off the close sound is gone: what is left is the room, and at no mix at all
+    // there is nothing to hear once the switch has landed.
+    const auto silent = renderAll (offDry, in);
+    REQUIRE (peakOf (silent.left, in.size() / 2, in.size()) == 0.0f);
+    REQUIRE (peakOf (silent.right, in.size() / 2, in.size()) == 0.0f);
+}
+
+TEST_CASE ("Microphones: with microphone 1 off the room does not depend on the primary's distance", "[microphones][room]")
+{
+    // The room's share is divided by the primary's level and multiplied back in, so the primary's
+    // distance (which sets that level) must not reach the room while the primary is off.
+    auto near = settingsFor (3);
+    near.roomMix = 0.35f;
+    near.mics[0].enabled = false;
+
+    auto far = near;
+    far.mics[0].distanceCm = 20.0f;
+
+    const auto in = tone (96000, 110.0, 0.2f);
+    const auto a = renderAll (near, in);
+    const auto b = renderAll (far, in);
+
+    const auto peak = peakOf (a.left, 0, a.left.size());
+    REQUIRE (peak > 1.0e-3f);
+
+    auto worst = 0.0f;
+
+    for (size_t i = 0; i < in.size(); ++i)
+        worst = juce::jmax (worst, std::abs (a.left[i] - b.left[i]));
+
+    INFO ("room difference " << worst << " against a peak of " << peak);
+    REQUIRE (worst <= 1.0e-4f * peak);
+}
+
+TEST_CASE ("Microphones: all of them off leaves the room audible and the close sound silent", "[microphones][room]")
+{
+    auto allOff = settingsFor (3);
+    allOff.roomMix = 0.35f;
+
+    for (auto& mic : allOff.mics)
+        mic.enabled = false;
+
+    const auto in = tone (96000, 110.0, 0.2f);
+    const auto out = renderAll (allOff, in);
+
+    REQUIRE (rmsOf (out.left, in.size() / 2, in.size()) > 1.0e-3f);
+    REQUIRE (rmsOf (out.right, in.size() / 2, in.size()) > 1.0e-3f);
+}
+
 TEST_CASE ("Room: turning the cabinet changes what the room hears", "[room]")
 {
     // The room's own contribution: the output with the room at its mix, less the output

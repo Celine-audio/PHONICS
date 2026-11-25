@@ -40,6 +40,10 @@ public:
         the ring, and raises `peak` to the excursion if it is the highest yet. */
     inline void step (float voltage, float& peak) noexcept;
 
+    /** The pressure this size radiated on the last sample, at a metre: what the room hears
+        of the cabinet, read straight from the ring rather than from any microphone. */
+    float radiatedPressure() const noexcept { return ring[(size_t) newest()]; }
+
     /** A cone of this size, `delaySamples` from the capsule. */
     float readCone (float delaySamples) const noexcept
     {

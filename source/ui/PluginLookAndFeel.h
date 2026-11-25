@@ -31,6 +31,10 @@ public:
     // Popup menus.
 
     void drawPopupMenuBackground (juce::Graphics&, int width, int height) override;
+
+    /** A menu has no shadow: the house draws its menus flat on the page, and a shadow is what makes a
+        square menu look as though it floats above the page rather than belonging to it. */
+    std::unique_ptr<juce::DropShadower> createDropShadowerForComponent (juce::Component&) override;
     int getPopupMenuBorderSizeWithOptions (const juce::PopupMenu::Options&) override;
     juce::Font getPopupMenuFont() override;
 

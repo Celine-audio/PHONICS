@@ -6,15 +6,31 @@ namespace Ui
 {
     namespace
     {
-        constexpr float corner = 2.0f;
+
+        /** The gap between the buttons of a segmented row. */
         constexpr float gap = 2.0f;
 
+        /** The ink of a selected segment: the accent is the fill, so the words are white. */
         const juce::Colour selectedText { 0xffffffff };
+
+        /** The gap either side of a breadcrumb's separator. */
+        constexpr float crumbGap = 8.0f;
+
+        /** How far the pointer is held to the field's text on each side. */
+        constexpr float textInset = 6.0f;
     }
 
-    juce::Colour choiceFill (bool selected, bool hovered, bool down)
+    void drawField (juce::Graphics& g, juce::Rectangle<float> area, bool hovered, bool active, bool dimmed)
     {
-        return Theme::underPointer (selected ? Theme::accent() : Theme::phControl(), hovered, down);
+        juce::ignoreUnused (dimmed);
+
+        // A field is a flat box: the fill lifts under the pointer and the rule says it can be
+        // changed. A square, so there is no corner to round and nothing to shadow.
+        g.setColour (Theme::underPointer (Theme::phControl(), hovered, active));
+        g.fillRect (area);
+
+        g.setColour (active ? Theme::accent() : Theme::phRule());
+        g.drawRect (area.reduced (0.5f), 1.0f);
     }
 
     void drawChevron (juce::Graphics& g, juce::Point<float> centre, juce::Colour colour)
@@ -28,7 +44,18 @@ namespace Ui
         g.strokePath (chevron, juce::PathStrokeType (1.35f));
     }
 
+    juce::Colour choiceFill (bool selected, bool hovered, bool down)
+    {
+        return Theme::underPointer (selected ? Theme::accent() : Theme::phControl(), hovered, down);
+    }
+
     //==========================================================================
+    Segments::Segments()
+    {
+        setWantsKeyboardFocus (false);
+        setMouseClickGrabsKeyboardFocus (false);
+    }
+
     void Segments::setOptions (const juce::StringArray& labels)
     {
         options = labels;
@@ -123,7 +150,7 @@ namespace Ui
                 fill = Theme::phControl().brighter (0.25f);
 
             g.setColour (fill);
-            g.fillRoundedRectangle (area, corner);
+            g.fillRect (area);
 
             const auto font = mono ? Ui::mono (height)
                                    : (isSelected ? heavy (height) : bold (height));
@@ -147,9 +174,15 @@ namespace Ui
         }
     }
 
-    void Segments::mouseExit (const juce::MouseEvent&)
+    void Segments::mouseExit (const juce::MouseEvent& e)
     {
         hovered = -1;
+
+        // A press is the mouse's until it is released, and JUCE keeps delivering the release to
+        // this component even outside it; so a press survives leaving only when no button is down.
+        if (! e.mods.isAnyMouseButtonDown())
+            pressed = -1;
+
         repaint();
     }
 
@@ -173,6 +206,29 @@ namespace Ui
             onSelect (index);
     }
 
+    void Segments::visibilityChanged()
+    {
+        // Hidden under the pointer, the release never comes: nothing it was doing may outlive it.
+        if (! isVisible())
+        {
+            hovered = -1;
+            pressed = -1;
+        }
+
+        repaint();
+    }
+
+    void Segments::enablementChanged()
+    {
+        if (! isEnabled())
+        {
+            hovered = -1;
+            pressed = -1;
+        }
+
+        repaint();
+    }
+
     juce::String Segments::getTooltip()
     {
         if (hovered >= 0 && hovered < optionTips.size() && optionTips[hovered].isNotEmpty())
@@ -182,98 +238,608 @@ namespace Ui
     }
 
     //==========================================================================
-    void CompactDial::bind (juce::AudioProcessorValueTreeState& state, const char* parameterID,
-                            const juce::String& displayName, std::function<juce::String (float)> textFor)
+    NumberBox::NumberBox()
     {
-        // The attachment goes before the parameter it points at, so nothing is ever attached
-        // to a parameter that has been let go of.
-        attachment.reset();
+        setMouseCursor (juce::MouseCursor::UpDownResizeCursor);
+        setTitle ("Value");
+        setWantsKeyboardFocus (false);
+        setMouseClickGrabsKeyboardFocus (false);
+    }
 
-        boundID = parameterID;
-        name = displayName;
-        format = std::move (textFor);
-        parameter = state.getParameter (parameterID);
-        jassert (parameter != nullptr);
+    NumberBox::~NumberBox()
+    {
+        endDrag();
+    }
 
-        setSliderStyle (juce::Slider::RotaryHorizontalVerticalDrag);
-        setTextBoxStyle (juce::Slider::NoTextBox, true, 0, 0);
-        setRotaryParameters (juce::MathConstants<float>::pi * 1.25f,
-                             juce::MathConstants<float>::pi * 2.75f, true);
-        setMouseCursor (juce::MouseCursor::UpDownLeftRightResizeCursor);
-
-        setDoubleClickReturnValue (true, parameter->convertFrom0to1 (parameter->getDefaultValue()));
-        setTitle (displayName);
-        setTooltip (displayName);
-
-        attachment = std::make_unique<juce::SliderParameterAttachment> (*parameter, *this);
+    void NumberBox::setRange (float newLow, float newHigh, float newDefault, int newDecimals, const juce::String& newUnit)
+    {
+        low = newLow;
+        high = newHigh;
+        defaultValue = newDefault;
+        decimals = juce::jmax (0, newDecimals);
+        unit = newUnit;
         repaint();
     }
 
-    void CompactDial::paint (juce::Graphics& g)
+    void NumberBox::setValue (float next)
     {
-        // Unbound until the page first chooses what it shows; nothing to draw before then.
-        if (parameter == nullptr)
+        // A drag is the user's; between drags the number is whatever the model says.
+        if (dragging)
             return;
 
-        const auto bounds = getLocalBounds().toFloat();
-        const auto hovered = isMouseOverOrDragging();
-
-        g.setColour (Theme::underPointer (Theme::phTile(), hovered, isMouseButtonDown()));
-        g.fillRoundedRectangle (bounds, 2.0f);
-
-        // Dial, name and value as one column, centred in the tile.
-        constexpr float dialSize = 30.0f, nameHeight = 8.0f, valueHeight = 13.0f;
-        const auto column = dialSize + 1.0f + nameHeight + 1.0f + valueHeight;
-        auto y = bounds.getCentreY() - column * 0.5f;
-
-        const auto dial = juce::Rectangle<float> (dialSize, dialSize).withCentre ({ bounds.getCentreX(), y + dialSize * 0.5f });
-        y += dialSize + 1.0f;
-
-        // The design's dial is drawn at 61 units across, its arc at a radius of 24.55
-        // with a stroke of 6, and the pointer a stroke of 4 reaching 17.8 from the middle.
-        const auto unit = dialSize / 61.0f;
-        const auto centre = dial.getCentre();
-        const auto radius = 24.55f * unit;
-
-        const auto rotary = getRotaryParameters();
-        const auto proportion = (float) valueToProportionOfLength (getValue());
-        const auto angle = rotary.startAngleRadians + proportion * (rotary.endAngleRadians - rotary.startAngleRadians);
-
-        // A control whose range spans zero fills from zero, the way the design draws
-        // the offsets, the angle and the drive: nothing lit is "at rest".
-        const auto& range = parameter->getNormalisableRange();
-        const auto origin = (range.start < 0.0f && range.end > 0.0f)
-                              ? (float) valueToProportionOfLength (0.0)
-                              : 0.0f;
-        const auto originAngle = rotary.startAngleRadians + origin * (rotary.endAngleRadians - rotary.startAngleRadians);
-
-        juce::Path track;
-        track.addCentredArc (centre.x, centre.y, radius, radius, 0.0f,
-                             rotary.startAngleRadians, rotary.endAngleRadians, true);
-        g.setColour (Theme::phTrack());
-        g.strokePath (track, juce::PathStrokeType (6.0f * unit));
-
-        if (std::abs (angle - originAngle) > 0.01f)
+        if (! juce::exactlyEqual (value, next))
         {
-            juce::Path fill;
-            fill.addCentredArc (centre.x, centre.y, radius, radius, 0.0f,
-                                juce::jmin (originAngle, angle), juce::jmax (originAngle, angle), true);
-            g.setColour (Theme::accent());
-            g.strokePath (fill, juce::PathStrokeType (6.0f * unit));
+            value = next;
+            exact = next;
+            repaint();
+        }
+    }
+
+    void NumberBox::setDimmed (bool shouldBeDimmed)
+    {
+        if (dimmed != shouldBeDimmed)
+        {
+            dimmed = shouldBeDimmed;
+            repaint();
+        }
+    }
+
+    void NumberBox::setJustification (juce::Justification newJustification)
+    {
+        justification = newJustification;
+        repaint();
+    }
+
+    void NumberBox::setDragging (bool shouldDrag)
+    {
+        if (dragging != shouldDrag)
+        {
+            dragging = shouldDrag;
+            repaint();
+        }
+    }
+
+    void NumberBox::endDrag()
+    {
+        // The gesture the host was told about is closed here, as well as the box's own state,
+        // so a drag that is cut off cannot leave the host thinking the parameter is still moving.
+        if (! dragging)
+            return;
+
+        setDragging (false);
+
+        if (onGesture)
+            onGesture (false);
+    }
+
+    void NumberBox::commit (float next)
+    {
+        // The unrounded value is what the drag moves; the rounded one is what is shown and
+        // sent. Rounding the drag itself would throw away every shift-step smaller than a
+        // tenth, so a fine drag would never move.
+        exact = juce::jlimit (low, high, next);
+
+        const auto scale = std::pow (10.0f, (float) decimals);
+        const auto rounded = std::round (exact * scale) / scale;
+
+        if (! juce::exactlyEqual (rounded, value))
+        {
+            value = rounded;
+            repaint();
+
+            if (onChange)
+                onChange (value);
+        }
+    }
+
+    juce::String NumberBox::shownText() const
+    {
+        const auto scale = std::pow (10.0f, (float) decimals);
+        auto shown = std::round (value * scale) / scale;
+
+        // A value within half a step of nothing is nothing, and is not "-0.0".
+        if (std::abs (shown) < 0.5f / scale)
+            shown = 0.0f;
+
+        auto result = juce::String (shown, decimals);
+
+        if (unit.isNotEmpty())
+            result += " " + unit;
+
+        return result;
+    }
+
+    void NumberBox::paint (juce::Graphics& g)
+    {
+        const auto bounds = getLocalBounds().toFloat();
+        drawField (g, bounds, isMouseOver (true), dragging, dimmed);
+
+        const auto ink = dimmed ? Theme::phFaint() : Theme::phInk();
+        text (g, shownText(), bounds.reduced (textInset, 0.0f), mono (9.5f), ink, justification);
+    }
+
+    void NumberBox::mouseDown (const juce::MouseEvent& e)
+    {
+        lastY = e.position.y;
+        setDragging (true);
+
+        if (onGesture)
+            onGesture (true);
+    }
+
+    void NumberBox::mouseDrag (const juce::MouseEvent& e)
+    {
+        // A pixel moves the value by a sixtieth of its range, so a full sweep is a hand's
+        // travel; shift makes a pixel a tenth of that for the last decimal places.
+        const auto fine = e.mods.isShiftDown() ? 0.1f : 1.0f;
+        const auto perPixel = (high - low) / 160.0f * fine;
+
+        const auto next = exact + (lastY - e.position.y) * perPixel;
+        lastY = e.position.y;
+        commit (next);
+    }
+
+    void NumberBox::mouseUp (const juce::MouseEvent&)
+    {
+        endDrag();
+    }
+
+    void NumberBox::mouseExit (const juce::MouseEvent& e)
+    {
+        // Leaving while nothing is held is the end of the hover, and a hover is all there is to
+        // clear. A drag that leaves is still the user's, and ends at its release.
+        if (! e.mods.isAnyMouseButtonDown())
+            endDrag();
+
+        repaint();
+    }
+
+    void NumberBox::mouseDoubleClick (const juce::MouseEvent&)
+    {
+        if (onGesture)
+            onGesture (true);
+
+        commit (defaultValue);
+
+        if (onGesture)
+            onGesture (false);
+    }
+
+    void NumberBox::visibilityChanged()
+    {
+        if (! isVisible())
+            endDrag();
+
+        repaint();
+    }
+
+    void NumberBox::enablementChanged()
+    {
+        if (! isEnabled())
+            endDrag();
+
+        repaint();
+    }
+
+    //==========================================================================
+    Chooser::Chooser (const juce::String& name) : juce::Button (name)
+    {
+        setWantsKeyboardFocus (false);
+        setMouseClickGrabsKeyboardFocus (false);
+    }
+
+    void Chooser::setText (const juce::String& newText)
+    {
+        if (label != newText)
+        {
+            label = newText;
+            repaint();
+        }
+    }
+
+    void Chooser::setDimmed (bool shouldBeDimmed)
+    {
+        if (dimmed != shouldBeDimmed)
+        {
+            dimmed = shouldBeDimmed;
+            repaint();
+        }
+    }
+
+    void Chooser::paintButton (juce::Graphics& g, bool hovered, bool down)
+    {
+        const auto bounds = getLocalBounds().toFloat();
+
+        // Held, the field takes the accent while the press lasts; the menu it opens is the
+        // owner's, and it is a field at rest like every other value on the page.
+        drawField (g, bounds, hovered, down, dimmed);
+
+        const auto ink = dimmed ? Theme::phFaint() : Theme::phInk();
+        Ui::text (g, label, bounds.withTrimmedLeft (textInset).withTrimmedRight (18.0f), bold (8.5f), ink);
+        drawChevron (g, { bounds.getRight() - 10.0f, bounds.getCentreY() }, dimmed ? Theme::phFaint() : Theme::phDim());
+    }
+
+    void Chooser::visibilityChanged()
+    {
+        // A press cut off by the zoom would leave the field held with nothing to release it.
+        if (! isVisible())
+            setState (juce::Button::buttonNormal);
+
+        repaint();
+    }
+
+    void Chooser::enablementChanged()
+    {
+        if (! isEnabled())
+            setState (juce::Button::buttonNormal);
+
+        repaint();
+    }
+
+    //==========================================================================
+    Toggle::Toggle (const juce::String& name) : juce::Button (name)
+    {
+        setWantsKeyboardFocus (false);
+        setMouseClickGrabsKeyboardFocus (false);
+    }
+
+    void Toggle::setGlyph (const juce::String& newGlyph)
+    {
+        if (glyph != newGlyph)
+        {
+            glyph = newGlyph;
+            repaint();
+        }
+    }
+
+    void Toggle::setDimmed (bool shouldBeDimmed)
+    {
+        if (dimmed != shouldBeDimmed)
+        {
+            dimmed = shouldBeDimmed;
+            repaint();
+        }
+    }
+
+    void Toggle::paintButton (juce::Graphics& g, bool hovered, bool down)
+    {
+        const auto bounds = getLocalBounds().toFloat();
+        const auto lit = getToggleState();
+
+        // Lit is the accent: on the glyph and on the box's rule. The box stays, so the switch
+        // is a cell like the values beside it; the glyph is the only thing that changes.
+        drawField (g, bounds, hovered, lit, dimmed);
+
+        if (glyph.isNotEmpty())
+        {
+            const auto ink = lit ? Theme::accent() : (dimmed ? Theme::phFaint() : Theme::phDim());
+            Ui::text (g, glyph, bounds, bold (9.0f), ink, juce::Justification::centred);
         }
 
-        const auto reach = 17.8f * unit;
+        juce::ignoreUnused (down);
+    }
+
+    void Toggle::visibilityChanged()
+    {
+        if (! isVisible())
+            setState (juce::Button::buttonNormal);
+
+        repaint();
+    }
+
+    void Toggle::enablementChanged()
+    {
+        if (! isEnabled())
+            setState (juce::Button::buttonNormal);
+
+        repaint();
+    }
+
+    //==========================================================================
+    namespace Sheet
+    {
+        void drawLabel (juce::Graphics& g, juce::Rectangle<float> area, const juce::String& label)
+        {
+            text (g, label, area, spaced (bold (7.5f), 1.0f), Theme::phLabel());
+        }
+
+        void drawHeading (juce::Graphics& g, juce::Rectangle<float> area, const juce::String& heading)
+        {
+            // A heading takes its own band and a rule under it: the rule is what separates one group
+            // of rows from the next, so the groups need no gap between them.
+            text (g, heading, area.withTrimmedBottom (1.0f), spaced (bold (8.0f), 1.2f), Theme::phLabel());
+
+            g.setColour (Theme::phRule());
+            g.fillRect (juce::Rectangle<float> (area.getX(), area.getBottom() - 1.0f, area.getWidth(), 1.0f));
+        }
+    }
+
+    //==========================================================================
+    Crumbs::Crumbs()
+    {
+        setWantsKeyboardFocus (false);
+        setMouseClickGrabsKeyboardFocus (false);
+    }
+
+    void Crumbs::setItems (const juce::StringArray& newNames)
+    {
+        names = newNames;
+        repaint();
+    }
+
+    void Crumbs::setCurrent (int index)
+    {
+        if (index != current)
+        {
+            current = index;
+            repaint();
+        }
+    }
+
+    juce::Array<juce::Rectangle<float>> Crumbs::layoutItems() const
+    {
+        const auto font = spaced (bold (9.5f), 1.2f);
+
+        // Between two names, a gap either side of a one-pixel rule.
+        const auto step = 1.0f + 2.0f * crumbGap;
+
+        // Right-aligned: the breadcrumb sits at the end of the title row it belongs to.
+        auto total = 0.0f;
+
+        for (int i = 0; i < names.size(); ++i)
+            total += juce::GlyphArrangement::getStringWidth (font, names[i].toUpperCase()) + (i > 0 ? step : 0.0f);
+
+        juce::Array<juce::Rectangle<float>> rects;
+        auto x = (float) getWidth() - total;
+
+        for (int i = 0; i < names.size(); ++i)
+        {
+            const auto w = juce::GlyphArrangement::getStringWidth (font, names[i].toUpperCase());
+
+            if (i > 0)
+                x += step;
+
+            rects.add ({ x, 0.0f, w, (float) getHeight() });
+            x += w;
+        }
+
+        return rects;
+    }
+
+    int Crumbs::indexAt (juce::Point<float> p) const
+    {
+        const auto rects = layoutItems();
+
+        for (int i = 0; i < rects.size(); ++i)
+            if (rects.getReference (i).expanded (4.0f, 0.0f).contains (p))
+                return i;
+
+        return -1;
+    }
+
+    void Crumbs::paint (juce::Graphics& g)
+    {
+        const auto font = spaced (bold (9.5f), 1.2f);
+        const auto rects = layoutItems();
+
+        for (int i = 0; i < rects.size(); ++i)
+        {
+            const auto area = rects.getReference (i);
+            const auto isCurrent = i == current;
+
+            // Centred on the capitals, as the section's title beside it is, so the two sit level.
+            textOnCaps (g, names[i].toUpperCase(), area, font, isCurrent ? Theme::phInk() : Theme::phLabel());
+
+            const auto caps = capHeight (font);
+
+            // The link under the pointer is underlined, just under the capitals; the place you are at
+            // is not a link.
+            if (! isCurrent && i == hovered)
+            {
+                g.setColour (Theme::phLabel());
+                g.fillRect (juce::Rectangle<float> (area.getX(), area.getCentreY() + 0.5f * caps + 2.5f, area.getWidth(), 1.0f));
+            }
+
+            // The separator: a hairline the height of the capitals, half way between the two names.
+            if (i > 0)
+            {
+                const auto x = std::floor (0.5f * (rects.getReference (i - 1).getRight() + area.getX()));
+                g.setColour (Theme::phFaint());
+                g.fillRect (juce::Rectangle<float> (x, area.getCentreY() - 0.5f * caps, 1.0f, caps));
+            }
+        }
+    }
+
+    void Crumbs::mouseMove (const juce::MouseEvent& e)
+    {
+        const auto index = indexAt (e.position);
+        const auto link = index >= 0 && index != current;
+
+        setMouseCursor (link ? juce::MouseCursor::PointingHandCursor : juce::MouseCursor::NormalCursor);
+
+        if (index != hovered)
+        {
+            hovered = index;
+            repaint();
+        }
+    }
+
+    void Crumbs::mouseExit (const juce::MouseEvent&)
+    {
+        hovered = -1;
+        setMouseCursor (juce::MouseCursor::NormalCursor);
+        repaint();
+    }
+
+    void Crumbs::mouseUp (const juce::MouseEvent& e)
+    {
+        const auto index = indexAt (e.position);
+
+        if (index >= 0 && index != current && onSelect)
+            onSelect (index);
+    }
+
+    void Crumbs::visibilityChanged()
+    {
+        if (! isVisible())
+            hovered = -1;
+
+        repaint();
+    }
+
+    //==========================================================================
+    BarSlider::BarSlider (const juce::String& label) : labelText (label)
+    {
+        setTitle (label);
+        setMouseCursor (juce::MouseCursor::LeftRightResizeCursor);
+        setWantsKeyboardFocus (false);
+        setMouseClickGrabsKeyboardFocus (false);
+    }
+
+    void BarSlider::setRange (float newLow, float newHigh, float newDefault)
+    {
+        low = newLow;
+        high = newHigh;
+        defaultValue = newDefault;
+    }
+
+    void BarSlider::setValue (float next)
+    {
+        if (dragging)
+            return;
+
+        if (! juce::exactlyEqual (value, next))
+        {
+            value = next;
+            exact = next;
+            repaint();
+        }
+    }
+
+    void BarSlider::setReadout (const juce::String& next)
+    {
+        if (readout != next)
+        {
+            readout = next;
+            repaint();
+        }
+    }
+
+    juce::Rectangle<float> BarSlider::trackArea() const
+    {
+        const auto bounds = getLocalBounds().toFloat().reduced ((float) Space::inner, 0.0f);
+        const auto labelWidth = juce::GlyphArrangement::getStringWidth (spaced (bold (7.5f), 1.0f), labelText);
+        const auto readoutWidth = juce::GlyphArrangement::getStringWidth (mono (9.5f), readout);
+
+        const auto left = bounds.getX() + labelWidth + 12.0f;
+        const auto right = bounds.getRight() - readoutWidth - 12.0f;
+
+        return { left, bounds.getCentreY() - 6.0f, juce::jmax (1.0f, right - left), 12.0f };
+    }
+
+    float BarSlider::valueAt (float x) const
+    {
+        const auto track = trackArea();
+        const auto proportion = juce::jlimit (0.0f, 1.0f, (x - track.getX()) / track.getWidth());
+        return low + proportion * (high - low);
+    }
+
+    void BarSlider::setDragging (bool shouldDrag)
+    {
+        if (dragging != shouldDrag)
+        {
+            dragging = shouldDrag;
+            repaint();
+        }
+    }
+
+    void BarSlider::commit (float next)
+    {
+        exact = juce::jlimit (low, high, next);
+
+        if (! juce::exactlyEqual (exact, value))
+        {
+            value = exact;
+            repaint();
+
+            if (onChange)
+                onChange (value);
+        }
+    }
+
+    void BarSlider::paint (juce::Graphics& g)
+    {
+        const auto bounds = getLocalBounds().toFloat();
+        const auto bar = bounds.reduced ((float) Space::inner, 0.0f);
+
+        g.setColour (Theme::phWell().withAlpha (0.92f));
+        g.fillRect (bounds);
+
+        text (g, labelText, bar, spaced (bold (7.5f), 1.0f), Theme::phLabel());
+        text (g, readout, bar, mono (9.5f), Theme::phInk(), juce::Justification::centredRight);
+
+        const auto track = trackArea();
+        const auto proportion = juce::jlimit (0.0f, 1.0f, (value - low) / juce::jmax (1.0e-6f, high - low));
+        const auto thumbX = track.getX() + proportion * track.getWidth();
+
+        g.setColour (Theme::phControl());
+        g.fillRect (juce::Rectangle<float> (track.getX(), track.getCentreY() - 2.0f, track.getWidth(), 4.0f));
+
+        g.setColour (Theme::accent());
+        g.fillRect (juce::Rectangle<float> (track.getX(), track.getCentreY() - 2.0f, thumbX - track.getX(), 4.0f));
+
         g.setColour (Theme::phInk());
-        g.drawLine ({ centre, centre.getPointOnCircumference (reach, angle) }, 4.0f * unit);
+        g.fillRect (juce::Rectangle<float> (2.0f, 18.0f).withCentre ({ thumbX, track.getCentreY() }));
+    }
 
-        text (g, name, { bounds.getX(), y, bounds.getWidth(), nameHeight },
-              spaced (bold (7.5f), 1.0f), Theme::phLabel(), juce::Justification::centred);
-        y += nameHeight + 1.0f;
+    void BarSlider::mouseDown (const juce::MouseEvent& e)
+    {
+        setDragging (true);
 
-        const auto value = (float) getValue();
-        const auto shown = format ? format (value) : parameter->getCurrentValueAsText();
-        text (g, shown, { bounds.getX(), y, bounds.getWidth(), valueHeight },
-              mono (10.5f), Theme::phInk(), juce::Justification::centred);
+        if (onGesture)
+            onGesture (true);
+
+        commit (valueAt (e.position.x));
+    }
+
+    void BarSlider::mouseDrag (const juce::MouseEvent& e)
+    {
+        commit (valueAt (e.position.x));
+    }
+
+    void BarSlider::mouseUp (const juce::MouseEvent&)
+    {
+        if (dragging)
+        {
+            setDragging (false);
+
+            if (onGesture)
+                onGesture (false);
+        }
+    }
+
+    void BarSlider::mouseDoubleClick (const juce::MouseEvent&)
+    {
+        if (onGesture)
+            onGesture (true);
+
+        commit (defaultValue);
+
+        if (onGesture)
+            onGesture (false);
+    }
+
+    void BarSlider::visibilityChanged()
+    {
+        if (! isVisible() && dragging)
+        {
+            setDragging (false);
+
+            if (onGesture)
+                onGesture (false);
+        }
+
+        repaint();
     }
 
     //==========================================================================
@@ -386,122 +952,10 @@ namespace Ui
     {
         const auto bounds = getLocalBounds().toFloat();
 
-        g.setColour (Theme::underPointer (Theme::phControl(), ! locked && isMouseOver (true), false));
-        g.fillRoundedRectangle (bounds, 2.0f);
+        drawField (g, bounds, ! locked && isMouseOver (true), false);
 
         auto inner = bounds.reduced (10.0f, 0.0f);
         text (g, letter, inner.removeFromLeft (14.0f), mono (9.0f), Theme::phLabel());
         text (g, unit, inner.removeFromRight (18.0f), mono (8.5f), Theme::phLabel(), juce::Justification::centredRight);
-    }
-    //==========================================================================
-    LevelBox::LevelBox()
-    {
-        setMouseCursor (juce::MouseCursor::UpDownResizeCursor);
-        setTitle ("Level");
-        setTooltip ("Drag up or down. Shift for fine steps. Double-click for 0 dB.");
-    }
-
-    void LevelBox::setValue (float db)
-    {
-        // A drag is the user's; the page's value is only what the model says between drags.
-        if (! dragging)
-            value = db;
-
-        repaint();
-    }
-
-    void LevelBox::setRange (float newLow, float newHigh, float newDefault)
-    {
-        low = newLow;
-        high = newHigh;
-        defaultValue = newDefault;
-    }
-
-    void LevelBox::setDimmed (bool shouldBeDimmed)
-    {
-        if (dimmed != shouldBeDimmed)
-        {
-            dimmed = shouldBeDimmed;
-            repaint();
-        }
-    }
-
-    void LevelBox::setDragging (bool shouldDrag)
-    {
-        if (dragging != shouldDrag)
-        {
-            dragging = shouldDrag;
-            repaint();
-        }
-    }
-
-    void LevelBox::paint (juce::Graphics& g)
-    {
-        const auto bounds = getLocalBounds().toFloat();
-        const auto hovered = isMouseOver (true);
-
-        g.setColour (Theme::underPointer (Theme::phControl(), hovered, dragging));
-        g.fillRoundedRectangle (bounds, 2.0f);
-
-        if (dragging)
-        {
-            g.setColour (Theme::accent());
-            g.drawRoundedRectangle (bounds.reduced (0.5f), 2.0f, 1.0f);
-        }
-
-        // A level within a tenth of a decibel of nothing is nothing, and is not "-0.0".
-        const auto shown = std::abs (value) < 0.05f ? 0.0f : value;
-        const auto ink = dimmed ? Theme::phFaint() : Theme::phInk();
-        text (g, juce::String (shown, 1) + " DB", bounds.reduced (6.0f, 0.0f), mono (9.0f), ink,
-              juce::Justification::centredRight);
-    }
-
-    void LevelBox::mouseDown (const juce::MouseEvent& e)
-    {
-        lastY = e.position.y;
-        setDragging (true);
-
-        if (onGesture)
-            onGesture (true);
-    }
-
-    void LevelBox::mouseDrag (const juce::MouseEvent& e)
-    {
-        // A pixel moves about a third of a decibel, so the whole range is a hand's travel;
-        // shift makes a pixel a tenth of that, for the last few tenths.
-        constexpr float decibelsPerPixel = 0.36f;
-        const auto fine = e.mods.isShiftDown() ? 0.1f : 1.0f;
-
-        value += (lastY - e.position.y) * decibelsPerPixel * fine;
-        value = juce::jlimit (low, high, std::round (value * 10.0f) / 10.0f);
-        lastY = e.position.y;
-
-        repaint();
-
-        if (onChange)
-            onChange (value);
-    }
-
-    void LevelBox::mouseUp (const juce::MouseEvent&)
-    {
-        setDragging (false);
-
-        if (onGesture)
-            onGesture (false);
-    }
-
-    void LevelBox::mouseDoubleClick (const juce::MouseEvent&)
-    {
-        value = defaultValue;
-        repaint();
-
-        if (onGesture)
-            onGesture (true);
-
-        if (onChange)
-            onChange (value);
-
-        if (onGesture)
-            onGesture (false);
     }
 }

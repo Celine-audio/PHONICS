@@ -65,6 +65,38 @@ namespace Ui
         g.drawText (s, area, justification, false);
     }
 
+    float capHeight (const juce::Font& font)
+    {
+        // The ink of an H, not its glyph's box: a glyph's bounds run from the font's ascent to its
+        // descent, which is the whole line, and centring on that sits capitals low in their row.
+        juce::GlyphArrangement probe;
+        probe.addLineOfText (font, "H", 0.0f, 0.0f);
+
+        juce::Path ink;
+        probe.createPath (ink);
+        return ink.getBounds().getHeight();
+    }
+
+    void textOnCaps (juce::Graphics& g, const juce::String& s, juce::Rectangle<float> area, juce::Font font,
+                     juce::Colour colour, juce::Justification justification)
+    {
+        const auto width = juce::GlyphArrangement::getStringWidth (font, s);
+        const auto baseline = area.getCentreY() + 0.5f * capHeight (font);
+
+        auto x = area.getX();
+
+        if (justification.testFlags (juce::Justification::right))
+            x = area.getRight() - width;
+        else if (justification.testFlags (juce::Justification::horizontallyCentred))
+            x = area.getCentreX() - 0.5f * width;
+
+        juce::GlyphArrangement glyphs;
+        glyphs.addLineOfText (font, s, x, baseline);
+
+        g.setColour (colour);
+        glyphs.draw (g);
+    }
+
     void drawTitle (juce::Graphics& g, juce::Rectangle<float> area, const juce::String& title, float height)
     {
         text (g, title, area, spaced (bold (height), 1.2f), Theme::phLabel());
@@ -77,24 +109,4 @@ namespace Ui
         text (g, value, row, mono (9.5f), valueColour, juce::Justification::centredRight);
     }
 
-    PresentationScope::PresentationScope (juce::Graphics& g, juce::Rectangle<float> bounds, float scale, float alpha)
-        : graphics (g), layer (alpha < 1.0f)
-    {
-        g.saveState();
-        g.reduceClipRegion (bounds.getSmallestIntegerContainer());
-
-        if (scale != 1.0f)
-            g.addTransform (juce::AffineTransform::scale (scale, scale, bounds.getCentreX(), bounds.getCentreY()));
-
-        if (layer)
-            g.beginTransparencyLayer (juce::jlimit (0.0f, 1.0f, alpha));
-    }
-
-    PresentationScope::~PresentationScope()
-    {
-        if (layer)
-            graphics.endTransparencyLayer();
-
-        graphics.restoreState();
-    }
 }

@@ -54,10 +54,9 @@ cmake --build cmake-build-debug
 ./cmake-build-release/Benchmarks
 ```
 
-**Until the kit's identity hook is committed and `modules/CelineUI` is pinned to it,
-build against the shared checkout:** `cmake -B cmake-build-ui -G Ninja
--DCMAKE_BUILD_TYPE=Debug -DCELINE_UI_DIR="../CelineUI"`. Against the old pin PHONICS still
-compiles, but wears the house colours and Jura in the kit's windows.
+PHONICS's look in the kit's own windows needs a kit with the identity hook
+(`CelineUI/HouseOverrides.h`, from commit `07518e3`). Against an older kit PHONICS still
+compiles, but wears the house colours and Jura in the About and theme windows.
 
 Release builds go in `cmake-build-release`. `ctest --test-dir cmake-build-debug`
 runs tests and benchmarks together.
@@ -90,13 +89,16 @@ to override; the option is cached, so a build folder keeps the answer it was fir
 | The built cabinet between threads, and in a session | `source/plugin/SharedLayout.h`, `source/plugin/LayoutState` |
 | Bypass | `source/plugin/BypassCrossfade` |
 | A cabinet as data | `Physics::CabinetLayout` in `physics/CabinetLayout.h`; `layoutFor` turns a preset into one, `constrain` holds one to the builder's rules |
-| The page | `source/ui/PhysicsPanel` — mic and room on the left, the cabinet on the right |
-| The four close-mic slots: on/off, model chooser, level, polarity | `source/ui/MicStrip` |
-| CLOSE view: the baffle, the mics dragged over it, the side profile | `source/ui/CloseView` |
-| ROOM view: the room, the cabinet dragged and turned, the animation | `source/ui/RoomView` |
+| The page: the zoom, the breadcrumb, which inspector is on it, the cabinet's column | `source/ui/PhysicsPanel` — the stage over the inspector on the left, the cabinet on the right |
+| The stage: the room, the cabinet, the microphones, the drags, the orbit | `source/ui/Stage` |
+| The stage's camera: the two places, the move between them, the projection | `source/ui/StageCamera` |
+| What the stage draws: the cabinet, the microphone diagrams, stands, the room's surfaces and absorbers | `source/ui/StageArt` |
+| CLOSE's inspector: one row per microphone, columns under SIGNAL, POSITION and TECHNICAL | `source/ui/MicSheet` |
+| ROOM's inspector: the room, the cabinet's place, the room microphones | `source/ui/RoomList` |
+| The microphone families, short names and patterns, as the page words them | `source/ui/MicCatalog` |
 | PHONICS's look for menus, fields, buttons and the kit's windows | `source/ui/PluginLookAndFeel`, `source/PluginHouseOverrides.h` |
 | The cab builder | `source/ui/CabBuilder` |
-| Small controls, fonts | `source/ui/Controls`, `source/ui/Style` |
+| Small controls, fonts, the page's spacing (`Ui::Space`) | `source/ui/Controls`, `source/ui/Style` |
 | The window | `source/PluginEditor` — toolbar and a canvas scaled as a whole; layout and wiring only |
 | This plugin's own colours | `source/PluginThemeRoles.h` (the roles) and `source/PluginTheme.h` (the accessors) |
 | Product facts | `source/ProductInfo.h` — tagline, repo URL, copyright |
@@ -116,9 +118,11 @@ to override; the option is cached, so a build folder keeps the answer it was fir
   on the targets after a rebuild at silence).
 - `source/plugin/` — what the processor is made of: `ModelControls`, `SharedLayout`,
   `LayoutState`, `BypassCrossfade`.
-- `source/ui/` — `PhysicsPanel` (the page), `RoomView`, `CabBuilder`, `Controls`, `Style`,
-  and `PluginLookAndFeel`, the seam the house kit is extended through (the kit itself is in
-  `modules/CelineUI`; see "The house kit")
+- `source/ui/` — `PhysicsPanel` (the page), `Stage`, `StageCamera` and `StageArt` (the room,
+  the cabinet and the microphones as one scene, its camera, and how its parts are drawn),
+  `MicSheet` and `RoomList` (the inspectors), `MicCatalog`, `CabBuilder`, `Controls`, `Style`
+  (the fonts and `Ui::Space`), and `PluginLookAndFeel`, the seam the house kit is extended
+  through (the kit itself is in `modules/CelineUI`; see "The house kit")
 - `tests/` — Catch2. `tests/dsp/` for the model on its own; the rest for the plugin as a
   host sees it; `benchmarks/` — Catch2 benchmarks
 - `assets/` — embedded as BinaryData by `cmake/Assets.cmake`, everything in the folder
@@ -203,29 +207,115 @@ the most cones (`referenceMotor`, the twelve on a tie).
 ### What the page draws
 
 Two halves, because miking and building are separate jobs: **MIC & ROOM** on the left,
-**CABINET** on the right. No section letters or step numbers: the titles are the names. The window is a canvas of the design's own size, 1500 by
-667, scaled as a whole (`PluginEditor::resized`), so every position in `source/ui` is a
-pixel of the design and nothing re-lays itself out.
+**CABINET** on the right. No section letters or step numbers: the titles are the names.
+The window is a canvas of the design's own size, 1500 by 860 under the kit's 45 px toolbar,
+scaled as a whole (`PluginEditor::resized`), so every position in `source/ui` is a pixel of
+the design and nothing re-lays itself out. The page is 1480 by 795, 12 px in from the
+window's edges.
 
-The left half has **two views**, switched by CLOSE | ROOM beside its title and moved
-between with a 0.3 s zoom (`PhysicsPanel::setMode`; both views draw through
-`Ui::PresentationScope`, clipped to the pane). The mode is page state, not a parameter.
+**The spacing is `Ui::Space`** (`source/ui/Style.h`): outer 12, gutter 8, inner 8, cell 4,
+row 22, section header 18. Nothing on the page places itself with a spacing literal of its
+own, so a margin on the left half is the margin on the right, and an inspector's padding is
+the page's padding. A spacing that is not in that list is added to it first.
 
-- **CLOSE** (`CloseView`) is the baffle, large, cones at their positions, with every
-  close mic that is on as a numbered capsule dragged over it; beside it a side profile
-  shows each mic at its distance and angle, and the selected mic's readouts.
-- **ROOM** (`RoomView`) is the room in isometric, fitted to its own eight corners. The
-  cabinet stands where `Physics::placeCabinet` puts it, turned by its yaw; it is dragged
-  across the floor (through `Physics::placementAt`, the inverse) and turned by the round
-  handle on its axis. The room mic is drawn at `Room::roomMicrophonePosition`, the
-  function the model itself places it with, so the picture cannot disagree with the
-  sound. Close mics are drawn but not editable here. While this view is showing, a
-  `VBlankAttachment` animates wavefronts leaving the cabinet's front and pulses along the
-  six first-order reflection paths; it is released whenever the view is hidden.
+The left half is a stage over an inspector, both 722 wide: the inspector is 148 px, the
+height of the mic sheet and of ROOM PARAMETERS, and the stage takes the rest (589 px). The right half runs the page's full height. The
+cabinet's controls are three rows at the top, and under them the builder (440 wide) with
+the figures beside it (290 wide): DRIVERS at the top, THE BOX in the middle and CONE
+EXCURSION pinned to the page's foot, which is the builder's bottom edge. THE BOX sits midway
+between the drivers and the excursion, so the spare height is split evenly above and below
+it and the column reads as one block. THE BOX is two columns of readouts, label and value
+side by side.
 
-Above both, `MicStrip` holds the four close-mic slots; clicking one selects it, and the
-dials under the pane follow the mode — in CLOSE they edit the selected mic, in ROOM the
-room and the cabinet's place in it.
+The left half is **one stage and one inspector**. The stage (`Stage`) is the room, the
+cabinet standing in it and the microphones, drawn as one 3D scene with a camera. The camera
+has two places, CLOSE and ROOM, chosen by the breadcrumb at the right end of the title row,
+**ROOM | CABINET** (`PhysicsPanel::setMode`; the mode is page state, not a parameter). The
+breadcrumb and the section titles are centred on their capitals (`Ui::textOnCaps`), not on
+their line boxes, so two sizes of type in the one row sit level; the separator is a hairline
+the height of the capitals. `Ui::capHeight` measures an H's ink, not its glyph box: a glyph's
+box runs from ascent to descent, and centring on that sits capitals low. Double-clicking the cabinet in ROOM goes in to CLOSE, and
+double-clicking CLOSE anywhere but on a microphone goes back out. The stage asks for either
+change through `onModeRequested` and does not make it itself.
+
+**The camera is orthographic, from any direction** (`Scene::Camera`: an azimuth round the
+vertical and an elevation). Its default, 45° round and 35.26° up, stretched by √1.5, is
+exactly the isometric drawing the stage always had. A screen point is a line through the room
+along the view; drags are taken back into the room by meeting that line with a plane
+(`Projection::onPlane`), and which surfaces show is decided from their normals against the
+direction to the viewer (`Projection::faces`), never from an assumed view.
+
+- **ROOM** is the camera fitted to the room's own eight corners (`StageCamera`'s room
+  camera), with the cabinet drawn at its placed position, turned by its yaw. The cabinet is
+  dragged across the floor (through `Physics::placementAt`, the inverse of `placeCabinet`)
+  and turned by the round handle on its axis; it leans back by its tilt. The room
+  microphones are dragged across the floor as fractions. The walls whose inside faces the
+  camera and the floor are drawn (`StageArt::drawRoomSurfaces`), with foam absorbers on the
+  walls: **the damping control is drawn as how much of the walls is covered**, hung at a
+  regular pitch and put up in an order that spreads them, so a little damping is a few panels
+  evenly spaced. They are egg-crate foam close in tone to the wall, because panels drawn as
+  framed rectangles read as windows.
+- **CLOSE** keeps a fixed sphere round the cabinet and the space in front of its cloth where
+  microphones stand (`Scene::orbit`), centred on the cabinet nudged a little forward. Framing
+  a fixed space rather than what is drawn is what keeps the cabinet in one place and at one
+  size whatever the microphones do, and lets the camera turn without zooming. The cabinet is
+  drawn level and at a yaw of zero whatever its pose in the room, so the microphones stand on
+  a baffle square to them. **A right-drag turns the camera round the cabinet** (any azimuth,
+  −30° to 89° of elevation); a right-click without a drag, or coming back to CLOSE, puts it
+  back to the isometric view. The walls and floor fade out as the camera closes in. Each close
+  microphone is dragged across the baffle and snapped to a cone's centre within 1.5 cm,
+  because "dead centre of the cap" is a position people ask for by name. **While a microphone
+  is held, the wheel moves it in and out** (a centimetre a notch, up towards the cone), and
+  **the right button aims it like a joystick** -- across the screen for the angle, up and down
+  for the elevation -- whether pressed on the microphone or added during a left-button drag; a
+  right-drag anywhere else turns the camera. A hold is one gesture over the microphone's place,
+  distance and both angles. Close microphones are editable only here.
+
+A move between the two is a 0.45 s zoom (`Stage::transitionSeconds`). The camera is eased
+with a smoothstep and interpolated by `Scene::lerp`, the scale in its logarithm and the focus
+and the yaw in a straight line, so the cabinet turns as the camera arrives. Nothing is
+dragged while the camera is moving, because a grab taken then would not be where it lands.
+
+Under the stage is one inspector: `MicSheet` in CLOSE (one row per close microphone; the
+selected row is a band a step lighter behind its cells with a short accent bar at its left
+edge, so nothing is drawn over a cell or a word) and `RoomList` in ROOM. Neither paints a ground
+of its own: the page paints the inspector's ground, which does not change, and the two fade
+over it -- the one leaving over the first half of the zoom, the one arriving over the second,
+never both at once. Both are `designHeight` tall, and
+`PhysicsPanel` takes that height from `MicSheet` with a `static_assert` that `RoomList` agrees. The two never share the page
+(`PhysicsPanel::updateSidePanels`). A panel that faded its own ground over a lighter one behind
+it showed as a bright flash; fading only type and fields over a constant ground cannot. Neither
+panel takes clicks while the move is going, because a control that is about to leave is not
+one to press.
+
+**A control keeps no press or hover it cannot see the end of.** Each one clears its pressed
+and hovered state when it is hidden, and when the pointer leaves it with no button held
+(`visibilityChanged`, `mouseExit`); a drag that leaves a number box is still the user's, and
+ends at its release. None of them takes keyboard focus. The reason is the zoom: it hides the
+control under the pointer, and that control's mouse-up never arrives, so a press it kept
+would stay held. A new control on the page follows the same rules.
+
+**Editable and information are drawn differently, everywhere on the page.** A value you can
+change is a field, a box with a rule round it (`NumberBox`, `Chooser`, `Segments`). A figure
+the model or the room measures is plain text with no box: TECHNICAL in the mic sheet, MEASURED in
+ROOM, and DRIVERS and THE BOX in the cabinet's column. Nothing plain can be changed by
+clicking it, so it is not drawn as though it could be.
+
+**ROOM PARAMETERS** is five groups in a row, each a heading over a rule: SPACE (mix, size,
+damping), AMP (drive), CABINET (POSITION, ANGLE, TILT, PLACE), ROOM MICS (MIC A, MIC B, MODE,
+PATTERN) and MEASURED (the room's size, RT60, reflections and the distance of microphone A).
+**A place on the floor is one row, X then Y**, with the column names in the group's heading over
+the fields: the cabinet's POSITION, and each room microphone's, A over B. Every group is at most
+four rows, which is what lets it share the height of the mic sheet; no group is centred or
+stretched. PLACE shows the preset's name -- CORNER, WALL or CENTER -- or FREE when the cabinet
+has been moved off all three.
+
+The stage writes no parameter itself. Each edit is reported through a callback, and
+`PhysicsPanel` sets the parameter, bracketed as a gesture where it is a drag. Everything the
+stage draws is taken from the model's own functions: the room is `Physics::roomFor`, the
+cabinet is `Physics::placeCabinet`, the close microphones are the settings' offsets and
+distances, and each room microphone is `Room::roomMicrophone`, which is the function the model
+places it with, so the picture cannot disagree with the sound.
 
 The look is the plugin's own (`PluginThemeRoles.h`): neutral greys, square corners, the
 house accent only for what is selected or being touched, Inter (embedded, `assets/inter`)
@@ -235,6 +325,45 @@ for labels and the kit's JetBrains Mono for every number.
 · SM57*. Each slot's chooser is a menu grouped DYNAMIC, RIBBON, CONDENSER (from
 `MicSpec::kind`); the speaker picker says which
 speaker each model's numbers were taken from.
+
+### What the stage draws
+
+`StageArt` draws the parts of the scene and nothing else: the cabinet, the microphones, the room
+microphones' stands, and the room's surfaces. Each takes a `Scene::Projection`, so the same code
+serves CLOSE, ROOM, every scale between and every direction the camera is turned to.
+
+**The cabinet** is a box of six faces, each drawn when its normal faces the camera, shaded by a
+light fixed in the room (so turning the camera turns the shading with the cabinet), with piping
+round each face, corner protectors drawn flat on each face, an arched strap handle between two
+plates on the top (a ribbon with a floor of a couple of pixels, so it never thins to nothing
+seen along its length, its ends tucked under two small solid brackets so it goes into them
+rather than stopping short; drawn behind the box when the top is turned away), and on the back
+either a panel and jack plate or, **with the back off, an opening** as big as the cabinet's
+openness, through which the inside of the box and the speakers' backs -- basket, struts, magnet
+-- are seen, the inner walls drawn over them where a wall stands between. **The front
+is a frame with the cloth flush across its opening and the cones set back behind it by the
+grille's depth**, the gap the model counts a microphone's distance across; the recess's inner
+walls are drawn and everything in the opening is clipped to it, so the cones shift behind the
+frame as the camera turns. It leans back about the bottom edge of its back
+(`StageArt::cabinetPoint`). The fine detail is left out when the cabinet's longest drawn edge is
+under 150 px, where it would read as dirt.
+
+**A microphone is a solid, drawn simply** -- the product owner asked for something closer to
+Teenage Engineering or Ableton than to a photograph, but with depth. It is three cylinders along
+its axis: a grille head, a body and a cable end, each drawn as the outline a round body makes in
+the projection (its two end ellipses and the straight sides between them), shaded across its
+width, with the end turned to the camera as a cap. So it is a bar from the side, a disc end-on,
+and never flattens to a line; the parts are drawn back to front. The family sets the
+proportions and the head (a dynamic's slim body and dark ball, a condenser's fat body and light
+basket, a ribbon's broad head with slots). The microphone being edited wears a thin accent ring
+where its head meets its body, and an accent badge; nothing is filled in the accent. **Where it
+points is always drawn**: a line from the capsule along its axis to the cloth, and a ring and a
+cross lying in the cloth's plane where it lands. A microphone turned off the square also shows
+its footprint, a faint line straight back to the cloth.
+
+`tests/StageRenderTests.cpp` saves the stage to `/tmp` and writes a 3x crop round each close
+microphone, because the heads are a few pixels across at the page's size and only a crop shows
+whether they read.
 
 ### The cab builder
 
@@ -262,6 +391,10 @@ have one model each. **The 8" is placeholder figures** (`Physics::guitar8`), typ
 8" guitar speaker and flagged as such in the table — replace them with a measured
 driver's before anybody relies on its tone.
 
+The caption under the baffle sits at the builder's foot, bottom-aligned on the page's margin, and
+the baffle keeps a gutter clear of it, so a speaker on the bottom edge is never drawn over the
+words.
+
 **ENCLOSURE is shown and locked.** A port you build yourself and a slanted front are not
 in the model; the row says what the box is (a ported preset reads PORTED) and that those
 are the choices coming. The model stays honest: nothing on the page changes the sound
@@ -269,32 +402,69 @@ unless the model has it.
 
 ### The room is a room microphone
 
-Nobody close-mics a room, so the room is not fed from the close microphone's position: it
-is a **second microphone 1.2 to 2.5 metres out**, tied to the room-size control, and its
-share is the ROOM knob. It stands on the **cabinet's axis**, in front of it however the
-cabinet is turned, kept 0.3 m inside the walls, and it hears the primary close mic's
-capsule (mic 1), before that mic's own level and polarity. What it hears is
+Nobody close-mics a room, so the room is not fed from the close microphone's position. It is
+fed the **cabinet's radiated pressure**, summed over the motors in proportion to their cones
+and faded with the model, so a room microphone moved across the floor is a different room
+rather than the same signal with a delay on it. The room is listened to by one or two **room
+microphones**, chosen by `physRoomMicMode` (0 Mono, 1 Pair).
 
-- **image-source early reflections** — up to 24 taps inside 120 ms, each with the wall's
-  absorption, the extra path length, the room microphone's polar response at that angle
-  (so a cardioid in a corner is not an omni in a corner), and the **cabinet's own
-  directivity**: the direction each ray left the cabinet in is folded back from its image,
-  and a ray that left towards the back is a third quieter and duller. That is what turning
-  the cabinet to a wall changes. Note the room mic is on the axis: turn the cabinet to a
-  near wall and that wall's reflection reaches a cardioid room mic from behind; then
-- **a diffuse tail** — eight delay lines in a Hadamard feedback matrix, line lengths
-  mutually prime and ramped rather than jumped when the size changes, damping that takes
-  the top off as the tail decays, and a DC blocker so the feedback cannot walk. Its
-  reverberation time is Sabine's, from the room's volume and the absorption the damping
-  control implies, which is what makes the readout in the panel the truth rather than a
-  label.
+- **Placement.** Each stands on the floor at 1.2 m (`Physics::roomMicHeightM`), kept 0.3 m
+  (`roomMicMarginM`) inside the walls, and aimed at the cabinet's source, which is the point
+  over the cabinet's centre at 0.38 m (`Room::sourcePosition`). Its place is a pair of
+  fractions of the usable floor, so it stays in the room whatever size the room control makes
+  it: `physRoomMicX` and `physRoomMicY` for microphone A, `physRoomMic2X` and `physRoomMic2Y`
+  for B. `Physics::roomMicPosition` turns the fractions into metres and `roomMicFractions` is
+  its inverse for a drag. Both the model and the picture place a microphone with
+  `Room::roomMicrophone`.
+- **Pattern.** `physRoomMicPattern` is Omni, Cardioid or Figure-8 (`Physics::roomMicPolar`),
+  shared by both microphones. The pattern is judged against each microphone's own aim, not
+  against the room's axes.
+- **What each hears.** Its **direct sound**: the cabinet's radiation toward it, with its own
+  delay, its own pattern against its aim and the top end that the cabinet's beaming takes off.
+  Then up to **24 image-source early reflections** inside 120 ms, each with the wall's
+  absorption, the extra path length, the pattern at that angle (so a cardioid in a corner is
+  not an omni in a corner) and the **cabinet's own directivity**. The direction each ray left
+  the cabinet in is folded back from its image. A ray that left straight towards the back
+  arrives at 0.35 of the level and 0.3 of the top end of one that left towards the front
+  (the constants are in `directivityToward`). That is what turning the cabinet to a wall changes.
+- **Mono and Pair.** Mono is microphone A in both channels. A pair is A in the left and B in
+  the right, and the two share one diffuse tail. B is always built, and walks in and out as a
+  fade, so switching between one and a pair is never a rebuild or a click. Its taps are not
+  read while it is off.
+- **The diffuse tail** is shared by the room: eight delay lines in a Hadamard feedback matrix,
+  line lengths mutually prime and ramped rather than jumped when the size changes, damping that
+  takes the top off as the tail decays, and a DC blocker so the feedback cannot walk. Its level
+  follows the pattern's diffuse sensitivity (`Physics::diffuseSensitivityOf`), so a cardioid
+  takes in less of a diffuse field than an omni. Its reverberation time is Sabine's, from the
+  room's volume and the absorption the damping control implies, which is what makes the readout
+  in the panel the truth rather than a label.
+- **Level.** The room's share is the ROOM knob (`physRoomMix`). Its level against the close
+  sound is `Room::levelCalibration`, 14.25 (23.08 dB), which is the measured ratio between the
+  cabinet's radiated pressure per metre and the close capsule's gain at 7 cm. On paper that
+  gain is 1 / 0.07 = 14.3. The constant is measured, not derived, and it was taken at the
+  defaults (a 4x12, one room microphone, cardioid, room 35%, room size 0.45, pink noise, after
+  settling), so the room keeps the level it had when it was fed the capsule. Change the room's
+  physics and it has to be measured again against the old room, as the room-level test does.
+- **Sessions from before.** A session saved before the room microphones could be placed has
+  none of the `physRoomMic` parameters. `PluginProcessor::setStateInformation` brings it to
+  where the old on-axis microphone stood: Mono, Cardioid, 1.2 m plus 1.3 m times the room size
+  out along the cabinet's front, across by the close microphone's offset and held inside the
+  walls (`legacyRoomMicFractions`), with microphone B at its default. The old microphone heard
+  mic 1's capsule. It now hears the cabinet's radiation, scaled by `levelCalibration`, so the
+  level is kept, but the sound is not bit-identical.
 
 **Where the cabinet stands** is `physCabX`, `physCabY` (fractions of the free floor, so
 it stays inside any room size, 0.15 m off every wall) and `physCabAngle` (−90° to 90°),
-all continuous. Corner, Wall and Free are presets that set those three
-(`PluginProcessor::applyPlacementPreset`); `physRoomPlacement` survives only as the
-preset's index, and a session saved before placement existed takes its position from it
-(`setStateInformation`).
+all continuous. Corner, Wall and Center are presets that set those three
+(`PluginProcessor::applyPlacementPreset`); a cabinet moved off them stands free.
+`physRoomPlacement` survives only as the preset's index, and a session saved before placement
+existed takes its position from it (`setStateInformation`).
+
+**The cabinet can lean back** (`physCabTilt`, 0° to 45°, continuous), pivoting on the bottom
+edge of its back as on a tilt-back stand. Its footprint does not change; its aim does: the
+facing vector the source directivity is measured against is lifted by the tilt, so a cabinet
+leaned back gives the floor less and the ceiling more. At zero the vertical term is an exact
+zero, so a level cabinet's room is bit-identical to what it was before tilt existed.
 
 SPACE was considered as a placeholder here and deliberately not used. It is an IR reverb:
 putting it in this path would have put a captured room inside the one plugin whose entire
@@ -324,11 +494,12 @@ cloth and the capsule.
 block longer than the host promised comes out silent rather than as the input: a model
 that quietly substituted the input would be lying about what it is.
 
-**A different cabinet, capsule, speaker, material, back or placement is a different
-model**, not a different number in this one: `PhysicalCabinet::setSettings` fades the
+**A different cabinet, capsule, speaker, material, back, room microphone mode or room
+microphone pattern is a different model**, not a different number in this one: `PhysicalCabinet::setSettings` fades the
 output to silence over 10 ms, rebuilds and resets at the bottom, and fades back. A change
 taken back before the fade lands turns the fade round instead of finishing it. Everything
-else — distance, position, angle, drive, the room's size, damping and mix — is walked to
+else — distance, position, angle, drive, the room's size, damping and mix, and the room
+microphones' places — is walked to
 32 samples at a time (`settle`) and never stepped.
 
 **Non-finite input is refused at the door** (`PhysicalCabinet::process`). The model is
@@ -336,10 +507,20 @@ feedback from end to end, so one NaN let in would be every sample out for good.
 
 ### Several close microphones
 
-Up to four (`CabinetSettings::maxMics`). Mic 1 is the primary: always on, the room hears
-it, and its parameters are the original single-mic IDs so old sessions load. Mics 2–4 add
-an on switch; every mic has model, distance, X, Y, angle, level and polarity
-(`ParamID::mic[slot]`). Each mic is a `CloseMic` in the engine — its own cone taps, rear
+Up to four (`CabinetSettings::maxMics`). Every mic has an on switch, mic 1 included
+(`physMicOn1` to `physMicOn4`). Mic 1 keeps the original single-mic IDs, so an old session
+loads; a session saved before mic 1 had a switch loads it on, which is how it always sounded.
+Every mic has model, distance, X, Y, two angles, level and polarity (`ParamID::mic[slot]`).
+The angle (`physAngle`) turns the capsule left or right across the baffle, towards +x; the
+elevation (`physAngleV`) tips it up or down. Its vertical incidence term is last in the
+expression and an exact zero at 0°, so a microphone aimed level is bit-identical to before. And
+`MicSheet` is one row per microphone, the columns under two header rows: the group headings
+SIGNAL (switch, model, gain, polarity), POSITION (X, Y, distance, angle H, angle V) and TECHNICAL
+(pattern, proximity, capsule), each spanning its columns, then the column names. Columns are sized
+to their content and share out the width left over, so the toggles stay narrow. A pattern is a
+small glyph of its polar curve beside its name, not a separate plot. Clicking a row's label, a
+gutter or a TECHNICAL figure selects that microphone. A mic that is off is dimmed but still answers,
+because a microphone is set up before it is switched on. Each mic is a `CloseMic` in the engine — its own cone taps, rear
 path, walls read and capsule — over the **shared** motors, box and room, so a mic costs
 its taps and capsule, not another cabinet. A mic that is off and has faded out is not run
 at all. Changing the model of a mic that is on is structural (the whole model fades);
@@ -376,6 +557,10 @@ Measured on the release build, 48 kHz, 512-sample blocks, from
 A later session (2026-11-25, its own neighbours only) measured one mic on a 4x12 at about
 73 µs and four mics at about 140 µs: each extra close mic costs roughly a third of the
 whole one-mic model.
+
+A room with a pair of room microphones (`physRoomMicMode` set to Pair) costs about 30% more
+than the same room in Mono. That is measured on 2026-11-25 and it is relative only: it is a
+ratio between two runs in one session, not a figure to hold a later build to.
 
 An earlier session, while this was still a tab of GALLERY, measured its four convolved
 cabinets at 501 µs against 166 µs for the 1x12, so the model is
@@ -576,8 +761,10 @@ looks the same" into proof.
 
 `tests/PhysicsPageTests.cpp` does this permanently: it renders the window, checks most of
 it is page rather than background showing through a collapsed layout, counts the
-accent-coloured capsule, and saves the picture to the temp folder as `phonics-page.png`
-so the layout can be looked at.
+accent-coloured capsule, and saves the pictures to the temp folder as `phonics-page-*.png`
+(the close and room views, the zoom states and an inspector crop) so the layout can be
+looked at. `tests/StageRenderTests.cpp` saves the stage on its own to `/tmp`, as
+`phonics-stage-*.png`, with the 3x crops described under "What the stage draws".
 
 ## Adding dependencies
 

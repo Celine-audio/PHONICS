@@ -4,59 +4,99 @@
 #include <dsp/Room.h>
 #include <physics/Rooms.h>
 
+#include <cmath>
+
 /*
-    The picture of the room and the room the model builds are the same numbers: the room
-    microphone and the cabinet's source are taken from `Room`, and the drag on the picture is
-    taken back into the placement through `placementAt`. These cases hold the two to each
-    other, so a change to either side that the other does not follow fails here rather than
-    in a picture someone has to notice is wrong.
+    The picture of the room and the room the model builds are the same numbers: a room
+    microphone's place on the floor and its aim are taken from `Physics::roomMicPosition` and
+    `Room::roomMicrophone`, and the drag on the picture is taken back into the placement through
+    `placementAt`. These cases hold the two to each other, so a change to either side that the
+    other does not follow fails here rather than in a picture someone has to notice is wrong.
 */
 
-TEST_CASE ("The room microphone stands on the cabinet's axis, however the cabinet is turned")
+TEST_CASE ("A room microphone is aimed at the cabinet's source, wherever it stands", "[room]")
 {
-    constexpr float size = 0.45f;
+    for (const auto size : { 0.0f, 0.45f, 1.0f })
+        for (const auto angle : { 0.0f, 30.0f, -60.0f, 90.0f })
+            for (const auto fx : { 0.0f, 0.4f, 1.0f })
+                for (const auto fy : { 0.0f, 0.5f, 1.0f })
+                {
+                    const auto room = Physics::placeCabinet (Physics::roomFor (size), { 0.5f, 0.3f, angle }, 0.78f, 0.36f);
+                    const auto source = Room::sourcePosition (room);
+                    const auto mic = Room::roomMicrophone (room, { fx, fy });
 
-    for (const auto angle : { 0.0f, 30.0f, -60.0f, 90.0f })
+                    // Standing at the height the parameters say, and not on the cabinet's source.
+                    REQUIRE_THAT (mic.position.z, Catch::Matchers::WithinAbs (Physics::roomMicHeightM, 1.0e-4));
+
+                    // Aimed at the source: the axis is the unit vector from the microphone to it.
+                    const auto dx = source.x - mic.position.x;
+                    const auto dy = source.y - mic.position.y;
+                    const auto dz = source.z - mic.position.z;
+                    const auto length = std::sqrt (dx * dx + dy * dy + dz * dz);
+
+                    INFO ("size " << size << " angle " << angle << " fx " << fx << " fy " << fy);
+                    REQUIRE_THAT (mic.axis.x, Catch::Matchers::WithinAbs (dx / length, 1.0e-4));
+                    REQUIRE_THAT (mic.axis.y, Catch::Matchers::WithinAbs (dy / length, 1.0e-4));
+                    REQUIRE_THAT (mic.axis.z, Catch::Matchers::WithinAbs (dz / length, 1.0e-4));
+                    REQUIRE_THAT (std::sqrt (mic.axis.x * mic.axis.x + mic.axis.y * mic.axis.y + mic.axis.z * mic.axis.z),
+                                  Catch::Matchers::WithinAbs (1.0, 1.0e-4));
+                }
+}
+
+TEST_CASE ("A room microphone's fractions and its place on the floor are the same numbers", "[room]")
+{
+    for (const auto size : { 0.0f, 0.45f, 1.0f })
     {
-        const auto room = Physics::placeCabinet (Physics::roomFor (size), { 0.5f, 0.3f, angle }, 0.78f, 0.36f);
-        const auto source = Room::sourcePosition (room);
-        const auto mic = Room::roomMicrophonePosition (room, { 0.0f, 0.0f }, size);
+        const auto room = Physics::roomFor (size);
 
-        const auto dx = mic.x - source.x, dy = mic.y - source.y;
-        const auto yaw = juce::degreesToRadians (angle);
-        const auto along = dx * std::sin (yaw) + dy * std::cos (yaw);
-        const auto across = dx * std::cos (yaw) - dy * std::sin (yaw);
+        for (const auto fx : { 0.0f, 0.25f, 0.454f, 0.9f, 1.0f })
+            for (const auto fy : { 0.0f, 0.383f, 1.0f })
+            {
+                const auto floor = Physics::roomMicPosition (room, fx, fy);
+                const auto back = Physics::roomMicFractions (room, floor.x, floor.y);
 
-        INFO ("angle " << angle);
-        REQUIRE_THAT (across, Catch::Matchers::WithinAbs (0.0, 1.0e-4));
-        REQUIRE_THAT (along, Catch::Matchers::WithinAbs (Room::microphoneDistance (size), 1.0e-4));
-        REQUIRE_THAT (mic.z, Catch::Matchers::WithinAbs (Room::sourceHeightM, 1.0e-4));
+                INFO ("size " << size << " fx " << fx << " fy " << fy);
+                REQUIRE_THAT (back.x, Catch::Matchers::WithinAbs (fx, 1.0e-4));
+                REQUIRE_THAT (back.y, Catch::Matchers::WithinAbs (fy, 1.0e-4));
+            }
     }
 }
 
-TEST_CASE ("The room microphone follows the close microphone's offset across the baffle")
+TEST_CASE ("A room microphone is kept inside the walls, whatever its fractions", "[room]")
 {
-    const auto room = Physics::placeCabinet (Physics::roomFor (0.45f), { 0.5f, 0.3f, 30.0f }, 0.78f, 0.36f);
-    const auto centre = Room::roomMicrophonePosition (room, { 0.0f, 0.0f }, 0.45f);
-    const auto moved = Room::roomMicrophonePosition (room, { 0.2f, 0.0f }, 0.45f);
+    // Fractions past the ends of the floor are held to it, and the margin is kept from every
+    // wall: a microphone against a wall hears the wall, and that is not what a room is for.
+    for (const auto size : { 0.0f, 1.0f })
+    {
+        const auto room = Physics::roomFor (size);
 
-    // Sideways along the baffle, which is the cabinet's right-hand axis.
-    const auto yaw = juce::degreesToRadians (30.0f);
-    REQUIRE_THAT ((moved.x - centre.x) * std::cos (yaw) - (moved.y - centre.y) * std::sin (yaw),
-                  Catch::Matchers::WithinAbs (0.2, 1.0e-4));
+        for (const auto fx : { -1.0f, 0.0f, 1.0f, 3.0f })
+            for (const auto fy : { -1.0f, 0.0f, 1.0f, 3.0f })
+            {
+                const auto floor = Physics::roomMicPosition (room, fx, fy);
+
+                REQUIRE (floor.x >= Physics::roomMicMarginM - 1.0e-5f);
+                REQUIRE (floor.x <= room.width - Physics::roomMicMarginM + 1.0e-5f);
+                REQUIRE (floor.y >= Physics::roomMicMarginM - 1.0e-5f);
+                REQUIRE (floor.y <= room.depth - Physics::roomMicMarginM + 1.0e-5f);
+            }
+    }
 }
 
-TEST_CASE ("The room microphone is kept inside the walls")
+TEST_CASE ("The default room microphones stand where the old on-axis one stood", "[room]")
 {
-    // A cabinet pushed against the far wall and turned at it: the microphone would be
-    // outside the room if the model did not hold it, and it is held 0.3 m in.
-    const auto room = Physics::placeCabinet (Physics::roomFor (1.0f), { 0.5f, 1.0f, -90.0f }, 0.78f, 0.36f);
-    const auto mic = Room::roomMicrophonePosition (room, { 0.0f, 0.0f }, 1.0f);
+    // A 4x12 on the back wall, facing into the room, at the defaults: the room is 4.605 by
+    // 5.340 m, and the old room microphone stood 1.785 m out at (2.118, 2.115) m.
+    const auto room = Physics::placeCabinet (Physics::roomFor (0.45f), { 0.5f, 0.0f, 0.0f }, 0.78f, 0.36f);
+    const auto mic = Room::roomMicrophone (room, Physics::defaultRoomMics[0]);
 
-    REQUIRE (mic.x >= 0.3f);
-    REQUIRE (mic.x <= room.width - 0.3f);
-    REQUIRE (mic.y >= 0.3f);
-    REQUIRE (mic.y <= room.depth - 0.3f);
+    REQUIRE_THAT (mic.position.x, Catch::Matchers::WithinAbs (2.118, 0.002));
+    REQUIRE_THAT (mic.position.y, Catch::Matchers::WithinAbs (2.115, 0.002));
+
+    // Out along the cabinet's front by the old distance, and across by the close microphone's
+    // offset: 1.785 m and 0.185 m to the left of the cabinet's centre.
+    REQUIRE_THAT (mic.position.y - room.positionY, Catch::Matchers::WithinAbs (1.785, 0.002));
+    REQUIRE_THAT (mic.position.x - room.positionX, Catch::Matchers::WithinAbs (-0.185, 0.002));
 }
 
 TEST_CASE ("Dragging the cabinet to a place and back gives the same placement")

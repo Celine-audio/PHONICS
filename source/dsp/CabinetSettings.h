@@ -1,6 +1,7 @@
 #pragma once
 
 #include "physics/CabinetLayout.h"
+#include "physics/Rooms.h"
 
 #include <array>
 
@@ -11,8 +12,10 @@
     walked to (`PhysicalCabinet::setSettings` says which is which). */
 struct CabinetSettings
 {
-    /** How many close microphones the model carries. The first is the primary: it is
-        always on, and the room hears it. */
+    /** How many close microphones the model carries. Each one has a switch, the first
+        included. The first is the primary: it sets the level the room's share is scaled
+        against, which is kept whether or not it is on, so the room does not move when it is
+        switched off. */
     static constexpr int maxMics = 4;
 
     /** One close microphone: which capsule, where it stands in front of the baffle, and
@@ -20,7 +23,7 @@ struct CabinetSettings
         changing its model is not, because a capsule is a different model. */
     struct Mic
     {
-        /** Ignored for the primary, which is always on. */
+        /** Whether the microphone is on. Off, its close output is silent and it is not run. */
         bool enabled = false;
 
         /** An index into `Physics::mics`. */
@@ -31,7 +34,12 @@ struct CabinetSettings
         float distanceCm = 7.0f;
         float offsetXCm = 0.0f;
         float offsetYCm = 0.0f;
+
+        /** The aim off the square: `angleDegrees` turns the capsule left or right across the
+            baffle (positive towards +x), `elevationDegrees` up or down (positive towards the
+            top of the cabinet). */
         float angleDegrees = 0.0f;
+        float elevationDegrees = 0.0f;
 
         /** The microphone's own level, and whether its polarity is flipped. Flipping the
             polarity of a microphone beside another one cancels what they hear in common. */
@@ -48,6 +56,7 @@ struct CabinetSettings
                 && exactlyEqual (offsetXCm, other.offsetXCm)
                 && exactlyEqual (offsetYCm, other.offsetYCm)
                 && exactlyEqual (angleDegrees, other.angleDegrees)
+                && exactlyEqual (elevationDegrees, other.elevationDegrees)
                 && exactlyEqual (levelDb, other.levelDb)
                 && invert == other.invert;
         }
@@ -57,7 +66,7 @@ struct CabinetSettings
 
     int cabinet = 0;
 
-    /** The microphones. `mics[0]` is the primary and is on whatever its `enabled` says. */
+    /** The microphones. `mics[0]` is the primary; every one is on whatever its `enabled` says. */
     std::array<Mic, maxMics> mics { { Mic { true }, Mic {}, Mic {}, Mic {} } };
 
     float driveDb = 0.0f;
@@ -83,6 +92,22 @@ struct CabinetSettings
     float cabY = 0.0f;
     float cabAngleDegrees = 0.0f;
 
+    /** How far the cabinet is leaned back, degrees (`Physics::RoomSpec::tiltDegrees`).
+        Continuous, and the room is rebuilt when it moves. */
+    float cabTiltDegrees = 0.0f;
+
+    /** The room microphones: `roomMicMode` is 0 for one (Mono) and 1 for a pair (Pair), and
+        `roomMicPattern` is an index into `Physics::roomMicPatternNames`. Both are structural:
+        changing either is a different room, and the model fades to make it. */
+    int roomMicMode = Physics::defaultRoomMicMode;
+    int roomMicPattern = Physics::defaultRoomMicPattern;
+
+    /** Where each room microphone stands on the floor, as fractions of the usable floor (see
+        `Physics::roomMicPosition`). Continuous: walked to, and the room rebuilt as they move.
+        Microphone 2 is only heard in a pair, but is built and moved either way, so switching
+        to a pair is a fade and not a rebuild. */
+    std::array<Physics::RoomPoint, 2> roomMics = Physics::defaultRoomMics;
+
     /** A cabinet built in the cab builder rather than the preset `cabinet` names. When
         false, the model runs `Physics::layoutFor (cabinet)` and `layout` is ignored. */
     bool customLayout = false;
@@ -92,6 +117,18 @@ struct CabinetSettings
     Physics::CabinetLayout effectiveLayout() const noexcept
     {
         return customLayout ? layout : Physics::layoutFor (cabinet);
+    }
+
+    /** The room the cabinet stands in, with the cabinet placed in it as the controls say: the
+        same room the model builds, for the picture and for anything that places a room
+        microphone against it. */
+    Physics::RoomSpec placedRoom() const noexcept
+    {
+        const auto cabinetLayout = effectiveLayout();
+
+        return Physics::placeCabinet (Physics::roomFor (roomSize),
+                                      { cabX, cabY, cabAngleDegrees, cabTiltDegrees },
+                                      cabinetLayout.widthM, cabinetLayout.depthM);
     }
 
     /** A microphone's position on the baffle, metres from its centre, held to the
@@ -116,7 +153,9 @@ struct CabinetSettings
             || (next.customLayout && next.layout != layout)
             || next.speaker != speaker
             || next.material != material
-            || next.openBack != openBack)
+            || next.openBack != openBack
+            || next.roomMicMode != roomMicMode
+            || next.roomMicPattern != roomMicPattern)
             return true;
 
         for (int i = 0; i < maxMics; ++i)
@@ -124,7 +163,7 @@ struct CabinetSettings
             const auto& from = mics[(size_t) i];
             const auto& to = next.mics[(size_t) i];
 
-            if (from.model != to.model && (i == 0 || from.enabled || to.enabled))
+            if (from.model != to.model && (from.enabled || to.enabled))
                 return true;
         }
 
@@ -148,7 +187,14 @@ struct CabinetSettings
             && exactlyEqual (roomDamping, other.roomDamping)
             && exactlyEqual (cabX, other.cabX)
             && exactlyEqual (cabY, other.cabY)
-            && exactlyEqual (cabAngleDegrees, other.cabAngleDegrees);
+            && exactlyEqual (cabAngleDegrees, other.cabAngleDegrees)
+            && exactlyEqual (cabTiltDegrees, other.cabTiltDegrees)
+            && roomMicMode == other.roomMicMode
+            && roomMicPattern == other.roomMicPattern
+            && exactlyEqual (roomMics[0].x, other.roomMics[0].x)
+            && exactlyEqual (roomMics[0].y, other.roomMics[0].y)
+            && exactlyEqual (roomMics[1].x, other.roomMics[1].x)
+            && exactlyEqual (roomMics[1].y, other.roomMics[1].y);
     }
 
     bool operator!= (const CabinetSettings& other) const noexcept { return ! (*this == other); }

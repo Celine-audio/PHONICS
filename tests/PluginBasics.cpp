@@ -65,12 +65,15 @@ TEST_CASE ("Every declared parameter exists in the tree", "[parameters]")
                                    ParamID::physBack, ParamID::physMaterial,
                                    ParamID::physDrive, ParamID::physRoomMix, ParamID::physRoomSize,
                                    ParamID::physRoomDamping, ParamID::physCabX, ParamID::physCabY,
-                                   ParamID::physCabAngle, ParamID::physRoomPlacement,
+                                   ParamID::physCabAngle, ParamID::physCabTilt, ParamID::physRoomPlacement,
+                                   ParamID::physRoomMicMode, ParamID::physRoomMicPattern,
+                                   ParamID::physRoomMicX, ParamID::physRoomMicY,
+                                   ParamID::physRoomMic2X, ParamID::physRoomMic2Y,
                                    ParamID::physLevel1, ParamID::physInvert1 };
 
     for (const auto& mic : ParamID::mic)
         for (const auto* id : { mic.enabled, mic.model, mic.distance, mic.offsetX, mic.offsetY,
-                                mic.angle, mic.level, mic.invert })
+                                mic.angle, mic.angleV, mic.level, mic.invert })
             if (id != nullptr)
                 ids.push_back (id);
 
@@ -101,9 +104,10 @@ TEST_CASE ("No parameter ID is used twice", "[parameters]")
     // Bypass and the output trim; and the model's fifteen -- the cabinet, whether it is
     // the preset or the built one, the capsule, the box, and the numbers that place the
     // capsule on the baffle and the cabinet in a room. Then the cabinet's place in the room
-    // (three), the first microphone's level and polarity (two), and the three microphones
-    // that follow it, each with eight controls.
-    CHECK (seen.size() == 2 + 15 + 3 + 2 + 3 * 8);
+    // and its lean (four), the first microphone's level, polarity, switch and vertical aim (four), and
+    // the three microphones that follow it, each with nine controls. Then the room microphones: one
+    // or a pair, the pattern, and the two places (six).
+    CHECK (seen.size() == 2 + 15 + 4 + 4 + 3 * 9 + 6);
 }
 
 TEST_CASE ("Processing a block leaves the signal finite", "[audio]")
@@ -198,6 +202,37 @@ TEST_CASE ("State survives a round trip", "[state]")
                 Catch::Matchers::WithinAbs (-7.5f, 1.0e-4f));
 }
 
+TEST_CASE ("A session saved before microphone 1 had a switch loads with it on", "[state]")
+{
+    PluginProcessor source;
+    source.prepareToPlay (testRate, blockSize);
+
+    juce::MemoryBlock block;
+    source.getStateInformation (block);
+
+    // Strip the switch, so the session is one from before it existed.
+    auto xml = PluginProcessor::getXmlFromBinary (block.getData(), (int) block.getSize());
+    REQUIRE (xml != nullptr);
+
+    auto tree = juce::ValueTree::fromXml (*xml);
+    const auto child = tree.getChildWithProperty ("id", ParamID::physMicOn1);
+    REQUIRE (child.isValid());
+    tree.removeChild (child, nullptr);
+
+    juce::MemoryBlock old;
+    PluginProcessor::copyXmlToBinary (*tree.createXml(), old);
+
+    // The instance it is loaded into has mic 1 switched off, as a live one might; the session
+    // does not carry the switch, so it must come back on rather than stay where it was.
+    PluginProcessor restored;
+    restored.prepareToPlay (testRate, blockSize);
+    setParameter (restored, ParamID::physMicOn1, 0.0f);
+    restored.setStateInformation (old.getData(), (int) old.getSize());
+
+    CHECK_THAT (restored.getAPVTS().getRawParameterValue (ParamID::physMicOn1)->load(),
+                Catch::Matchers::WithinAbs (1.0f, 1.0e-4f));
+}
+
 TEST_CASE ("Every control of the model survives a round trip", "[state]")
 {
     PluginProcessor source;
@@ -228,9 +263,20 @@ TEST_CASE ("Every control of the model survives a round trip", "[state]")
     setParameter (source, ParamID::mic[3].enabled, 1.0f);
     setParameter (source, ParamID::physLevel1, 2.5f);
     setParameter (source, ParamID::physInvert1, 1.0f);
+
+    // Microphone 1 switched off: its switch is a control like the others, and must come back off.
+    setParameter (source, ParamID::physMicOn1, 0.0f);
     setParameter (source, ParamID::physCabX, 0.8f);
     setParameter (source, ParamID::physCabY, 0.35f);
     setParameter (source, ParamID::physCabAngle, -33.5f);
+
+    // The room microphones: a pair, in a figure-of-eight, with both of them moved.
+    setParameter (source, ParamID::physRoomMicMode, 1.0f);
+    setParameter (source, ParamID::physRoomMicPattern, 2.0f);
+    setParameter (source, ParamID::physRoomMicX, 0.21f);
+    setParameter (source, ParamID::physRoomMicY, 0.77f);
+    setParameter (source, ParamID::physRoomMic2X, 0.93f);
+    setParameter (source, ParamID::physRoomMic2Y, 0.05f);
 
     juce::MemoryBlock state;
     source.getStateInformation (state);
@@ -267,9 +313,17 @@ TEST_CASE ("Every control of the model survives a round trip", "[state]")
     CHECK_THAT (value (ParamID::mic[3].enabled), Catch::Matchers::WithinAbs (1.0f, 1.0e-4f));
     CHECK_THAT (value (ParamID::physLevel1), Catch::Matchers::WithinAbs (2.5f, 1.0e-4f));
     CHECK_THAT (value (ParamID::physInvert1), Catch::Matchers::WithinAbs (1.0f, 1.0e-4f));
+    CHECK_THAT (value (ParamID::physMicOn1), Catch::Matchers::WithinAbs (0.0f, 1.0e-4f));
     CHECK_THAT (value (ParamID::physCabX), Catch::Matchers::WithinAbs (0.8f, 1.0e-4f));
     CHECK_THAT (value (ParamID::physCabY), Catch::Matchers::WithinAbs (0.35f, 1.0e-4f));
     CHECK_THAT (value (ParamID::physCabAngle), Catch::Matchers::WithinAbs (-33.5f, 1.0e-4f));
+
+    CHECK_THAT (value (ParamID::physRoomMicMode), Catch::Matchers::WithinAbs (1.0f, 1.0e-4f));
+    CHECK_THAT (value (ParamID::physRoomMicPattern), Catch::Matchers::WithinAbs (2.0f, 1.0e-4f));
+    CHECK_THAT (value (ParamID::physRoomMicX), Catch::Matchers::WithinAbs (0.21f, 1.0e-4f));
+    CHECK_THAT (value (ParamID::physRoomMicY), Catch::Matchers::WithinAbs (0.77f, 1.0e-4f));
+    CHECK_THAT (value (ParamID::physRoomMic2X), Catch::Matchers::WithinAbs (0.93f, 1.0e-4f));
+    CHECK_THAT (value (ParamID::physRoomMic2Y), Catch::Matchers::WithinAbs (0.05f, 1.0e-4f));
 }
 
 TEST_CASE ("Foreign state is ignored rather than applied", "[state]")

@@ -44,24 +44,44 @@ namespace ParamID
     inline constexpr auto physCabX = "physCabX";
     inline constexpr auto physCabY = "physCabY";
     inline constexpr auto physCabAngle = "physCabAngle";
+
+    /** How far the cabinet is leaned back, degrees: see Physics::RoomSpec::tiltDegrees. */
+    inline constexpr auto physCabTilt = "physCabTilt";
     inline constexpr auto physRoomPlacement = "physRoomPlacement";
+
+    /** The room microphones: one or a pair (`physRoomMicMode`, 0 Mono and 1 Pair), their
+        pattern (`physRoomMicPattern`, an index into `Physics::roomMicPatternNames`), and where
+        each stands on the floor, as fractions of the usable floor. Microphone 2 is heard only
+        in a pair, but its position is kept either way. Sessions saved before these existed
+        have none of them, and are brought to where the old on-axis room microphone stood (see
+        PluginProcessor::setStateInformation). */
+    inline constexpr auto physRoomMicMode = "physRoomMicMode";
+    inline constexpr auto physRoomMicPattern = "physRoomMicPattern";
+    inline constexpr auto physRoomMicX = "physRoomMicX";
+    inline constexpr auto physRoomMicY = "physRoomMicY";
+    inline constexpr auto physRoomMic2X = "physRoomMic2X";
+    inline constexpr auto physRoomMic2Y = "physRoomMic2Y";
 
     //==============================================================================
     // The microphones. Microphone 1 keeps the IDs sessions have always saved; microphones
-    // 2 to 4 are added beside it, and are off until they are turned on. Each one has the
-    // same eight controls, and `mic` below is how code finds them: it never builds an ID
-    // from a string.
+    // 2 to 4 are added beside it, and are off until they are turned on. Every one of them
+    // has the same nine controls, switch included, and `mic` below is how code finds them:
+    // it never builds an ID from a string.
 
     inline constexpr auto physMic = "physMic";
+    inline constexpr auto physMicOn1 = "physMicOn1";
     inline constexpr auto physDistance = "physDistance";
     inline constexpr auto physOffsetX = "physOffsetX";
     inline constexpr auto physOffsetY = "physOffsetY";
     inline constexpr auto physAngle = "physAngle";
+
+    /** Microphone 1's aim up or down, degrees, as `physAngle` is its aim left or right. */
+    inline constexpr auto physAngleV = "physAngleV";
     inline constexpr auto physLevel1 = "physLevel1";
     inline constexpr auto physInvert1 = "physInvert1";
 
-    /** The IDs of one close microphone's controls. `enabled` is nullptr for microphone 1,
-        which is always on. */
+    /** The IDs of one close microphone's controls. Every microphone has a switch, microphone
+        1 included: sessions saved before it existed have no `physMicOn1` and load with it on. */
     struct MicIDs
     {
         const char* enabled;
@@ -70,15 +90,16 @@ namespace ParamID
         const char* offsetX;
         const char* offsetY;
         const char* angle;
+        const char* angleV;
         const char* level;
         const char* invert;
     };
 
     inline constexpr std::array<MicIDs, 4> mic {{
-        { nullptr,       physMic,  physDistance,  physOffsetX,  physOffsetY,  physAngle,  physLevel1,  physInvert1 },
-        { "physMicOn2",  "physMic2", "physDistance2", "physOffsetX2", "physOffsetY2", "physAngle2", "physLevel2", "physInvert2" },
-        { "physMicOn3",  "physMic3", "physDistance3", "physOffsetX3", "physOffsetY3", "physAngle3", "physLevel3", "physInvert3" },
-        { "physMicOn4",  "physMic4", "physDistance4", "physOffsetX4", "physOffsetY4", "physAngle4", "physLevel4", "physInvert4" }
+        { physMicOn1,    physMic,  physDistance,  physOffsetX,  physOffsetY,  physAngle,  physAngleV,   physLevel1,  physInvert1 },
+        { "physMicOn2",  "physMic2", "physDistance2", "physOffsetX2", "physOffsetY2", "physAngle2", "physAngleV2", "physLevel2", "physInvert2" },
+        { "physMicOn3",  "physMic3", "physDistance3", "physOffsetX3", "physOffsetY3", "physAngle3", "physAngleV3", "physLevel3", "physInvert3" },
+        { "physMicOn4",  "physMic4", "physDistance4", "physOffsetX4", "physOffsetY4", "physAngle4", "physAngleV4", "physLevel4", "physInvert4" }
     }};
 
     /** The cabinet and microphone the plugin opens on: a 4x12 with a small dynamic seven

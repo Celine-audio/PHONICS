@@ -30,11 +30,10 @@ public:
     bool customSelected() const noexcept { return custom->load() > 0.5f; }
     int presetCabinet() const noexcept { return (int) cabinet->load(); }
 
-    /** Whether a close microphone is on. The primary, slot 0, is always on. */
+    /** Whether a close microphone is on. Every slot has a switch, the first included. */
     bool micEnabled (int slot) const noexcept
     {
-        const auto& controls = mics[(size_t) slot];
-        return slot == 0 || controls.enabled->load() > 0.5f;
+        return mics[(size_t) slot].enabled->load() > 0.5f;
     }
 
     /** A close microphone's offset on the baffle as the parameters hold it, in metres. */
@@ -45,12 +44,13 @@ private:
     /** The raw values of one close microphone's controls. */
     struct MicControls
     {
-        std::atomic<float>* enabled = nullptr;   // nullptr for the primary
+        std::atomic<float>* enabled = nullptr;
         std::atomic<float>* model = nullptr;
         std::atomic<float>* distance = nullptr;
         std::atomic<float>* offsetX = nullptr;
         std::atomic<float>* offsetY = nullptr;
         std::atomic<float>* angle = nullptr;
+        std::atomic<float>* angleV = nullptr;
         std::atomic<float>* level = nullptr;
         std::atomic<float>* invert = nullptr;
     };
@@ -70,6 +70,13 @@ private:
     std::atomic<float>* cabX = nullptr;
     std::atomic<float>* cabY = nullptr;
     std::atomic<float>* cabAngle = nullptr;
+    std::atomic<float>* cabTilt = nullptr;
+    std::atomic<float>* roomMicMode = nullptr;
+    std::atomic<float>* roomMicPattern = nullptr;
+    std::atomic<float>* roomMicX = nullptr;
+    std::atomic<float>* roomMicY = nullptr;
+    std::atomic<float>* roomMic2X = nullptr;
+    std::atomic<float>* roomMic2Y = nullptr;
 
     std::array<MicControls, CabinetSettings::maxMics> mics {};
 };

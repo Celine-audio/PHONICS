@@ -355,8 +355,14 @@ void CabBuilder::paint (juce::Graphics& g)
                          + (description.sealed ? "SEALED" : "PORTED") + " " + dot + " "
                          + (description.openBack ? "OPEN BACK" : "CLOSED BACK");
 
-        text (g, line1, { 135.0f, 321.0f, 300.0f, 12.0f }, mono (9.0f), ink);
-        text (g, line2, { 135.0f, 337.0f, 300.0f, 12.0f }, mono (9.0f), Theme::phLabel());
+        // Centred under the baffle's column, and anchored to the foot of the builder rather than to a
+        // height of its own: the builder is as tall as the right half, and the caption moves with it.
+        const auto captionTop = (float) (getHeight() - Ui::Space::outer - captionBand);
+
+        text (g, line1, { baffleColumnLeft, captionTop, baffleColumnWidth, (float) captionLineHeight }, mono (9.0f), ink,
+              juce::Justification::centred);
+        text (g, line2, { baffleColumnLeft, captionTop + (float) (captionLineHeight + Ui::Space::cell), baffleColumnWidth,
+                          (float) captionLineHeight }, mono (9.0f), Theme::phLabel(), juce::Justification::centred);
     }
 }
 

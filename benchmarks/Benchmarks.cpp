@@ -151,6 +151,28 @@ TEST_CASE ("Physical model performance")
     setParameter (ParamID::mic[2].enabled, 0.0f);
     setParameter (ParamID::mic[3].enabled, 0.0f);
 
+    // The room, with one room microphone and then with a pair. A pair is the second microphone's
+    // direct sound and its reflections, and nothing else: the tail and the cones are shared.
+    setParameter (ParamID::physRoomMix, 0.35f);
+    settle();
+
+    BENCHMARK_ADVANCED ("processBlock, physics 4x12, room one microphone")
+    (Catch::Benchmark::Chronometer meter)
+    {
+        meter.measure (measure);
+    };
+
+    setParameter (ParamID::physRoomMicMode, 1.0f);
+    settle();
+
+    BENCHMARK_ADVANCED ("processBlock, physics 4x12, room pair")
+    (Catch::Benchmark::Chronometer meter)
+    {
+        meter.measure (measure);
+    };
+
+    setParameter (ParamID::physRoomMicMode, 0.0f);
+
     // Not a cheaper path -- the room is still solved, it is only mixed out -- but it
     // says how much of the number above is the room rather than the cones.
     setParameter (ParamID::physRoomMix, 0.0f);

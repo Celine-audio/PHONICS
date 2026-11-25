@@ -49,7 +49,9 @@ public:
     void mouseUp (const juce::MouseEvent&) override;
     void mouseExit (const juce::MouseEvent&) override;
 
-    static constexpr int designWidth = 440, designHeight = 378;
+    /** The builder's size in the design: the page gives it the height the right half has below the
+        cabinet's controls, down to the page's bottom edge. */
+    static constexpr int designWidth = 440, designHeight = 607;
 
     /** Whether a speaker of this size can sit at this point of this layout, ignoring
         cone `except`: on the baffle and clear of every other cone. Public so the tests
@@ -60,7 +62,22 @@ private:
     enum class Drag { none, palette, cone, handle };
 
     juce::Rectangle<float> paletteTile (int size) const;
-    juce::Rectangle<float> baffleArea() const { return { 135.0f, 50.0f, 290.0f, 250.0f }; }
+    /** The caption at the builder's foot: two mono lines, bottom-aligned on the page's margin. The
+        baffle keeps a gutter clear of it, so a speaker on the bottom edge is never drawn over the words. */
+    static constexpr int captionLineHeight = 12;
+    static constexpr int captionBand = 2 * captionLineHeight + Ui::Space::cell;
+
+    /** The column the baffle and the caption are centred in: its left edge and width. */
+    static constexpr float baffleColumnLeft = 135.0f, baffleColumnWidth = 290.0f;
+
+    /** The baffle's box: its left edge and width are the builder's, and its height is what the
+        builder's height leaves under the palette's title, above the caption and the gutter that
+        separates them, so a taller builder gives the baffle more room rather than leaving it at the old size. */
+    juce::Rectangle<float> baffleArea() const
+    {
+        const auto bottom = (float) (getHeight() - Ui::Space::outer - captionBand - Ui::Space::gutter);
+        return { baffleColumnLeft, 50.0f, baffleColumnWidth, juce::jmax (100.0f, bottom - 50.0f) };
+    }
 
     float pixelsPerMetre() const;
     juce::Rectangle<float> baffleOnScreen() const;

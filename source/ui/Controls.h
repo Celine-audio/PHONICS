@@ -8,22 +8,36 @@
 #include <memory>
 
 /**
-    The page's small controls, each drawn the one way the design draws it: square
-    corners, the accent for what is selected and the greys for everything else.
+    The page's small controls, each drawn the one way the design draws it: square corners, the
+    accent for what is selected or being touched, and the greys for everything else.
 
-    None of these owns a parameter's state. Choices are set from `refresh()` by the page
-    and report a click through a callback; the dials and the fader are attached to their
-    parameter, so a host moving one moves the picture without the page being involved.
+    **Editable and information are drawn differently, and that is the point.** An editable value
+    sits in a field -- a box with a rule round it -- so it is visibly something you can grab. A
+    readout that cannot be changed is plain text with no box at all. Nothing is a box by accident.
+
+    **Press state is never kept past its gesture.** A control is "held" from its mouse-down until
+    its mouse-up, and a held control whose mouse-up never arrives (because it was hidden or moved
+    under the pointer by the zoom) would stay lit until somebody clicked it again. So every control
+    here clears its held and hovered state when it is hidden, disabled or left, and none of them
+    takes keyboard focus, which is the other way a control stays lit after it has been used.
+
+    None of these owns a parameter's state. Choices and values are set from `refresh()` by the page
+    and report an edit through a callback, so the page is the one place that writes to the processor.
 */
 namespace Ui
 {
+    /** The box a value sits in. Its fill lifts under the pointer; its rule turns to the accent while
+        the value is being changed or is switched on. Drawn inside `area`, which the caller has
+        already inset by half a cell so that two fields are a cell's width apart. */
+    void drawField (juce::Graphics&, juce::Rectangle<float> area, bool hovered, bool active, bool dimmed = false);
+
     //==========================================================================
     /** A row (or column) of buttons, one of which is selected. */
     class Segments : public juce::Component,
                      public juce::SettableTooltipClient
     {
     public:
-        Segments() = default;
+        Segments();
 
         void setOptions (const juce::StringArray& labels);
 
@@ -35,7 +49,7 @@ namespace Ui
 
         void setVertical (bool shouldBeVertical);
 
-        /** -1 for none: a group of the microphone row whose capsule is not in use. */
+        /** -1 for none. */
         void setSelected (int index);
         int getSelected() const noexcept { return selected; }
 
@@ -54,6 +68,8 @@ namespace Ui
         void mouseExit (const juce::MouseEvent&) override;
         void mouseDown (const juce::MouseEvent&) override;
         void mouseUp (const juce::MouseEvent&) override;
+        void visibilityChanged() override;
+        void enablementChanged() override;
         juce::String getTooltip() override;
 
     private:
@@ -73,62 +89,181 @@ namespace Ui
     };
 
     //==========================================================================
-    /** A small dial in a tile, with its name and value under it, attached to a
-        parameter. The parameter can be changed while the dial is on the page: the dial
-        page shows the selected microphone's controls, and they move with the selection. */
-    class CompactDial : public juce::Slider
+    /** A number you drag, Ableton-style. Drag up to raise it and down to lower it; shift makes
+        the steps a tenth of the size; a double-click returns it to its default.
+
+        It is a field at rest: the box is what says the number can be changed. The field's rule
+        turns to the accent while a drag holds it, and the drag is bracketed by `onGesture` so the
+        host sees one gesture rather than one per pixel. A drag that is cut off -- the box is hidden
+        under the pointer -- ends its gesture as it clears, rather than leaving the host waiting for
+        a release that is never coming. */
+    class NumberBox : public juce::Component,
+                      public juce::SettableTooltipClient
     {
     public:
-        CompactDial() = default;
+        NumberBox();
+        ~NumberBox() override;
 
-        /** Attaches the dial to `parameterID`, labelled `name`. `format`, when given, writes
-            the value under the dial in place of the parameter's own text. */
-        void bind (juce::AudioProcessorValueTreeState&, const char* parameterID, const juce::String& name,
-                   std::function<juce::String (float)> format = nullptr);
+        /** The range the value is held to, the value a double-click returns to, the number of
+            decimals shown and rounded to, and an upper-case unit written after it. */
+        void setRange (float low, float high, float defaultValue, int decimals, const juce::String& unit = {});
 
-        /** The parameter this dial is attached to, or nullptr before it is bound. */
-        const char* getBoundParameterID() const noexcept { return boundID; }
+        /** The value the page last gave it. Ignored while a drag holds the box: a drag is the user's. */
+        void setValue (float value);
+        void setDimmed (bool shouldBeDimmed);
+        void setJustification (juce::Justification);
+
+        /** True while a drag holds the box: the only time its rule is the accent. */
+        bool isDragging() const noexcept { return dragging; }
+
+        std::function<void (float)> onChange;
+        std::function<void (bool begin)> onGesture;
 
         void paint (juce::Graphics&) override;
+        void mouseDown (const juce::MouseEvent&) override;
+        void mouseDrag (const juce::MouseEvent&) override;
+        void mouseUp (const juce::MouseEvent&) override;
+        void mouseExit (const juce::MouseEvent&) override;
+        void mouseDoubleClick (const juce::MouseEvent&) override;
+        void visibilityChanged() override;
+        void enablementChanged() override;
 
     private:
-        juce::String name;
-        const char* boundID = nullptr;
-        juce::RangedAudioParameter* parameter = nullptr;
-        std::function<juce::String (float)> format;
-        std::unique_ptr<juce::SliderParameterAttachment> attachment;
+        void setDragging (bool);
+        void endDrag();
+        void commit (float next);
+        juce::String shownText() const;
+
+        float value = 0.0f, exact = 0.0f, low = -1.0f, high = 1.0f, defaultValue = 0.0f;
+        int decimals = 1;
+        juce::String unit;
+        juce::Justification justification = juce::Justification::centred;
+        float lastY = 0.0f;
+        bool dragging = false, dimmed = false;
     };
 
     //==========================================================================
-    /** A level in decibels, Ableton-style: drag up and down to change it, shift for the fine
-        steps, double-click to return it to its default. The value it shows is the one the
-        page last gave it, unless the user is dragging it. */
-    class LevelBox : public juce::Component,
-                     public juce::SettableTooltipClient
+    /** A choice shown as its current name, with a small chevron, that opens a menu when it is
+        clicked. The menu is the owner's: the button reports the click and the owner builds
+        whatever it offers. A field like a number box, so it reads as a thing to change. */
+    class Chooser : public juce::Button
     {
     public:
-        LevelBox();
+        explicit Chooser (const juce::String& name);
 
-        void setValue (float db);
-        void setRange (float low, float high, float defaultDb);
+        void setText (const juce::String& newText);
         void setDimmed (bool shouldBeDimmed);
 
-        /** Brackets a drag, so the host sees one gesture rather than a change per pixel. */
+        void paintButton (juce::Graphics&, bool shouldDrawButtonAsHighlighted, bool shouldDrawButtonAsDown) override;
+
+        /** A press that is cut off clears here, as the button is hidden, instead of staying down. */
+        void visibilityChanged() override;
+        void enablementChanged() override;
+
+    private:
+        juce::String label;
+        bool dimmed = false;
+    };
+
+    //==========================================================================
+    /** A switch drawn as a field: the glyph it is given ("ON", "Ø") in the field's ink, lit in the
+        accent when it is on. There is no inner box, so the switch and the value cells in its row
+        are the same kind of thing. */
+    class Toggle : public juce::Button
+    {
+    public:
+        explicit Toggle (const juce::String& name);
+
+        void setGlyph (const juce::String& glyph);
+        void setDimmed (bool shouldBeDimmed);
+
+        void paintButton (juce::Graphics&, bool shouldDrawButtonAsHighlighted, bool shouldDrawButtonAsDown) override;
+
+        void visibilityChanged() override;
+        void enablementChanged() override;
+
+    private:
+        juce::String glyph;
+        bool dimmed = false;
+    };
+
+    //==========================================================================
+    /** The drawing the sheets share: a row's label and a cell's ground. */
+    namespace Sheet
+    {
+        /** A row's label, in the tiny capitals the design writes labels in, left-aligned. */
+        void drawLabel (juce::Graphics&, juce::Rectangle<float> area, const juce::String& label);
+
+        /** A section's heading: small capitals over a rule. */
+        void drawHeading (juce::Graphics&, juce::Rectangle<float> area, const juce::String& heading);
+    }
+
+    //==========================================================================
+    /** The page's mode switch, written as a breadcrumb: "ROOM  ›  CABINET". The current place is
+        ink; the others are links in the label grey that underline under the pointer. Clicking a
+        link moves the stage to it. */
+    class Crumbs : public juce::Component
+    {
+    public:
+        Crumbs();
+
+        void setItems (const juce::StringArray& names);
+        void setCurrent (int index);
+        int getCurrent() const noexcept { return current; }
+
+        std::function<void (int index)> onSelect;
+
+        void paint (juce::Graphics&) override;
+        void mouseMove (const juce::MouseEvent&) override;
+        void mouseExit (const juce::MouseEvent&) override;
+        void mouseUp (const juce::MouseEvent&) override;
+        void visibilityChanged() override;
+
+    private:
+        /** Where each name is drawn, in this component's own pixels. Measured once, and again when
+            the names change, so the picture and the hit test cannot disagree. */
+        juce::Array<juce::Rectangle<float>> layoutItems() const;
+        int indexAt (juce::Point<float>) const;
+
+        juce::StringArray names;
+        int current = 0;
+        int hovered = -1;
+    };
+
+    //==========================================================================
+    /** A horizontal slider in the house's horizontal style: a thin track filled from its start to
+        the value, and a thumb. A label is set on its left and a readout on its right, so a control
+        reads as one line. Its value is in the parameter's own units, and a drag is bracketed by
+        `onGesture` like every other edit here. */
+    class BarSlider : public juce::Component,
+                      public juce::SettableTooltipClient
+    {
+    public:
+        explicit BarSlider (const juce::String& label);
+
+        void setRange (float low, float high, float defaultValue);
+        void setValue (float value);
+        void setReadout (const juce::String& text);
+
+        std::function<void (float)> onChange;
         std::function<void (bool begin)> onGesture;
-        std::function<void (float db)> onChange;
 
         void paint (juce::Graphics&) override;
         void mouseDown (const juce::MouseEvent&) override;
         void mouseDrag (const juce::MouseEvent&) override;
         void mouseUp (const juce::MouseEvent&) override;
         void mouseDoubleClick (const juce::MouseEvent&) override;
+        void visibilityChanged() override;
 
     private:
+        juce::Rectangle<float> trackArea() const;
+        float valueAt (float x) const;
         void setDragging (bool);
+        void commit (float next);
 
-        float value = 0.0f, low = -30.0f, high = 6.0f, defaultValue = 0.0f;
-        float lastY = 0.0f;
-        bool dragging = false, dimmed = false;
+        juce::String labelText, readout;
+        float value = 0.0f, exact = 0.0f, low = 0.0f, high = 1.0f, defaultValue = 0.0f;
+        bool dragging = false;
     };
 
     //==========================================================================
@@ -188,7 +323,11 @@ namespace Ui
     public:
         using Painter = std::function<void (juce::Graphics&, juce::Rectangle<float>, bool hovered, bool down)>;
 
-        explicit PaintedButton (const juce::String& name) : juce::Button (name) {}
+        explicit PaintedButton (const juce::String& name) : juce::Button (name)
+        {
+            setWantsKeyboardFocus (false);
+            setMouseClickGrabsKeyboardFocus (false);
+        }
 
         Painter painter;
 

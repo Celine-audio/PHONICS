@@ -27,6 +27,15 @@ namespace Physics
         chunky          // short and wide, with a stubby cylindrical head
     };
 
+    /** The sensitivity of any polar pattern to a diffuse field, for a polar value in 0..1.
+        The root of the mean square of p(theta) over the sphere, for
+        p = (1 - polar) + polar cos(theta). Shared by the close microphones and the room's. */
+    inline float diffuseSensitivityOf (float polar) noexcept
+    {
+        const auto g = juce::jlimit (0.0f, 1.0f, polar);
+        return std::sqrt ((1.0f - g) * (1.0f - g) + g * g / 3.0f);
+    }
+
     //==============================================================================
     /** A microphone, as its capsule is built rather than as its brochure plots it.
 
@@ -91,12 +100,7 @@ namespace Physics
             relative to on-axis. Used to sit the room's diffuse field correctly behind
             the direct sound -- a cardioid is about five decibels down in a diffuse
             field, and a microphone that ignores that makes its room too loud. */
-        float diffuseSensitivity() const noexcept
-        {
-            // sqrt of the mean of p(theta)^2 over the sphere, for p = (1 - polar) + polar cos(theta).
-            const auto g = juce::jlimit (0.0f, 1.0f, polar);
-            return std::sqrt ((1.0f - g) * (1.0f - g) + g * g / 3.0f);
-        }
+        float diffuseSensitivity() const noexcept { return diffuseSensitivityOf (polar); }
     };
 
     //==============================================================================

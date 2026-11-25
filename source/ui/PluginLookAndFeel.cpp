@@ -149,6 +149,11 @@ void PluginLookAndFeel::drawPopupMenuBackground (juce::Graphics& g, int width, i
     g.drawRect (bounds, 1.0f);
 }
 
+std::unique_ptr<juce::DropShadower> PluginLookAndFeel::createDropShadowerForComponent (juce::Component&)
+{
+    return nullptr;
+}
+
 int PluginLookAndFeel::getPopupMenuBorderSizeWithOptions (const juce::PopupMenu::Options&)
 {
     return menuBorder;
