@@ -72,7 +72,7 @@ void TechnicalPanel::paint (juce::Graphics& g)
         { ported ? "F3" : "QTC", ported ? juce::String (alignment.f3Hz, 1) + " HZ" : juce::String (alignment.qtc, 2) },
         { "XMAX", juce::String (driver.xmax * 1000.0f, 1) + " MM" },
         { "PANEL", juce::String (juce::roundToInt (material.firstModeHz (layout.widthM, layout.heightM))) + " HZ" },
-        { "SPEAKER", juce::String (driver.inspiredBy).toUpperCase() },
+        { "SPEAKER", "INSPIRED BY " + juce::String (driver.inspiredBy).toUpperCase() },
     };
 
     // Two to a line, in halves with a wide gutter between them, so a figure on the left never reads

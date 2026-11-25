@@ -154,8 +154,8 @@ namespace Physics
 
     // The speakers each comes with: the twelve or the ten its maker fits.
     inline constexpr const DriverSpec& v30 = speakers[0];
-    inline constexpr const DriverSpec& alnicoBlue = speakers[6];
-    inline constexpr const DriverSpec& c12k = speakers[7];
+    inline constexpr const DriverSpec& alnicoBlue = speakers[5];
+    inline constexpr const DriverSpec& c12k = speakers[6];
     inline constexpr const DriverSpec& legendB102 = tens[0];
     inline constexpr const DriverSpec& legendBP102 = tens[1];
 
@@ -210,7 +210,8 @@ namespace Physics
           .openBack = 0.4f, .levelTrimDb = 1.8f, .speakerChoice = true, .material = birch15, .inspiredBy = "Zilla Fatboy" },
 
         // Mesa Rectifier 4x12 Traditional. PUBLISHED (the slant): 29 7/8 W x 30 1/4 H x 14 1/4 D in,
-        // marine grade Baltic birch, four Celestion Vintage 30s, closed back; the straight is the
+        // marine grade Baltic birch, four Celestion Vintage 30s -- UK made, for Mesa (store.mesaboogie.com)
+        // -- closed back; the straight is the
         // same box with a straight front (Mesa: "three inches shorter than the Standard", same width
         // and depth). The slant's angle is not published: 12 degrees, a 4x12 slant's usual (ESTIMATE).
         { .name = "US Trad", .description = "4x12 straight", .driverCount = 4, .driver = &v30, .positions = tradFour.data(),

@@ -16,11 +16,11 @@ namespace
     constexpr float cellGap = (float) Space::cell;
     constexpr float rowsTop = 2.0f * headingHeight;
 
-    // The columns, left to right: the speaker's number, its size, its model, where it is across and
-    // up the baffle, and the button that takes it out. The model is the widest thing to show.
-    enum Column { numberColumn, sizeColumn, modelColumn, xColumn, yColumn, removeColumn, columnCount };
+    // The columns, left to right: the speaker's number, the speaker -- its size and its model as one
+    // choice, `12" VINTAGE` -- where it is across and up the baffle, and the button that takes it out.
+    enum Column { numberColumn, speakerColumn, xColumn, yColumn, removeColumn, columnCount };
 
-    constexpr std::array<float, columnCount> widths { 22.0f, 54.0f, 150.0f, 86.0f, 86.0f, 22.0f };
+    constexpr std::array<float, columnCount> widths { 22.0f, 208.0f, 86.0f, 86.0f, 22.0f };
 
     float leftOf (int column)
     {
@@ -48,17 +48,18 @@ namespace
         switch (column)
         {
             case numberColumn: return "#";
-            case sizeColumn:   return "SIZE";
-            case modelColumn:  return "MODEL";
+            case speakerColumn: return "SPEAKER";
             case xColumn:      return "X CM";
             case yColumn:      return "Y CM";
             default:           return {};
         }
     }
 
-    juce::String modelName (int size, int speaker, int speaker10)
+    /** What a row's speaker field says: its size and its model, `12" VINTAGE`. */
+    juce::String speakerName (int size, int speaker, int speaker10)
     {
-        return juce::String (Physics::driverForSize (size, speaker, speaker10).name).toUpperCase();
+        return juce::String (Physics::sizeNames[(size_t) size]) + "  "
+             + juce::String (Physics::driverForSize (size, speaker, speaker10).name).toUpperCase();
     }
 }
 
@@ -67,8 +68,7 @@ struct DriverList::Row
 {
     Row (DriverList& o, int i) : owner (o), index (i)
     {
-        size.onClick = [this] { owner.select (index); owner.showSizeMenu (index); };
-        model.onClick = [this] { owner.select (index); owner.showModelMenu (index); };
+        speakerField.onClick = [this] { owner.select (index); owner.showSpeakerMenu (index); };
 
         // A position is a number in centimetres from the baffle's centre, dragged like any other
         // number on the page. A move onto another speaker or off the baffle is refused, and the
@@ -115,7 +115,7 @@ struct DriverList::Row
     DriverList& owner;
     const int index;
 
-    Ui::Chooser size { "Speaker size" }, model { "Speaker model" };
+    Ui::Chooser speakerField { "Speaker" };
     Ui::NumberBox x, y;
     Ui::Toggle remove { "Remove speaker" };
 };
@@ -128,7 +128,7 @@ DriverList::DriverList()
         rows[(size_t) i] = std::make_unique<Row> (*this, i);
         auto& r = *rows[(size_t) i];
 
-        for (auto* c : std::initializer_list<juce::Component*> { &r.size, &r.model, &r.x, &r.y, &r.remove })
+        for (auto* c : std::initializer_list<juce::Component*> { &r.speakerField, &r.x, &r.y, &r.remove })
             addChildComponent (c);
     }
 
@@ -158,18 +158,14 @@ void DriverList::setState (const Physics::CabinetLayout& next, int nextSpeaker, 
         auto& r = *rows[(size_t) i];
         const auto shown = i < layout.count;
 
-        for (auto* c : std::initializer_list<juce::Component*> { &r.size, &r.model, &r.x, &r.y, &r.remove })
+        for (auto* c : std::initializer_list<juce::Component*> { &r.speakerField, &r.x, &r.y, &r.remove })
             c->setVisible (shown);
 
         if (! shown)
             continue;
 
         const auto& d = layout.drivers[(size_t) i];
-        r.size.setText (Physics::sizeNames[(size_t) d.size]);
-        r.model.setText (modelName (d.size, speaker, speaker10));
-
-        // A size with one model has nothing to choose: it is shown, dimmed, rather than offered.
-        r.model.setDimmed (Physics::modelsForSize (d.size) <= 1);
+        r.speakerField.setText (speakerName (d.size, speaker, speaker10));
 
         r.x.setValue (d.x * 100.0f);
         r.y.setValue (d.y * 100.0f);
@@ -204,64 +200,47 @@ void DriverList::select (int cone)
         onHighlight (cone);
 }
 
-void DriverList::showSizeMenu (int cone)
+void DriverList::showSpeakerMenu (int cone)
 {
+    // Every speaker the model has, under its size. Picking one of the row's own size changes the
+    // model of every speaker of that size -- one size is one driver in the model (CLAUDE.md, "The
+    // chain, once") -- and the heading says so; picking one of another size makes this speaker
+    // that size, where it fits, and that size's model the one picked.
     juce::PopupMenu menu;
     const auto& d = layout.drivers[(size_t) cone];
 
-    for (int s = 0; s < Physics::numSizes; ++s)
+    for (int size = 0; size < Physics::numSizes; ++size)
     {
-        auto next = layout;
-        next.drivers[(size_t) cone].size = s;
-        const auto fits = CabBuilder::fits (next, s, d.x, d.y, cone);
-
-        // A size that would not fit where the speaker is cannot be chosen there.
-        juce::PopupMenu::Item item (Physics::sizeNames[(size_t) s]);
-        item.setTicked (s == d.size);
-        item.setEnabled (fits);
-        item.setAction ([this, next] { edit (next); });
-        menu.addItem (item);
-    }
-
-    menu.setLookAndFeel (&getLookAndFeel());
-    menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&rows[(size_t) cone]->size));
-}
-
-void DriverList::showModelMenu (int cone)
-{
-    juce::PopupMenu menu;
-    const auto size = layout.drivers[(size_t) cone].size;
-
-    if (Physics::modelsForSize (size) > 1)
-    {
+        const auto fits = size == d.size || CabBuilder::fits (layout, size, d.x, d.y, cone);
         menu.addSectionHeader (juce::String (Physics::sizeNames[(size_t) size]) + " SPEAKERS");
 
         const auto current = size == Physics::size10 ? speaker10 : speaker;
 
-        for (int s = 0; s < Physics::modelsForSize (size); ++s)
+        for (int m = 0; m < Physics::modelsForSize (size); ++m)
         {
-            const auto& model = Physics::driverForSize (size, s, s);
+            const auto& model = Physics::driverForSize (size, m, m);
             juce::PopupMenu::Item item (juce::String (model.name).toUpperCase());
-            item.shortcutKeyDescription = juce::String (model.inspiredBy).toUpperCase();
-            item.setTicked (s == current);
-            item.setAction ([this, size, s] { if (onSpeaker) onSpeaker (size, s); });
+            item.shortcutKeyDescription = "INSPIRED BY " + juce::String (model.inspiredBy).toUpperCase();
+            item.setTicked (size == d.size && (Physics::modelsForSize (size) <= 1 || m == current));
+            item.setEnabled (fits);
+            item.setAction ([this, cone, size, m]
+            {
+                if (size != layout.drivers[(size_t) cone].size)
+                {
+                    auto next = layout;
+                    next.drivers[(size_t) cone].size = size;
+                    edit (next);
+                }
+
+                if (Physics::modelsForSize (size) > 1 && onSpeaker)
+                    onSpeaker (size, m);
+            });
             menu.addItem (item);
         }
     }
-    else
-    {
-        const auto& model = Physics::driverForSize (size, speaker, speaker10);
-        menu.addSectionHeader (juce::String (Physics::sizeNames[(size_t) size]) + " SPEAKERS");
-
-        juce::PopupMenu::Item item (juce::String (model.name).toUpperCase());
-        item.shortcutKeyDescription = juce::String (model.inspiredBy).toUpperCase();
-        item.setTicked (true);
-        item.setEnabled (false);
-        menu.addItem (item);
-    }
 
     menu.setLookAndFeel (&getLookAndFeel());
-    menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&rows[(size_t) cone]->model));
+    menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&rows[(size_t) cone]->speakerField));
 }
 
 bool DriverList::freeSpot (const Physics::CabinetLayout& layout, int size, juce::Point<float>& out)
@@ -307,8 +286,7 @@ void DriverList::resized()
     for (int i = 0; i < maxRows; ++i)
     {
         auto& r = *rows[(size_t) i];
-        r.size.setBounds (fieldAt (i, sizeColumn).toNearestInt());
-        r.model.setBounds (fieldAt (i, modelColumn).toNearestInt());
+        r.speakerField.setBounds (fieldAt (i, speakerColumn).toNearestInt());
         r.x.setBounds (fieldAt (i, xColumn).toNearestInt());
         r.y.setBounds (fieldAt (i, yColumn).toNearestInt());
         r.remove.setBounds (fieldAt (i, removeColumn).toNearestInt());
@@ -316,7 +294,7 @@ void DriverList::resized()
 
     // The add button sits under the last speaker, in the number and size columns' width and the model's.
     const auto under = juce::jlimit (0, maxRows - 1, layout.count);
-    const auto left = leftOf (sizeColumn);
+    const auto left = leftOf (speakerColumn);
     add.setBounds (juce::Rectangle<float> (left, rowsTop + (float) under * rowHeight,
                                            leftOf (xColumn) - cellGap - left, rowHeight)
                        .reduced (0.0f, cellGap * 0.5f).toNearestInt());
@@ -372,7 +350,7 @@ void DriverList::paint (juce::Graphics& g)
 
         g.setColour (Theme::phRule());
 
-        for (int c = sizeColumn; c < removeColumn; ++c)
+        for (int c = speakerColumn; c < removeColumn; ++c)
             g.drawRect (fieldAt (i, c), 1.0f);
     }
 

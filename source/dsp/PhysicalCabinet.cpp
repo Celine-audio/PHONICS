@@ -254,6 +254,54 @@ void PhysicalCabinet::settle() noexcept
     next.cabAngleDegrees = approach (current.cabAngleDegrees, target.cabAngleDegrees);
     next.cabTiltDegrees = approach (current.cabTiltDegrees, target.cabTiltDegrees);
 
+    // The cabinet, when it is the same cabinet with different numbers (see
+    // `isStructurallyDifferentFrom`): every number walked like a knob, the tuning re-derived from
+    // the ports as they go. Going from a preset to building on it is the same box, and is taken at once.
+    next.cabinet = target.cabinet;
+    next.customLayout = target.customLayout;
+
+    if (current.customLayout && target.customLayout)
+    {
+        auto& walkedLayout = next.layout;
+        const auto& was = current.layout;
+        const auto& goal = target.layout;
+
+        walkedLayout.widthM = approach (was.widthM, goal.widthM);
+        walkedLayout.heightM = approach (was.heightM, goal.heightM);
+        walkedLayout.depthM = approach (was.depthM, goal.depthM);
+        walkedLayout.boxLitres = approach (was.boxLitres, goal.boxLitres);
+        walkedLayout.grilleDepthM = approach (was.grilleDepthM, goal.grilleDepthM);
+        walkedLayout.openBack = approach (was.openBack, goal.openBack);
+        walkedLayout.levelTrimDb = approach (was.levelTrimDb, goal.levelTrimDb);
+        walkedLayout.slantDegrees = approach (was.slantDegrees, goal.slantDegrees);
+
+        for (int i = 0; i < goal.count; ++i)
+        {
+            walkedLayout.drivers[(size_t) i].x = approach (was.drivers[(size_t) i].x, goal.drivers[(size_t) i].x);
+            walkedLayout.drivers[(size_t) i].y = approach (was.drivers[(size_t) i].y, goal.drivers[(size_t) i].y);
+        }
+
+        for (int i = 0; i < goal.portCount; ++i)
+        {
+            auto& port = walkedLayout.ports[(size_t) i];
+            port.widthM = approach (was.ports[(size_t) i].widthM, goal.ports[(size_t) i].widthM);
+            port.heightM = approach (was.ports[(size_t) i].heightM, goal.ports[(size_t) i].heightM);
+            port.lengthM = approach (was.ports[(size_t) i].lengthM, goal.ports[(size_t) i].lengthM);
+            port.x = approach (was.ports[(size_t) i].x, goal.ports[(size_t) i].x);
+            port.y = approach (was.ports[(size_t) i].y, goal.ports[(size_t) i].y);
+        }
+
+        // Landed when every number has: the target's own tuning, then, rather than one re-derived
+        // from numbers that are equal to it but arrived at differently.
+        auto landed = walkedLayout;
+        landed.tuningHz = goal.tuningHz;
+        walkedLayout.tuningHz = landed == goal ? goal.tuningHz : Physics::portTuningHz (walkedLayout.ports, walkedLayout.portCount, walkedLayout.boxLitres);
+    }
+    else
+    {
+        next.layout = target.layout;
+    }
+
     for (int i = 0; i < 2; ++i)
     {
         next.roomMics[(size_t) i].x = approach (current.roomMics[(size_t) i].x, target.roomMics[(size_t) i].x);
@@ -317,6 +365,8 @@ void PhysicalCabinet::settle() noexcept
             || ! exactlyEqual (next.roomMics[(size_t) i].y, current.roomMics[(size_t) i].y);
     };
 
+    const auto layoutMoved = next.effectiveLayout() != current.effectiveLayout();
+
     const auto roomMoved = ! exactlyEqual (next.roomSize, current.roomSize)
                         || ! exactlyEqual (next.roomDamping, current.roomDamping)
                         || ! exactlyEqual (next.cabX, current.cabX)
@@ -327,6 +377,11 @@ void PhysicalCabinet::settle() noexcept
                         || roomMicMoved (1);
 
     current = next;
+
+    // A cabinet walked: everything it reaches is re-derived, the microphones' geometry and the room
+    // with it, so the per-microphone and room rebuilds below have nothing left to do for it.
+    if (layoutMoved)
+        retuneLayout();
 
     for (int i = 0; i < CabinetSettings::maxMics; ++i)
     {
@@ -376,7 +431,12 @@ void PhysicalCabinet::rebuild() noexcept
         rebuildMic (i);
 
     rebuildRoom();
+    updateOutputScale();
+    updateDriveAndSend();
+}
 
+void PhysicalCabinet::updateOutputScale() noexcept
+{
     // Normalise the model to something a bus can carry: a full-scale input a kilohertz
     // away from the cone should come out at roughly a third of full scale. The level
     // compensation then keeps that true wherever the microphone is put, which is what a
@@ -385,8 +445,27 @@ void PhysicalCabinet::rebuild() noexcept
     const auto p = pressurePerVoltAtOneMetre (*reference.spec());
     outputScale = 0.35f / juce::jmax (1.0e-6f, p * Physics::voltsAtFullScale / referenceDistanceM);
     outputScale *= std::pow (10.0f, layout.levelTrimDb / 20.0f);
+}
 
-    updateDriveAndSend();
+void PhysicalCabinet::retuneLayout() noexcept
+{
+    layout = current.effectiveLayout();
+
+    for (auto& motor : motors)
+        if (motor.cones() > 0)
+            motor.retune (layout, totalCones, current.openBack, sampleRate);
+
+    const auto& material = Physics::materials[(size_t) juce::jlimit (0, Physics::numMaterials - 1, current.material)];
+    const auto& reference = motors[(size_t) referenceMotor];
+
+    for (int i = 0; i < CabinetSettings::maxMics; ++i)
+    {
+        closeMics[(size_t) i].walls.build (material, layout, reference.boxCompliance(), sampleRate);
+        rebuildMicGeometry (i);
+    }
+
+    rebuildRoom();
+    updateOutputScale();
 }
 
 void PhysicalCabinet::updateDriveAndSend() noexcept

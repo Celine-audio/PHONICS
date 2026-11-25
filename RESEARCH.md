@@ -163,12 +163,11 @@ with what is).
 
 | Model in PHONICS | Speaker | What the maker publishes | Source |
 | --- | --- | --- | --- |
-| Vintage | Celestion Vintage 30, 8 ohm | Fs 75 Hz, Re 7.3 ohm, 100 dB, 70 Hz-5 kHz, response curve | [celestion.com/products/vintage-30](https://celestion.com/products/vintage-30) and its PDF |
+| Vintage | Celestion Vintage 30, UK made (Ipswich), 8 ohm | Fs 75 Hz, Re 7.3 ohm, 100 dB, 70 Hz-5 kHz, 60 W, 50 oz ceramic magnet, response curve -- the same on Celestion's page and on Mesa's for the UK unit Mesa fits to its Rectifiers | [celestion.com/products/vintage-30](https://celestion.com/products/vintage-30) and its PDF; [store.mesaboogie.com, V30 UK made](https://store.mesaboogie.com/products/speaker-12-celestion-vintage-30-uk-made.html) |
 | Greenback | Celestion G12M Greenback, 8 ohm | Fs 75 Hz, Re 6.7 ohm, 98 dB, 75 Hz-5 kHz | [celestion.com/product/g12m-greenback](https://celestion.com/product/g12m-greenback/) |
 | Creamback | Celestion G12M-65 Creamback, 8 ohm | Fs 75 Hz, Re 6.7 ohm, 97 dB, 75 Hz-5 kHz | [celestion.com/product/g12m-65-creamback](https://celestion.com/product/g12m-65-creamback/) |
 | Stage | Celestion G12K-100, 8 ohm | Fs 85 Hz, Re 7.0 ohm, 99 dB | celestion.com, G12K-100 page |
 | American | Jensen C12N, 8 ohm | Full Thiele-Small set: Fs 113 Hz, Re 6.05 ohm, Le 0.9 mH, Qms 7.52, Qes 1.25, Qts 1.02, Mms 29.9 g, Cms 66 µm/N, Sd 490.9 cm², Vas 22.6 L, Bl 10.46 Tm, Xmax ±1 mm, 97.7 dB | [jensentone.com/vintage-ceramic/c12n](https://www.jensentone.com/vintage-ceramic/c12n) |
-| Smooth | (ET65) | Nothing found | -- |
 | Blue | Celestion Blue (the Alnico Blue, T.530, in the Vox AC30), 8 ohm | Fs 75 Hz, Re 6.4 ohm, 100 dB, 75 Hz-5 kHz, 15 W | [celestion.com/product/celestion-blue](https://celestion.com/product/celestion-blue/) |
 | Blackface | Jensen C12K, 8 ohm (Fender '65 Deluxe and Twin Reverb reissues) | Full set: Fs 115 Hz, Re 6.75 ohm, Le 0.84 mH, Qms 16.4, Qes 0.90, Qts 0.82, Mms 33.4 g, Cms 57 µm/N, Sd 490.9 cm², Vas 19.6 L, Bl 13.7 Tm, Xmax ±1 mm, 99 dB | [jensentone.com/vintage-ceramic/c12k](https://www.jensentone.com/vintage-ceramic/c12k) |
 | Deep 10 | Eminence Legend BP102, 8 ohm | Full set: Fs 35 Hz, Re 5.59 ohm, Le 0.83 mH, Qms 5.36, Qes 0.47, Qts 0.43, Vas 91.2 L, Cms 0.54 mm/N, Bl 10 Tm, Mms 38 g, Xmax 6.2 mm, Sd 334.5 cm², 91.8 dB, 40 Hz-2 kHz. Eminence names it the direct replacement for the Ampeg SVT-810E's drivers | Eminence datasheet `LEGEND_BP102-8.pdf` (toutlehautparleur.com) |
@@ -177,7 +176,7 @@ with what is).
 | Bass 15 | Eminence Legend B15, 8 ohm | Full set (form 96180): Fs 40 Hz, Re 6.55 ohm, Le 0.51 mH, Qes 0.47, Qms 11.44, Qts 0.45, Vas 215.1 L, Cms 0.21 mm/N, Bl 16.2 Tm, Mms 74 g, Sd 856.34 cm², 102 dB, 48 Hz-4 kHz, Xmax printed as 0.3 mm, response curve | [pispeakers.com/Components/LegendB15.pdf](https://pispeakers.com/Components/LegendB15.pdf) |
 
 What is not published, and so is an estimate: the Celestions' Mms, Qts, Le, Bl and Xmax (Celestion
-prints only Fs, Re and sensitivity on its pages); all of the ET65's figures; every speaker's breakup
+prints only Fs, Re and sensitivity on its pages); every speaker's breakup
 frequency, breakup Q and top roll-off, except where they are read off a printed curve (the
 Vintage 30, the B102 and the B15). The B15's printed Xmax of 0.3 mm is taken as 3 mm, which is what
 the B102 prints on the same series' sheet: at 0.3 mm the model would compress at a whisper. The

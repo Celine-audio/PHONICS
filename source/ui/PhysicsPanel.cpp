@@ -286,7 +286,7 @@ void PhysicsPanel::showPresetMenu()
         const auto label = juce::String (Physics::cabinetNames[(size_t) c]);
         juce::PopupMenu::Item item (label.upToFirstOccurrenceOf (" ", false, false) + "\t"
                                     + label.fromFirstOccurrenceOf (" ", false, false));
-        item.shortcutKeyDescription = juce::String (Physics::cabinets[(size_t) c].inspiredBy).toUpperCase();
+        item.shortcutKeyDescription = "INSPIRED BY " + juce::String (Physics::cabinets[(size_t) c].inspiredBy).toUpperCase();
         item.setTicked (! settings.customLayout && c == settings.cabinet);
         item.setAction ([this, c]
         {
@@ -299,7 +299,6 @@ void PhysicsPanel::showPresetMenu()
     // The cabinet built by hand, which a preset chosen here sets aside rather than forgets.
     menu.addSeparator();
     juce::PopupMenu::Item custom ("\tCUSTOM");
-    custom.shortcutKeyDescription = "THE CABINET YOU BUILT";
     custom.setTicked (settings.customLayout);
     custom.setAction ([this] { chooseCustom(); });
     menu.addItem (custom);
@@ -439,7 +438,7 @@ void PhysicsPanel::paint (juce::Graphics& g)
     if (! settings.customLayout)
     {
         const auto& presetSpec = Physics::cabinets[(size_t) juce::jlimit (0, Physics::numCabinets - 1, settings.cabinet)];
-        textOnCaps (g, juce::String (presetSpec.inspiredBy).toUpperCase(),
+        textOnCaps (g, "INSPIRED BY " + juce::String (presetSpec.inspiredBy).toUpperCase(),
                     { (float) (rightX + 200), (float) titleTop, (float) (rightWidth - presetWidth - gutter - 200), (float) heading },
                     note, Theme::phDim(), juce::Justification::centredRight);
     }

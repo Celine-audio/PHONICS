@@ -36,6 +36,12 @@ public:
     void build (const Physics::DriverSpec& spec, int conesOfThisSize, int totalCones,
                 const Physics::CabinetLayout& layout, bool backOff, double sampleRate) noexcept;
 
+    /** The same box made a little different -- its size, its ports' size, how open its back is --
+        with the same speaker and the same number of cones: the constants re-derived, and the
+        motion, the cone's filters and the ring kept. For a cabinet being edited while it plays,
+        walked a step at a time, so the speaker carries on moving rather than starting again. */
+    void retune (const Physics::CabinetLayout& layout, int totalCones, bool backOff, double sampleRate) noexcept;
+
     /** One sample: drives the cone with `voltage`, writes the pressure it radiates into
         the ring, and raises `peak` to the excursion if it is the highest yet. */
     inline void step (float voltage, float& peak) noexcept;
@@ -72,6 +78,10 @@ public:
 
 private:
     int newest() const noexcept { return (write - 1) & ringMask; }
+
+    /** The box's and the port's share of the constants, from the layout: what `retune` changes. */
+    void deriveBox (const Physics::DriverSpec& spec, int totalCones, const Physics::CabinetLayout& layout,
+                    bool backOff, double sampleRate) noexcept;
 
     /** What moves, sample to sample. */
     struct State

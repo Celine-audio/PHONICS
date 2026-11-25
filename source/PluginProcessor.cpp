@@ -335,6 +335,10 @@ void PluginProcessor::setStateInformation (const void* data, int sizeInBytes)
     {
         const auto old = juce::roundToInt (apvts.getRawParameterValue (ParamID::physCabinet)->load());
         setParameterAsGesture (apvts, ParamID::physCabinet, (float) Physics::legacyCabinetIndex (old));
+
+        // And its twelve: the same index, but for the speaker taken out since.
+        const auto speaker = juce::roundToInt (apvts.getRawParameterValue (ParamID::physSpeaker)->load());
+        setParameterAsGesture (apvts, ParamID::physSpeaker, (float) Physics::legacySpeakerIndex (speaker));
     }
 
     // A session saved before the cabinet could be placed anywhere carries only the

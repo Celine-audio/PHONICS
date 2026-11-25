@@ -151,10 +151,18 @@ struct CabinetSettings
         freely; it is rebuilt as it is switched on. */
     bool isStructurallyDifferentFrom (const CabinetSettings& next) const noexcept
     {
-        if (next.cabinet != cabinet
-            || next.customLayout != customLayout
-            || (next.customLayout && next.layout != layout)
-            || next.speaker != speaker
+        // The cabinet. A different preset is a different cabinet. A built one edited -- a size, a
+        // speaker's place, a port's length, the slant, the openness -- is the same cabinet with
+        // different numbers, walked to (`settle`), unless what it is made of changed. And going
+        // from a preset to building on it changes nothing at all until something is edited.
+        const auto presetToPreset = ! customLayout && ! next.customLayout && next.cabinet != cabinet;
+        const auto box = effectiveLayout(), nextBox = next.effectiveLayout();
+        const auto switchedAndDifferent = customLayout != next.customLayout && box != nextBox;
+
+        if (presetToPreset || switchedAndDifferent || ! Physics::sameMakeUp (box, nextBox))
+            return true;
+
+        if (next.speaker != speaker
             || next.speaker10 != speaker10
             || next.material != material
             || next.openBack != openBack

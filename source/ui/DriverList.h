@@ -18,10 +18,11 @@
     moved onto another, or off the baffle is left where it was -- the builder's own rule
     (`CabBuilder::fits`), so the list and the builder agree on what a cabinet can be.
 
-    **The model belongs to the size.** Every cone of one size in the box is the same driver, which
-    is what lets the model integrate a size once (CLAUDE.md, "The chain, once"); so the model
-    chooser on a twelve-inch row changes every twelve in the box, and says so, and a size with one
-    model shows it without offering a choice.
+    **A speaker is one choice: its size and its model**, in one field (`12" VINTAGE`) whose menu
+    lists every speaker under its size. The model belongs to the size: every cone of one size in
+    the box is the same driver, which is what lets the model integrate a size once (CLAUDE.md, "The
+    chain, once"), so picking a model changes every speaker of that size, and the menu's heading
+    says so. Picking one of another size makes the row that size, where it fits.
 
     The row picked -- in this list or on the builder -- is the highlighted cone: a band behind the
     row and the accent bar at its edge, as in the microphone sheet.
@@ -58,8 +59,8 @@ private:
 
     void edit (const Physics::CabinetLayout&);
     void select (int cone);
-    void showSizeMenu (int cone);
-    void showModelMenu (int cone);
+    /** The row's speaker: every model, grouped by size. */
+    void showSpeakerMenu (int cone);
     void addSpeaker();
 
     /** Where a new speaker of `size` would go: the first place on the baffle it fits, scanning from

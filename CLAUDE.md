@@ -257,8 +257,9 @@ preset is, just before it). Under the title, from the stage's top to the page's 
   heading over them; FRONT, STRAIGHT or SLANTED and its angle; BACK, CLOSED or OPEN and how much
   of it is open (`CabinetLayout::openBack`, an AC30's is half -- it is the leak the model takes
   and the hole the stage draws); PANELS, a menu of the boards (wood and thickness).
-- **DRIVERS** (`DriverList`): eight slots, a row per speaker with its size, model, X and Y as
-  fields and a × to take it out, then "+ ADD SPEAKER" in the first free slot and the rest drawn
+- **DRIVERS** (`DriverList`): eight slots, a row per speaker with its SPEAKER (size and model as
+  one field, `12" VINTAGE`, its menu every speaker grouped under its size), X and Y as fields and
+  a × to take it out, then "+ ADD SPEAKER" in the first free slot and the rest drawn
   as empty slots, so nothing below moves when a speaker is added.
 - **PORTS** (`PortList`): four slots in the same manner -- shape, width (a round port's bore), a
   slot's height, length, X, Y, FRONT or BACK -- and "+ ADD PORT"; the heading says SEALED or
@@ -450,7 +451,8 @@ Reverb, Zilla's vertical angled 2x12 and Fatboy, Mesa's Rectifier Traditional an
 151HR, and Ampeg's SVT-410HLF, 610HLF and 810E. Each is named as a family (US Trad, UK Combo,
 Brit DBS...) with the real one in `inspiredBy`, as the microphones are; the menu shows the size
 and the family in two lined-up columns and the real cabinet at the right, under GUITAR and BASS.
-Every figure in the table says whether it is PUBLISHED, DERIVED or an ESTIMATE, and
+The Vintage 30 is the UK-made one (Ipswich), as Mesa fits; its published figures are the same on
+Celestion's page and on Mesa's. Every figure in the table says whether it is PUBLISHED, DERIVED or an ESTIMATE, and
 RESEARCH.md ("Cabinets") lists the sources, as does `docs/data-sources-report.html`.
 
 **A preset comes with its speakers, its board and its back.** Choosing one on the page
@@ -488,11 +490,14 @@ edit lands on the box you were looking at. CUSTOM brings back a cabinet you buil
 starts from the preset if the builder holds nothing of your own. A changed dimension
 replaces the preset's measured volume with `internalLitres` of the new box (18 mm walls).
 
-Which speaker a size is: the twelve takes `physSpeaker` (eight models), the ten `physSpeaker10`
-(two); the 8" and the 15" have one model each. New models go at the end of their table, so a
-session's index keeps its meaning. **The model belongs to the size, not to a cone**: every cone of a size is
-the one driver the model integrates once, so the driver list's model chooser on a twelve-inch row
-changes every twelve in the box, and its menu says so. An edit in the driver list that the
+Which speaker a size is: the twelve takes `physSpeaker` (seven models), the ten `physSpeaker10`
+(two); the 8" and the 15" have one model each. Every one is a real speaker: "Smooth", which was
+not, was taken out, and a 1.0.0 session that chose it opens on the Creamback
+(`legacySpeakerIndex`). New models go at the end of their table, so a session's index keeps its
+meaning. **The model belongs to the size, not to a cone**: every cone of a size is
+the one driver the model integrates once, so picking a model in the driver list's speaker menu
+changes every speaker of that size; picking
+one of another size makes that row that size, where it fits, and that size's model the one picked. An edit in the driver list that the
 builder would not allow -- a size or a position that overlaps another cone or leaves the baffle
 -- or onto a front port -- is refused (`CabBuilder::fits`), and adding a speaker puts one of the
 last row's size in the first place it fits; a cabinet keeps at least one speaker. A port is held
@@ -541,7 +546,9 @@ microphones**, chosen by `physRoomMicMode` (0 Mono, 1 Pair).
   against the room's axes.
 - **What each hears.** Its **direct sound**: the cabinet's radiation toward it, with its own
   delay, its own pattern against its aim and the top end that the cabinet's beaming takes off.
-  Then up to **24 image-source early reflections** inside 120 ms, each with the wall's
+  Then up to **24 image-source early reflections** inside 120 ms -- each image in its own tap
+  for good, never re-sorted, so two reflections passing each other as something moves do not
+  swap taps (they did, and every swap was a zip and a tick) -- each with the wall's
   absorption, the extra path length, the pattern at that angle (so a cardioid in a corner is
   not an omni in a corner) and the **cabinet's own directivity**. The direction each ray left
   the cabinet in is folded back from its image. A ray that left straight towards the back
@@ -621,6 +628,18 @@ taken back before the fade lands turns the fade round instead of finishing it. E
 else — distance, position, angle, drive, the room's size, damping and mix, and the room
 microphones' places — is walked to
 32 samples at a time (`settle`) and never stepped.
+
+**A built cabinet edited is the same cabinet with different numbers**, and is walked too: its
+size, its air, a speaker's place, a port's size and length (the tuning re-derived as they go),
+the slant, the openness, the trim (`settle`, then `retuneLayout`: the motors retuned keeping their
+motion, `Motor::retune`, the walls, every microphone's geometry and the room re-derived). Only a
+change in what it is made of -- a speaker more or less, a size changed, a port added, taken out,
+reshaped or moved to the other panel (`Physics::sameMakeUp`) -- is a new model and fades, and
+starting to build on a preset fades not at all. These used to fade every time, so dragging any of
+the builder's numbers was a fade per block: a chopping crackle. "A control dragged does not
+crackle" and "A built cabinet edited while it plays is walked" in `PhysicalControlTests` move
+each control every block and hold the output's curvature to under four times a steady tone's; a
+click is tens or hundreds of times.
 
 **Non-finite input is refused at the door** (`PhysicalCabinet::process`). The model is
 feedback from end to end, so one NaN let in would be every sample out for good.

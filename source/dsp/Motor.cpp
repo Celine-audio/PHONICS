@@ -32,13 +32,6 @@ void Motor::build (const Physics::DriverSpec& spec, int conesOfThisSize, int tot
     const auto dt = (float) (1.0 / sampleRate);
     const auto cms = spec.compliance();
 
-    // Every cone sees the box divided by how many cones are compressing it, whatever
-    // their size: one chamber, shared out by cone rather than by motor.
-    const auto boxLitres = layout.boxLitres / (float) juce::jmax (1, totalCones);
-    const auto boxCompliance = juce::jmax (1.0e-9f, boxLitres * 0.001f
-                                                       / (Physics::airDensity * Physics::speedOfSound
-                                                          * Physics::speedOfSound));
-
     state = {};
 
     auto& c = constants;
@@ -54,7 +47,51 @@ void Motor::build (const Physics::DriverSpec& spec, int conesOfThisSize, int tot
     c.invMassPlusDamping = 1.0f / (c.massOverDt + c.resistance);
     c.inductanceOverDt = spec.le / dt;
     c.invImpedance = 1.0f / (spec.re + c.inductanceOverDt);
+
+    deriveBox (spec, totalCones, layout, backOff, sampleRate);
+
+    // The cone's breakup ladder: the fundamental radial mode and four harmonics of it,
+    // each weaker and broader than the last. Above the first one the cone is no longer
+    // pistonic, and this is the only place that is said.
+    constexpr std::array<float, numModes> ratios { 1.0f, 1.95f, 3.05f, 4.60f, 6.40f };
+    constexpr std::array<float, numModes> gainsDb { -8.0f, -12.0f, -15.0f, -18.0f, -21.0f };
+
+    for (int i = 0; i < numModes; ++i)
+    {
+        const auto q = juce::jlimit (0.7f, 10.0f, spec.breakupQ / (1.0f + 0.35f * (float) i));
+        auto& mode = modes[(size_t) i];
+        mode = Dsp::Biquad::highPass (spec.breakupHz * ratios[(size_t) i], q, sampleRate);
+        mode.scale (std::pow (10.0f, gainsDb[(size_t) i] / 20.0f));
+    }
+
+    coneMassFilter = Dsp::Biquad::lowPass (spec.hfRolloffHz, 0.7f, sampleRate);
+}
+
+void Motor::retune (const Physics::CabinetLayout& layout, int totalCones, bool backOff, double sampleRate) noexcept
+{
+    if (driverSpec != nullptr)
+        deriveBox (*driverSpec, totalCones, layout, backOff, sampleRate);
+}
+
+void Motor::deriveBox (const Physics::DriverSpec& spec, int totalCones, const Physics::CabinetLayout& layout,
+                       bool backOff, double sampleRate) noexcept
+{
+    juce::ignoreUnused (sampleRate);
+
+    const auto cms = spec.compliance();
+    auto& c = constants;
+
+    // Every cone sees the box divided by how many cones are compressing it, whatever
+    // their size: one chamber, shared out by cone rather than by motor.
+    const auto boxLitres = layout.boxLitres / (float) juce::jmax (1, totalCones);
+    const auto boxCompliance = juce::jmax (1.0e-9f, boxLitres * 0.001f
+                                                       / (Physics::airDensity * Physics::speedOfSound
+                                                          * Physics::speedOfSound));
+
     c.boxCompliance = boxCompliance;
+    c.portMass = 0.0f;
+    c.portResistance = 0.0f;
+    c.portLeak = 0.0f;
 
     // A port needs a sealed box: it is the air in the tube against the air the box holds. With
     // the back off the box holds no pressure for it to work against, and the port is one more hole
@@ -83,20 +120,4 @@ void Motor::build (const Physics::DriverSpec& spec, int conesOfThisSize, int tot
 
         c.portLeak = openness * Dsp::twoPi * boxedHz * boxCompliance;
     }
-
-    // The cone's breakup ladder: the fundamental radial mode and four harmonics of it,
-    // each weaker and broader than the last. Above the first one the cone is no longer
-    // pistonic, and this is the only place that is said.
-    constexpr std::array<float, numModes> ratios { 1.0f, 1.95f, 3.05f, 4.60f, 6.40f };
-    constexpr std::array<float, numModes> gainsDb { -8.0f, -12.0f, -15.0f, -18.0f, -21.0f };
-
-    for (int i = 0; i < numModes; ++i)
-    {
-        const auto q = juce::jlimit (0.7f, 10.0f, spec.breakupQ / (1.0f + 0.35f * (float) i));
-        auto& mode = modes[(size_t) i];
-        mode = Dsp::Biquad::highPass (spec.breakupHz * ratios[(size_t) i], q, sampleRate);
-        mode.scale (std::pow (10.0f, gainsDb[(size_t) i] / 20.0f));
-    }
-
-    coneMassFilter = Dsp::Biquad::lowPass (spec.hfRolloffHz, 0.7f, sampleRate);
 }

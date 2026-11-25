@@ -186,6 +186,26 @@ namespace Physics
         bool operator!= (const CabinetLayout& o) const noexcept { return ! (*this == o); }
     };
 
+    /** Whether two cabinets are made of the same things -- the same number of speakers, each the
+        same size, and the same ports, each the same shape on the same panel -- and differ only in
+        numbers: sizes, places, lengths, the slant, how open the back is. The model walks between
+        two such cabinets as it walks a knob; between any others it fades and rebuilds. */
+    inline bool sameMakeUp (const CabinetLayout& a, const CabinetLayout& b) noexcept
+    {
+        if (a.count != b.count || a.portCount != b.portCount || (a.tuningHz > 0.0f) != (b.tuningHz > 0.0f))
+            return false;
+
+        for (int i = 0; i < a.count; ++i)
+            if (a.drivers[(size_t) i].size != b.drivers[(size_t) i].size)
+                return false;
+
+        for (int i = 0; i < a.portCount; ++i)
+            if (a.ports[(size_t) i].shape != b.ports[(size_t) i].shape || a.ports[(size_t) i].rear != b.ports[(size_t) i].rear)
+                return false;
+
+        return true;
+    }
+
     /** A preset as a layout: exactly the box it was, so building from it changes nothing
         until something is changed. */
     inline CabinetLayout layoutFor (const CabinetSpec& cabinet) noexcept

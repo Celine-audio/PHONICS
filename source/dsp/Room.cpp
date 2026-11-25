@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 
 namespace
 {
@@ -227,18 +228,26 @@ Room::MicBuild Room::buildMic (RoomMic& mic, const Physics::RoomSpec& room, Phys
         float delaySamples = 0.0f;
         float gain = 0.0f;
         float corner = 20000.0f;
+        bool heard = false;
     };
 
-    std::array<Candidate, 96> candidates {};
-    int count = 0;
+    // One slot per image, for good: the image a slot holds is the same image whatever the room,
+    // the cabinet or the microphone does. They used to be sorted by arrival and handed to the taps
+    // by rank, so two reflections passing each other as something moved swapped taps -- each tap's
+    // delay then glided across the gap between them and its level and tone jumped, which is a zip
+    // and a tick every time the order changed. Now a move only moves each tap's own delay.
+    std::array<Candidate, numTaps> candidates {};
+    int slot = 0;
 
     // Per axis, the image is reached by reflecting off that axis's walls |2m - p| times.
     // The ones it took an odd number of times have been flipped, and that is what the
     // direction the ray really left the cabinet in looks like.
     const auto consider = [&] (float x, float y, float z, int order, int reflectionsX, int reflectionsY, int reflectionsZ)
     {
-        if (count >= (int) candidates.size())
+        if (slot >= (int) candidates.size())
             return;
+
+        auto& candidate = candidates[(size_t) slot++];
 
         const auto dx = x - micX;
         const auto dy = y - micY;
@@ -277,11 +286,10 @@ Room::MicBuild Room::buildMic (RoomMic& mic, const Physics::RoomSpec& room, Phys
         if (std::abs (gain) < 1.0e-4f)
             return;
 
-        Candidate candidate;
         candidate.delaySamples = delay * (float) sampleRate;
         candidate.gain = gain;
         candidate.corner = 20000.0f * std::exp (-distance / 55.0f) * directivity.dullness;
-        candidates[(size_t) count++] = candidate;
+        candidate.heard = true;
     };
 
     // The image sources, up to two reflections deep, which is where the ear stops counting them
@@ -317,29 +325,38 @@ Room::MicBuild Room::buildMic (RoomMic& mic, const Physics::RoomSpec& room, Phys
                                       order, reflectionsX, reflectionsY, reflectionsZ);
                         }
 
-    // Shortest first, and only as many as there are taps. The earliest are the ones an ear
-    // separates; the rest are the beginning of the tail.
-    std::sort (candidates.begin(), candidates.begin() + count,
-               [] (const Candidate& a, const Candidate& b) { return a.delaySamples < b.delaySamples; });
-
-    const auto active = juce::jmin (count, numTaps);
+    // Each image into its own tap. One that is not heard -- beyond the early window, inside the
+    // direct sound, or too quiet -- is faded out at the delay it had, rather than moved.
+    auto active = 0;
+    auto firstDelay = std::numeric_limits<float>::max();
+    auto firstGain = 0.0f;
 
     for (int i = 0; i < numTaps; ++i)
     {
         auto& tap = mic.taps[(size_t) i];
+        const auto& candidate = candidates[(size_t) i];
 
-        if (i < active)
+        if (candidate.heard)
         {
-            const auto& candidate = candidates[(size_t) i];
             tap.targetDelay = juce::jmax (1.0f, candidate.delaySamples);
+
+            // A tap coming in from silence starts at its own delay: there is nothing to glide from.
+            if (std::abs (tap.gain) < 1.0e-6f)
+                tap.delaySamples = tap.targetDelay;
             tap.targetGain = candidate.gain;
             tap.targetLp = Dsp::onePoleCoefficient (Dsp::clampFrequency (candidate.corner, sampleRate), sampleRate);
+
+            ++active;
+
+            if (candidate.delaySamples < firstDelay)
+            {
+                firstDelay = candidate.delaySamples;
+                firstGain = candidate.gain;
+            }
         }
         else
         {
-            tap.targetDelay = 1.0f;
             tap.targetGain = 0.0f;
-            tap.targetLp = 1.0f;
         }
 
         // The filter's state is deliberately left alone: zeroing it is right only when the room is
@@ -349,7 +366,7 @@ Room::MicBuild Room::buildMic (RoomMic& mic, const Physics::RoomSpec& room, Phys
 
     MicBuild result;
     result.active = active;
-    result.firstGain = active > 0 ? candidates[0].gain : 0.0f;
+    result.firstGain = firstGain;
     result.distance = directDistance;
     return result;
 }

@@ -82,6 +82,7 @@ namespace Physics
     // top falls away); where it does not they are estimates.
     //
     // Sources, as read on 2026-11-25:
+    //   Mesa: store.mesaboogie.com, "Speaker 12" Celestion Vintage 30 UK Made" -- the UK unit.
     //   Celestion: celestion.com/products/vintage-30, /product/g12m-greenback/,
     //     /product/g12m-65-creamback/, /products/g12k-100 -- Fs, Re, sensitivity and the
     //     frequency range only. Celestion does not publish Mms, Qts, Bl, Le or Xmax.
@@ -101,14 +102,16 @@ namespace Physics
         cleaner, a low-damping American one with a bright top. The names are families and
         `inspiredBy` says which speaker the numbers were taken from, for the same reason
         the microphones are named that way. */
-    inline constexpr std::array<DriverSpec, 8> speakers
+    inline constexpr std::array<DriverSpec, 7> speakers
     {{
-        // Celestion Vintage 30, 8 ohm. PUBLISHED: Fs 75 Hz, Re 7.3 ohm, 100 dB, 70 Hz-5 kHz.
-        // Breakup and roll-off read off Celestion's 8 ohm curve: a peak at 2-3 kHz and a cliff
-        // past 5 kHz. ESTIMATE: Mms, Qts, Le, Bl, Xmax.
+        // Celestion Vintage 30, UK made (Ipswich), 8 ohm -- the one Mesa fits to its Rectifier
+        // cabinets. Celestion also builds the V30 elsewhere; this is the English one. PUBLISHED, and
+        // the same on Celestion's page and on Mesa's for the UK unit: Fs 75 Hz, Re 7.3 ohm, 100 dB,
+        // 70 Hz-5 kHz, 60 W, a 50 oz ceramic magnet. Breakup and roll-off read off Celestion's 8 ohm
+        // curve: a peak at 2-3 kHz and a cliff past 5 kHz. ESTIMATE: Mms, Qts, Le, Bl, Xmax.
         { "Vintage", 0.305f, 0.0455f,
           0.042f, 75.0f, 0.48f, 7.3f, 0.00075f, 15.8f, 0.0012f,
-          1700.0f, 3.2f, 4500.0f, 100.0f, "Vintage 30" },
+          1700.0f, 3.2f, 4500.0f, 100.0f, "Vintage 30 UK" },
 
         // Celestion G12M Greenback, 8 ohm. PUBLISHED: Fs 75 Hz, Re 6.7 ohm, 98 dB,
         // 75 Hz-5 kHz. ESTIMATE: everything else.
@@ -136,17 +139,13 @@ namespace Physics
           0.0299f, 113.0f, 1.02f, 6.05f, 0.0009f, 10.46f, 0.0010f,
           2100.0f, 3.8f, 5500.0f, 97.7f, "C12N" },
 
-        // No datasheet for this one was found. ESTIMATE, all of it, kept from the model's
-        // first version: a balanced, mid-weight twelve.
-        { "Smooth", 0.305f, 0.0450f,
-          0.039f, 74.0f, 0.50f, 6.8f, 0.00060f, 14.0f, 0.0011f,
-          1900.0f, 3.3f, 4800.0f, 98.0f, "ET65" },
+        // (A sixth, "Smooth", stood here: all estimates, after no real speaker. It was taken out;
+        // `legacySpeakerIndex` brings a session that chose it to the Creamback.)
 
         // Celestion Blue -- the Alnico Blue, "T.530", fitted as standard to the Vox AC30 -- 8 ohm.
         // PUBLISHED: Fs 75 Hz, Re 6.4 ohm, 100 dB, 75 Hz-5 kHz, 15 W. ESTIMATE: Mms, Qts, Le, Bl,
         // Xmax, chosen for what a 15 W alnico twelve is: a light cone, a small excursion, and a
-        // breakup bright and early -- the chime is a cone, not an amplifier. Added after the
-        // first six, so a session's speaker index still means what it meant.
+        // breakup bright and early -- the chime is a cone, not an amplifier.
         { "Blue", 0.305f, 0.0455f,
           0.030f, 75.0f, 0.62f, 6.4f, 0.00055f, 12.5f, 0.0008f,
           2300.0f, 3.8f, 5200.0f, 100.0f, "Alnico Blue" },
@@ -222,6 +221,14 @@ namespace Physics
     };
 
     inline constexpr int numSpeakers = (int) speakers.size();
+
+    /** A session saved by PHONICS 1.0.0 stored a twelve as an index into its six: the same as now,
+        but for the sixth, "Smooth", which had no real speaker behind it and was taken out. It is
+        brought to the Creamback, the nearest of the published ones. */
+    inline int legacySpeakerIndex (int old) noexcept
+    {
+        return old == 5 ? 2 : juce::jlimit (0, numSpeakers - 1, old);
+    }
 
     //==============================================================================
     // Speaker sizes, which is what the cab builder lays out.

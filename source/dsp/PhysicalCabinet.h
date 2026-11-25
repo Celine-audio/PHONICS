@@ -199,6 +199,13 @@ private:
     /** The room, rebuilt from the controls that shape it and where the room microphones stand. */
     void rebuildRoom() noexcept;
 
+    /** The same cabinet with different numbers, a step of a walk: the motors retuned keeping their
+        motion, the walls and every microphone's geometry re-derived, the room and the trim. */
+    void retuneLayout() noexcept;
+
+    /** The output's normalisation for the layout in force: see `rebuild`. */
+    void updateOutputScale() noexcept;
+
     /** The gains that follow a control directly rather than through a rebuild. */
     void updateDriveAndSend() noexcept;
     void updateMicGains() noexcept;
