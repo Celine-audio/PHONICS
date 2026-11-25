@@ -74,22 +74,61 @@ namespace Ui
 
     //==========================================================================
     /** A small dial in a tile, with its name and value under it, attached to a
-        parameter. */
+        parameter. The parameter can be changed while the dial is on the page: the dial
+        page shows the selected microphone's controls, and they move with the selection. */
     class CompactDial : public juce::Slider
     {
     public:
-        CompactDial (juce::AudioProcessorValueTreeState&, const char* parameterID, const juce::String& name);
+        CompactDial() = default;
 
-        /** How the value is written under the dial, when the parameter's own text is not
-            what the design wants ("7.0" rather than "7.0 cm"). */
-        std::function<juce::String (float)> format;
+        /** Attaches the dial to `parameterID`, labelled `name`. `format`, when given, writes
+            the value under the dial in place of the parameter's own text. */
+        void bind (juce::AudioProcessorValueTreeState&, const char* parameterID, const juce::String& name,
+                   std::function<juce::String (float)> format = nullptr);
+
+        /** The parameter this dial is attached to, or nullptr before it is bound. */
+        const char* getBoundParameterID() const noexcept { return boundID; }
 
         void paint (juce::Graphics&) override;
 
     private:
         juce::String name;
-        juce::RangedAudioParameter& parameter;
+        const char* boundID = nullptr;
+        juce::RangedAudioParameter* parameter = nullptr;
+        std::function<juce::String (float)> format;
         std::unique_ptr<juce::SliderParameterAttachment> attachment;
+    };
+
+    //==========================================================================
+    /** A level in decibels, Ableton-style: drag up and down to change it, shift for the fine
+        steps, double-click to return it to its default. The value it shows is the one the
+        page last gave it, unless the user is dragging it. */
+    class LevelBox : public juce::Component,
+                     public juce::SettableTooltipClient
+    {
+    public:
+        LevelBox();
+
+        void setValue (float db);
+        void setRange (float low, float high, float defaultDb);
+        void setDimmed (bool shouldBeDimmed);
+
+        /** Brackets a drag, so the host sees one gesture rather than a change per pixel. */
+        std::function<void (bool begin)> onGesture;
+        std::function<void (float db)> onChange;
+
+        void paint (juce::Graphics&) override;
+        void mouseDown (const juce::MouseEvent&) override;
+        void mouseDrag (const juce::MouseEvent&) override;
+        void mouseUp (const juce::MouseEvent&) override;
+        void mouseDoubleClick (const juce::MouseEvent&) override;
+
+    private:
+        void setDragging (bool);
+
+        float value = 0.0f, low = -30.0f, high = 6.0f, defaultValue = 0.0f;
+        float lastY = 0.0f;
+        bool dragging = false, dimmed = false;
     };
 
     //==========================================================================

@@ -1,5 +1,7 @@
 #include "Controls.h"
 
+#include <cmath>
+
 namespace Ui
 {
     namespace
@@ -180,26 +182,39 @@ namespace Ui
     }
 
     //==========================================================================
-    CompactDial::CompactDial (juce::AudioProcessorValueTreeState& state, const char* parameterID,
-                              const juce::String& displayName)
-        : name (displayName),
-          parameter (*state.getParameter (parameterID))
+    void CompactDial::bind (juce::AudioProcessorValueTreeState& state, const char* parameterID,
+                            const juce::String& displayName, std::function<juce::String (float)> textFor)
     {
+        // The attachment goes before the parameter it points at, so nothing is ever attached
+        // to a parameter that has been let go of.
+        attachment.reset();
+
+        boundID = parameterID;
+        name = displayName;
+        format = std::move (textFor);
+        parameter = state.getParameter (parameterID);
+        jassert (parameter != nullptr);
+
         setSliderStyle (juce::Slider::RotaryHorizontalVerticalDrag);
         setTextBoxStyle (juce::Slider::NoTextBox, true, 0, 0);
         setRotaryParameters (juce::MathConstants<float>::pi * 1.25f,
                              juce::MathConstants<float>::pi * 2.75f, true);
         setMouseCursor (juce::MouseCursor::UpDownLeftRightResizeCursor);
 
-        attachment = std::make_unique<juce::SliderParameterAttachment> (parameter, *this);
-
-        setDoubleClickReturnValue (true, parameter.convertFrom0to1 (parameter.getDefaultValue()));
+        setDoubleClickReturnValue (true, parameter->convertFrom0to1 (parameter->getDefaultValue()));
         setTitle (displayName);
         setTooltip (displayName);
+
+        attachment = std::make_unique<juce::SliderParameterAttachment> (*parameter, *this);
+        repaint();
     }
 
     void CompactDial::paint (juce::Graphics& g)
     {
+        // Unbound until the page first chooses what it shows; nothing to draw before then.
+        if (parameter == nullptr)
+            return;
+
         const auto bounds = getLocalBounds().toFloat();
         const auto hovered = isMouseOverOrDragging();
 
@@ -226,7 +241,7 @@ namespace Ui
 
         // A control whose range spans zero fills from zero, the way the design draws
         // the offsets, the angle and the drive: nothing lit is "at rest".
-        const auto& range = parameter.getNormalisableRange();
+        const auto& range = parameter->getNormalisableRange();
         const auto origin = (range.start < 0.0f && range.end > 0.0f)
                               ? (float) valueToProportionOfLength (0.0)
                               : 0.0f;
@@ -256,7 +271,7 @@ namespace Ui
         y += nameHeight + 1.0f;
 
         const auto value = (float) getValue();
-        const auto shown = format ? format (value) : parameter.getCurrentValueAsText();
+        const auto shown = format ? format (value) : parameter->getCurrentValueAsText();
         text (g, shown, { bounds.getX(), y, bounds.getWidth(), valueHeight },
               mono (10.5f), Theme::phInk(), juce::Justification::centred);
     }
@@ -377,5 +392,116 @@ namespace Ui
         auto inner = bounds.reduced (10.0f, 0.0f);
         text (g, letter, inner.removeFromLeft (14.0f), mono (9.0f), Theme::phLabel());
         text (g, unit, inner.removeFromRight (18.0f), mono (8.5f), Theme::phLabel(), juce::Justification::centredRight);
+    }
+    //==========================================================================
+    LevelBox::LevelBox()
+    {
+        setMouseCursor (juce::MouseCursor::UpDownResizeCursor);
+        setTitle ("Level");
+        setTooltip ("Drag up or down. Shift for fine steps. Double-click for 0 dB.");
+    }
+
+    void LevelBox::setValue (float db)
+    {
+        // A drag is the user's; the page's value is only what the model says between drags.
+        if (! dragging)
+            value = db;
+
+        repaint();
+    }
+
+    void LevelBox::setRange (float newLow, float newHigh, float newDefault)
+    {
+        low = newLow;
+        high = newHigh;
+        defaultValue = newDefault;
+    }
+
+    void LevelBox::setDimmed (bool shouldBeDimmed)
+    {
+        if (dimmed != shouldBeDimmed)
+        {
+            dimmed = shouldBeDimmed;
+            repaint();
+        }
+    }
+
+    void LevelBox::setDragging (bool shouldDrag)
+    {
+        if (dragging != shouldDrag)
+        {
+            dragging = shouldDrag;
+            repaint();
+        }
+    }
+
+    void LevelBox::paint (juce::Graphics& g)
+    {
+        const auto bounds = getLocalBounds().toFloat();
+        const auto hovered = isMouseOver (true);
+
+        g.setColour (Theme::underPointer (Theme::phControl(), hovered, dragging));
+        g.fillRoundedRectangle (bounds, 2.0f);
+
+        if (dragging)
+        {
+            g.setColour (Theme::accent());
+            g.drawRoundedRectangle (bounds.reduced (0.5f), 2.0f, 1.0f);
+        }
+
+        // A level within a tenth of a decibel of nothing is nothing, and is not "-0.0".
+        const auto shown = std::abs (value) < 0.05f ? 0.0f : value;
+        const auto ink = dimmed ? Theme::phFaint() : Theme::phInk();
+        text (g, juce::String (shown, 1) + " DB", bounds.reduced (6.0f, 0.0f), mono (9.0f), ink,
+              juce::Justification::centredRight);
+    }
+
+    void LevelBox::mouseDown (const juce::MouseEvent& e)
+    {
+        lastY = e.position.y;
+        setDragging (true);
+
+        if (onGesture)
+            onGesture (true);
+    }
+
+    void LevelBox::mouseDrag (const juce::MouseEvent& e)
+    {
+        // A pixel moves about a third of a decibel, so the whole range is a hand's travel;
+        // shift makes a pixel a tenth of that, for the last few tenths.
+        constexpr float decibelsPerPixel = 0.36f;
+        const auto fine = e.mods.isShiftDown() ? 0.1f : 1.0f;
+
+        value += (lastY - e.position.y) * decibelsPerPixel * fine;
+        value = juce::jlimit (low, high, std::round (value * 10.0f) / 10.0f);
+        lastY = e.position.y;
+
+        repaint();
+
+        if (onChange)
+            onChange (value);
+    }
+
+    void LevelBox::mouseUp (const juce::MouseEvent&)
+    {
+        setDragging (false);
+
+        if (onGesture)
+            onGesture (false);
+    }
+
+    void LevelBox::mouseDoubleClick (const juce::MouseEvent&)
+    {
+        value = defaultValue;
+        repaint();
+
+        if (onGesture)
+            onGesture (true);
+
+        if (onChange)
+            onChange (value);
+
+        if (onGesture)
+            onGesture (false);
     }
 }

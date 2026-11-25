@@ -24,6 +24,45 @@ namespace
     /** Seven centimetres: the default control position, and the distance this model is
         calibrated at. Everything else -- trim, drive, room -- is relative to it. */
     constexpr float referenceDistanceM = 0.07f;
+
+    int clampMicModel (int model) noexcept
+    {
+        return juce::jlimit (0, Physics::numMics - 1, model);
+    }
+}
+
+//==============================================================================
+void PhysicalCabinet::CloseMic::reset() noexcept
+{
+    for (auto& tap : taps)
+    {
+        tap.lpState = 0.0f;
+        tap.gain = 0.0f;
+        tap.pattern = 0.0f;
+        tap.delaySamples = juce::jmax (3.0f, tap.delaySamples);
+    }
+
+    walls.reset();
+    rear.lpState = 0.0f;
+    capsule.reset();
+}
+
+void PhysicalCabinet::CloseMic::snap() noexcept
+{
+    levelSmooth = levelCompensation;
+    capsule.snap();
+    walls.snap();
+    rear.gain = rear.targetGain;
+
+    // The cones too: a rebuilt model fading in while its taps still swept from the old
+    // cabinet's delays to the new one's was a pitch glide underneath the fade.
+    for (auto& tap : taps)
+    {
+        tap.lpCoefficient = tap.targetLp;
+        tap.gain = tap.targetGain;
+        tap.pattern = tap.targetPattern;
+        tap.delaySamples = juce::jmax (3.0f, tap.targetDelay);
+    }
 }
 
 //==============================================================================
@@ -66,17 +105,11 @@ void PhysicalCabinet::resetModel() noexcept
 
     inputHighPass.reset();
 
-    for (auto& tap : coneTaps)
+    for (auto& mic : closeMics)
     {
-        tap.lpState = 0.0f;
-        tap.gain = 0.0f;
-        tap.pattern = 0.0f;
-        tap.delaySamples = juce::jmax (3.0f, tap.delaySamples);
+        mic.reset();
+        mic.active = false;
     }
-
-    walls.reset();
-    rear.lpState = 0.0f;
-    capsule.reset();
 }
 
 //==============================================================================
@@ -179,14 +212,33 @@ void PhysicalCabinet::settle() noexcept
 
     auto next = current;
 
-    next.distanceCm = approach (current.distanceCm, target.distanceCm);
-    next.offsetXCm = approach (current.offsetXCm, target.offsetXCm);
-    next.offsetYCm = approach (current.offsetYCm, target.offsetYCm);
-    next.angleDegrees = approach (current.angleDegrees, target.angleDegrees);
     next.driveDb = approach (current.driveDb, target.driveDb);
     next.roomMix = approach (current.roomMix, target.roomMix);
     next.roomSize = approach (current.roomSize, target.roomSize);
     next.roomDamping = approach (current.roomDamping, target.roomDamping);
+    next.cabX = approach (current.cabX, target.cabX);
+    next.cabY = approach (current.cabY, target.cabY);
+    next.cabAngleDegrees = approach (current.cabAngleDegrees, target.cabAngleDegrees);
+
+    for (int i = 0; i < CabinetSettings::maxMics; ++i)
+    {
+        const auto& from = current.mics[(size_t) i];
+        const auto& to = target.mics[(size_t) i];
+        auto& out = next.mics[(size_t) i];
+
+        out.distanceCm = approach (from.distanceCm, to.distanceCm);
+        out.offsetXCm = approach (from.offsetXCm, to.offsetXCm);
+        out.offsetYCm = approach (from.offsetYCm, to.offsetYCm);
+        out.angleDegrees = approach (from.angleDegrees, to.angleDegrees);
+        out.levelDb = approach (from.levelDb, to.levelDb);
+
+        // Not walked. A microphone is switched on and off, its polarity is flipped, and a
+        // model is changed when it is off, all at once: the gain that makes a switch
+        // audible is ramped per sample, and a model that is off has nothing to hear.
+        out.enabled = to.enabled;
+        out.invert = to.invert;
+        out.model = to.model;
+    }
 
     if (next == current)
     {
@@ -196,28 +248,53 @@ void PhysicalCabinet::settle() noexcept
 
     using juce::exactlyEqual;
 
-    const auto capsuleMoved = ! exactlyEqual (next.distanceCm, current.distanceCm);
+    std::array<bool, CabinetSettings::maxMics> modelMoved {}, capsuleMoved {}, geometryMoved {};
 
-    const auto offsetMoved = ! exactlyEqual (next.offsetXCm, current.offsetXCm)
-                          || ! exactlyEqual (next.offsetYCm, current.offsetYCm);
+    for (int i = 0; i < CabinetSettings::maxMics; ++i)
+    {
+        const auto& from = current.mics[(size_t) i];
+        const auto& out = next.mics[(size_t) i];
 
-    const auto geometryMoved = capsuleMoved || offsetMoved
-                            || ! exactlyEqual (next.angleDegrees, current.angleDegrees);
+        modelMoved[(size_t) i] = from.model != out.model;
+        capsuleMoved[(size_t) i] = ! exactlyEqual (out.distanceCm, from.distanceCm);
 
-    // Everything the room is built from, and only that: the room's own geometry, where
-    // the cabinet stands in it, and where the capsule is. Rebuilding it is the one
-    // expensive thing the model does, so a drive knob must not drag it along.
-    const auto roomMoved = offsetMoved
+        const auto offsetMoved = ! exactlyEqual (out.offsetXCm, from.offsetXCm)
+                              || ! exactlyEqual (out.offsetYCm, from.offsetYCm);
+
+        geometryMoved[(size_t) i] = capsuleMoved[(size_t) i] || offsetMoved
+                                 || ! exactlyEqual (out.angleDegrees, from.angleDegrees);
+    }
+
+    // Everything the room is built from, and only that: the room's own geometry, where the
+    // cabinet stands and which way it faces in it, and where the primary microphone is on
+    // the baffle, which the room microphone shares. Rebuilding it is the one expensive
+    // thing the model does, so a drive knob must not drag it along.
+    const auto primaryOffsetMoved = ! exactlyEqual (next.mics[0].offsetXCm, current.mics[0].offsetXCm)
+                                 || ! exactlyEqual (next.mics[0].offsetYCm, current.mics[0].offsetYCm);
+
+    const auto roomMoved = primaryOffsetMoved
                         || ! exactlyEqual (next.roomSize, current.roomSize)
-                        || ! exactlyEqual (next.roomDamping, current.roomDamping);
+                        || ! exactlyEqual (next.roomDamping, current.roomDamping)
+                        || ! exactlyEqual (next.cabX, current.cabX)
+                        || ! exactlyEqual (next.cabY, current.cabY)
+                        || ! exactlyEqual (next.cabAngleDegrees, current.cabAngleDegrees);
 
     current = next;
 
-    if (capsuleMoved)
-        rebuildCapsule();
+    for (int i = 0; i < CabinetSettings::maxMics; ++i)
+    {
+        if (modelMoved[(size_t) i])
+        {
+            rebuildMic (i);
+            continue;
+        }
 
-    if (geometryMoved)
-        rebuildGeometry();
+        if (capsuleMoved[(size_t) i])
+            rebuildMicCapsule (i);
+
+        if (geometryMoved[(size_t) i])
+            rebuildMicGeometry (i);
+    }
 
     if (roomMoved)
         rebuildRoom();
@@ -232,20 +309,12 @@ void PhysicalCabinet::snapGains() noexcept
 {
     driveGain = driveGainTarget;
     roomSend = roomSendTarget;
-    levelSmooth = levelCompensation;
-    capsule.snap();
-    walls.snap();
     room.snap();
-    rear.gain = rear.targetGain;
 
-    // The cones too: a rebuilt model fading in while its taps still swept from the old
-    // cabinet's delays to the new one's was a pitch glide underneath the fade.
-    for (auto& tap : coneTaps)
+    for (auto& mic : closeMics)
     {
-        tap.lpCoefficient = tap.targetLp;
-        tap.gain = tap.targetGain;
-        tap.pattern = tap.targetPattern;
-        tap.delaySamples = juce::jmax (3.0f, tap.targetDelay);
+        mic.snap();
+        mic.gain = mic.gainTarget;
     }
 }
 
@@ -253,22 +322,19 @@ void PhysicalCabinet::snapGains() noexcept
 void PhysicalCabinet::rebuild() noexcept
 {
     layout = current.effectiveLayout();
-    mic = &Physics::mics[(size_t) juce::jlimit (0, Physics::numMics - 1, current.mic)];
 
     rebuildMotors();
 
-    const auto& material = Physics::materials[(size_t) juce::jlimit (0, Physics::numMaterials - 1, current.material)];
-    const auto& reference = motors[(size_t) referenceMotor];
-    walls.build (material, layout, reference.boxCompliance(), sampleRate);
+    for (int i = 0; i < CabinetSettings::maxMics; ++i)
+        rebuildMic (i);
 
-    rebuildCapsule();
-    rebuildGeometry();
     rebuildRoom();
 
     // Normalise the model to something a bus can carry: a full-scale input a kilohertz
     // away from the cone should come out at roughly a third of full scale. The level
     // compensation then keeps that true wherever the microphone is put, which is what a
     // real engineer's preamp knob does while they move it.
+    const auto& reference = motors[(size_t) referenceMotor];
     const auto p = pressurePerVoltAtOneMetre (*reference.spec());
     outputScale = 0.35f / juce::jmax (1.0e-6f, p * Physics::voltsAtFullScale / referenceDistanceM);
     outputScale *= std::pow (10.0f, layout.levelTrimDb / 20.0f);
@@ -282,6 +348,24 @@ void PhysicalCabinet::updateDriveAndSend() noexcept
     // between a reflection and a close microphone is already in the room's tap gains.
     roomSendTarget = juce::jlimit (0.0f, 2.2f, 2.2f * std::pow (current.roomMix, 1.15f));
     driveGainTarget = Physics::voltsAtFullScale * std::pow (10.0f, current.driveDb / 20.0f);
+
+    updateMicGains();
+}
+
+void PhysicalCabinet::updateMicGains() noexcept
+{
+    for (int i = 0; i < CabinetSettings::maxMics; ++i)
+    {
+        const auto& settings = current.mics[(size_t) i];
+        auto& mic = closeMics[(size_t) i];
+
+        // The primary is always on; the others are on or silent, and the gain walks
+        // between the two in `process`.
+        const auto on = i == 0 || settings.enabled;
+        const auto level = std::pow (10.0f, settings.levelDb / 20.0f);
+
+        mic.gainTarget = on ? (settings.invert ? -level : level) : 0.0f;
+    }
 }
 
 void PhysicalCabinet::rebuildMotors() noexcept
@@ -312,23 +396,44 @@ void PhysicalCabinet::rebuildMotors() noexcept
     inputHighPass = Dsp::Biquad::highPass (7.0f, 0.7f, sampleRate);
 }
 
-void PhysicalCabinet::rebuildCapsule() noexcept
+void PhysicalCabinet::rebuildMic (int slot) noexcept
 {
-    capsule.build (*mic, current.distanceCm, sampleRate);
+    auto& mic = closeMics[(size_t) slot];
+
+    mic.spec = &Physics::mics[(size_t) clampMicModel (current.mics[(size_t) slot].model)];
+
+    const auto& material = Physics::materials[(size_t) juce::jlimit (0, Physics::numMaterials - 1, current.material)];
+    const auto& reference = motors[(size_t) referenceMotor];
+    mic.walls.build (material, layout, reference.boxCompliance(), sampleRate);
+
+    rebuildMicCapsule (slot);
+    rebuildMicGeometry (slot);
+}
+
+void PhysicalCabinet::rebuildMicCapsule (int slot) noexcept
+{
+    auto& mic = closeMics[(size_t) slot];
+    mic.capsule.build (*mic.spec, current.mics[(size_t) slot].distanceCm, sampleRate);
 }
 
 void PhysicalCabinet::rebuildRoom() noexcept
 {
     // Rebuilt with the size control rather than only with the model, so the walls, the
     // reflections and the RT60 move with the picture, which is drawn from the same room.
-    room.build ({ current.roomSize, current.roomDamping, current.roomPlacement,
-                  current.microphoneOffset(), mic->polar });
+    // The cabinet is placed in the room, and the room microphone stands on its axis.
+    room.build ({ current.roomSize, current.roomDamping,
+                  current.cabX, current.cabY, current.cabAngleDegrees,
+                  layout.widthM, layout.depthM,
+                  current.microphoneOffset (0), closeMics[0].spec->polar });
 }
 
-void PhysicalCabinet::rebuildGeometry() noexcept
+void PhysicalCabinet::rebuildMicGeometry (int slot) noexcept
 {
-    const auto offset = current.microphoneOffset();
-    const auto angle = juce::degreesToRadians (juce::jlimit (-70.0f, 70.0f, current.angleDegrees));
+    auto& mic = closeMics[(size_t) slot];
+    const auto& settings = current.mics[(size_t) slot];
+
+    const auto offset = current.microphoneOffset (slot);
+    const auto angle = juce::degreesToRadians (juce::jlimit (-70.0f, 70.0f, settings.angleDegrees));
 
     // Which way the capsule faces. At zero it faces the baffle, which is where it is in
     // every photograph of a close-miked cabinet.
@@ -339,10 +444,10 @@ void PhysicalCabinet::rebuildGeometry() noexcept
     // cloth included. What the geometry needs is the air between the baffle and the
     // capsule, so the grille comes back off -- floored at half a centimetre, because a
     // capsule touching the cloth is as close as the geometry is allowed to get.
-    const auto depth = juce::jmax (0.005f, current.distanceCm * 0.01f - layout.grilleDepthM);
-    const auto polar = juce::jlimit (0.0f, 1.0f, mic->polar);
+    const auto depth = juce::jmax (0.005f, settings.distanceCm * 0.01f - layout.grilleDepthM);
+    const auto polar = juce::jlimit (0.0f, 1.0f, mic.spec->polar);
 
-    walls.setCapsuleDepth (depth, sampleRate);
+    mic.walls.setCapsuleDepth (depth, sampleRate);
 
     // The back of the cone, when the back is off, has to come round the box to reach a
     // capsule in front of it: back through the chamber, out of the hole, round the side
@@ -352,23 +457,23 @@ void PhysicalCabinet::rebuildGeometry() noexcept
     const auto openness = juce::jlimit (0.0f, 1.0f, layout.openBack);
     const auto rearPath = layout.depthM + 0.5f * layout.widthM + depth;
 
-    rear.delaySamples = juce::jlimit (1.0f, (float) motors[0].ringSize() * 0.5f,
-                                      rearPath / Physics::speedOfSound * (float) sampleRate);
+    mic.rear.delaySamples = juce::jlimit (1.0f, (float) motors[0].ringSize() * 0.5f,
+                                          rearPath / Physics::speedOfSound * (float) sampleRate);
 
     // 1/r, like every other path in this model, times how open the hole is, times what
     // the capsule's back is worth: a cardioid rejects what arrives from behind it, and
     // an omnidirectional condenser does not.
-    rear.targetGain = current.openBack
-                    ? (1.0f / juce::jmax (0.05f, rearPath)) * openness * (1.0f - 0.6f * polar)
-                    : 0.0f;
+    mic.rear.targetGain = current.openBack
+                        ? (1.0f / juce::jmax (0.05f, rearPath)) * openness * (1.0f - 0.6f * polar)
+                        : 0.0f;
 
-    rear.lpCoefficient = Dsp::onePoleCoefficient (1200.0f, sampleRate);
+    mic.rear.lpCoefficient = Dsp::onePoleCoefficient (1200.0f, sampleRate);
 
     auto totalGain = 0.0f;
 
     for (int d = 0; d < maxCones; ++d)
     {
-        auto& tap = coneTaps[(size_t) d];
+        auto& tap = mic.taps[(size_t) d];
 
         if (d >= activeCones)
         {
@@ -410,17 +515,17 @@ void PhysicalCabinet::rebuildGeometry() noexcept
     // 1/r, so the *balance* the microphone hears is the physical one; this is only the
     // overall makeup, from the sum of what is arriving rather than from the nearest cone
     // -- a microphone pulled back off a 4x12 hears four cones instead of one.
-    levelCompensation = juce::jlimit (0.08f, 14.0f, 1.0f / juce::jmax (1.0e-4f, totalGain * 0.05f));
+    mic.levelCompensation = juce::jlimit (0.08f, 14.0f, 1.0f / juce::jmax (1.0e-4f, totalGain * 0.05f));
 }
 
 //==============================================================================
-inline float PhysicalCabinet::readCones (const Dsp::Ramps& ramps) noexcept
+float PhysicalCabinet::readCones (CloseMic& mic, const Dsp::Ramps& ramps) noexcept
 {
     auto sum = 0.0f;
 
     for (int d = 0; d < activeCones; ++d)
     {
-        auto& tap = coneTaps[(size_t) d];
+        auto& tap = mic.taps[(size_t) d];
 
         tap.delaySamples += ramps.delay * (tap.targetDelay - tap.delaySamples);
         tap.gain += ramps.gain * (tap.targetGain - tap.gain);
@@ -440,6 +545,31 @@ inline float PhysicalCabinet::readCones (const Dsp::Ramps& ramps) noexcept
     return sum;
 }
 
+float PhysicalCabinet::capture (CloseMic& mic, float chamberPressure, const Dsp::Ramps& ramps) noexcept
+{
+    auto microphone = readCones (mic, ramps);
+    microphone = mic.walls.addTo (microphone, chamberPressure);
+
+    //----------------------------------------------------------------------
+    // The back of the cone, when the back is off: the same signal, read a whole delay
+    // later from the same rings, after the chamber and the hole have taken the top off.
+    mic.rear.gain += ramps.gain * (mic.rear.targetGain - mic.rear.gain);
+
+    if (mic.rear.gain > 1.0e-6f)
+    {
+        auto signal = 0.0f;
+
+        for (const auto& motor : motors)
+            if (motor.cones() > 0)
+                signal += motor.readRear (mic.rear.delaySamples) * ((float) motor.cones() / (float) totalCones);
+
+        mic.rear.lpState += mic.rear.lpCoefficient * (signal - mic.rear.lpState);
+        microphone -= mic.rear.lpState * mic.rear.gain;
+    }
+
+    return mic.capsule.process (microphone, ramps.drive);
+}
+
 void PhysicalCabinet::process (const float* input, float* left, float* right, int numSamples) noexcept
 {
     if (! settingsValid || numSamples <= 0)
@@ -456,6 +586,8 @@ void PhysicalCabinet::process (const float* input, float* left, float* right, in
     const auto ramps = Dsp::Ramps::forRate (sampleRate);
     auto peak = 0.0f;
 
+    auto& primary = closeMics[0];
+
     for (int n = 0; n < numSamples; ++n)
     {
         // A model change fades to silence, swaps, and comes back.
@@ -471,7 +603,6 @@ void PhysicalCabinet::process (const float* input, float* left, float* right, in
 
         driveGain += ramps.drive * (driveGainTarget - driveGain);
         roomSend += ramps.drive * (roomSendTarget - roomSend);
-        levelSmooth += ramps.level * (levelCompensation - levelSmooth);
 
         //----------------------------------------------------------------------
         // The power amp, a capacitor stopping DC, and the coil. A NaN or an infinity from
@@ -494,29 +625,13 @@ void PhysicalCabinet::process (const float* input, float* left, float* right, in
             chamberPressure += motor.boxPressure() * ((float) motor.cones() / (float) totalCones);
         }
 
-        auto microphone = readCones (ramps);
-        microphone = walls.addTo (microphone, chamberPressure);
-
         //----------------------------------------------------------------------
-        // The back of the cone, when the back is off: the same signal, read a whole delay
-        // later from the same rings, after the chamber and the hole have taken the top off.
-        rear.gain += ramps.gain * (rear.targetGain - rear.gain);
+        // The primary microphone. The room listens to it, so it is what the room is fed.
+        primary.levelSmooth += ramps.level * (primary.levelCompensation - primary.levelSmooth);
+        primary.gain += ramps.gain * (primary.gainTarget - primary.gain);
 
-        if (rear.gain > 1.0e-6f)
-        {
-            auto signal = 0.0f;
+        const auto microphone = capture (primary, chamberPressure, ramps);
 
-            for (const auto& motor : motors)
-                if (motor.cones() > 0)
-                    signal += motor.readRear (rear.delaySamples) * ((float) motor.cones() / (float) totalCones);
-
-            rear.lpState += rear.lpCoefficient * (signal - rear.lpState);
-            microphone -= rear.lpState * rear.gain;
-        }
-
-        microphone = capsule.process (microphone, ramps.drive);
-
-        //----------------------------------------------------------------------
         // Smoothstep rather than a straight line: a linear fade starts and stops with a
         // corner in its slope, and a corner in a gain is a small click on its own.
         const auto fadeCurve = fadeGain * fadeGain * (3.0f - 2.0f * fadeGain);
@@ -526,14 +641,54 @@ void PhysicalCabinet::process (const float* input, float* left, float* right, in
         // its delay lines and play it back at full gain a loop length later.
         const auto late = room.process (microphone * fadeCurve, ramps);
 
-        const auto gain = outputScale * levelSmooth * fadeCurve;
-        const auto diffuse = capsule.diffuseFactor();
+        const auto gain = outputScale * primary.levelSmooth * fadeCurve;
+        const auto diffuse = primary.capsule.diffuseFactor();
+
+        // The primary's level and polarity, applied to its own capsule. At the default
+        // they are exactly one, and the sum below is the sum it always was.
+        const auto direct = microphone * primary.gain;
 
         // One microphone in one place: the direct sound and every distinct reflection are
         // where they are, in both channels. What is allowed to differ is the diffuse tail,
         // which in a real room arrives from everywhere at once.
-        left[n] = (microphone + roomSend * (late.early + diffuse * late.lateLeft)) * gain;
-        right[n] = (microphone + roomSend * (late.early + diffuse * late.lateRight)) * gain;
+        left[n] = (direct + roomSend * (late.early + diffuse * late.lateLeft)) * gain;
+        right[n] = (direct + roomSend * (late.early + diffuse * late.lateRight)) * gain;
+
+        //----------------------------------------------------------------------
+        // The other close microphones, each added beside the primary. One that is off, and
+        // whose gain has ramped to nothing, costs nothing: it is not run at all until it is
+        // switched on again, and then it starts from its targets rather than from the state
+        // it was left in.
+        for (int i = 1; i < CabinetSettings::maxMics; ++i)
+        {
+            auto& mic = closeMics[(size_t) i];
+
+            mic.gain += ramps.gain * (mic.gainTarget - mic.gain);
+
+            if (mic.gainTarget == 0.0f && std::abs (mic.gain) < 1.0e-6f)
+                mic.gain = 0.0f;
+
+            if (mic.gainTarget == 0.0f && mic.gain == 0.0f)
+            {
+                mic.active = false;
+                continue;
+            }
+
+            if (! mic.active)
+            {
+                mic.reset();
+                mic.snap();
+                mic.active = true;
+            }
+
+            mic.levelSmooth += ramps.level * (mic.levelCompensation - mic.levelSmooth);
+
+            const auto signal = capture (mic, chamberPressure, ramps);
+            const auto term = signal * mic.gain * (outputScale * mic.levelSmooth * fadeCurve);
+
+            left[n] += term;
+            right[n] += term;
+        }
     }
 
     const auto previous = excursion.load (std::memory_order_relaxed);

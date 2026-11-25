@@ -76,4 +76,25 @@ namespace Ui
         text (g, label, row, mono (8.0f), Theme::phLabel());
         text (g, value, row, mono (9.5f), valueColour, juce::Justification::centredRight);
     }
+
+    PresentationScope::PresentationScope (juce::Graphics& g, juce::Rectangle<float> bounds, float scale, float alpha)
+        : graphics (g), layer (alpha < 1.0f)
+    {
+        g.saveState();
+        g.reduceClipRegion (bounds.getSmallestIntegerContainer());
+
+        if (scale != 1.0f)
+            g.addTransform (juce::AffineTransform::scale (scale, scale, bounds.getCentreX(), bounds.getCentreY()));
+
+        if (layer)
+            g.beginTransparencyLayer (juce::jlimit (0.0f, 1.0f, alpha));
+    }
+
+    PresentationScope::~PresentationScope()
+    {
+        if (layer)
+            graphics.endTransparencyLayer();
+
+        graphics.restoreState();
+    }
 }

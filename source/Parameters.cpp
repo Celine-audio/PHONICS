@@ -1,5 +1,6 @@
 #include "Parameters.h"
 
+#include "dsp/CabinetSettings.h"
 #include "physics/Physics.h"
 
 namespace Parameters
@@ -124,6 +125,8 @@ namespace Parameters
             })
             .withValueFromStringFunction ([] (const juce::String& t) { return t.getFloatValue(); });
 
+        const juce::NormalisableRange<float> proportionRange { 0.0f, 1.0f, 0.001f };
+
         const auto proportion = juce::AudioParameterFloatAttributes()
             .withStringFromValueFunction ([] (float v, int) { return juce::String (juce::roundToInt (v * 100.0f)) + "%"; })
             .withValueFromStringFunction ([] (const juce::String& t) { return t.getFloatValue() * 0.01f; });
@@ -156,16 +159,84 @@ namespace Parameters
                                 juce::NormalisableRange<float> { -60.0f, 60.0f, 0.5f },
                                 0.0f, degrees));
 
+        layout.add (floatParam (ParamID::physLevel1, "Mic 1 Level",
+                                juce::NormalisableRange<float> { -30.0f, 6.0f, 0.1f },
+                                0.0f, decibels()));
+        layout.add (boolParam (ParamID::physInvert1, "Mic 1 Invert", false));
+
+        // Microphones 2 to 4. Off until they are turned on, and each one starts somewhere
+        // useful on the cabinet: the second on the top right cone of a 4x12 at ten
+        // centimetres, the third centred at twenty, the fourth on the bottom left at five.
+        {
+            struct Defaults { bool on; int model; float distance; float x; float y; };
+
+            static constexpr std::array<Defaults, 3> defaults {{
+                { false, 1, 10.0f,  18.5f,  18.5f },
+                { false, 2, 20.0f,   0.0f,   0.0f },
+                { false, 4,  5.0f, -18.5f, -18.5f }
+            }};
+
+            for (int slot = 1; slot < CabinetSettings::maxMics; ++slot)
+            {
+                const auto& ids = ParamID::mic[(size_t) slot];
+                const auto& d = defaults[(size_t) slot - 1];
+                const auto name = "Mic " + juce::String (slot + 1);
+
+                layout.add (boolParam (ids.enabled, name + " On", d.on));
+
+                {
+                    juce::StringArray choices;
+
+                    for (const auto* micName : Physics::micNames)
+                        choices.add (micName);
+
+                    layout.add (std::make_unique<juce::AudioParameterChoice> (
+                        juce::ParameterID { ids.model, 1 }, name, choices, d.model));
+                }
+
+                layout.add (floatParam (ids.distance, name + " Distance",
+                                        frequencyRange (3.0f, 32.0f, 6.0f), d.distance, distanceInCentimetres));
+
+                layout.add (floatParam (ids.offsetX, name + " X",
+                                        juce::NormalisableRange<float> { -40.0f, 40.0f, 0.1f },
+                                        d.x, centimetres));
+
+                layout.add (floatParam (ids.offsetY, name + " Y",
+                                        juce::NormalisableRange<float> { -60.0f, 60.0f, 0.1f },
+                                        d.y, centimetres));
+
+                layout.add (floatParam (ids.angle, name + " Angle",
+                                        juce::NormalisableRange<float> { -60.0f, 60.0f, 0.5f },
+                                        0.0f, degrees));
+
+                layout.add (floatParam (ids.level, name + " Level",
+                                        juce::NormalisableRange<float> { -30.0f, 6.0f, 0.1f },
+                                        0.0f, decibels()));
+
+                layout.add (boolParam (ids.invert, name + " Invert", false));
+            }
+        }
+
         layout.add (floatParam (ParamID::physDrive, "Amp Drive",
                                 juce::NormalisableRange<float> { -18.0f, 18.0f, 0.1f },
                                 0.0f, decibels()));
-
-        const juce::NormalisableRange<float> proportionRange { 0.0f, 1.0f, 0.001f };
 
         layout.add (floatParam (ParamID::physRoomMix, "Room", proportionRange, 0.35f, proportion));
         layout.add (floatParam (ParamID::physRoomSize, "Room Size", proportionRange, 0.45f, proportion));
         layout.add (floatParam (ParamID::physRoomDamping, "Room Damping", proportionRange, 0.4f, proportion));
 
+        // Where the cabinet stands in the room. A fraction of the free floor on each axis, so
+        // it stays inside the room whatever size the room control makes it. Continuous.
+        layout.add (floatParam (ParamID::physCabX, "Cabinet X",
+                                proportionRange, 0.5f, proportion));
+        layout.add (floatParam (ParamID::physCabY, "Cabinet Y",
+                                proportionRange, 0.0f, proportion));
+        layout.add (floatParam (ParamID::physCabAngle, "Cabinet Angle",
+                                juce::NormalisableRange<float> { -90.0f, 90.0f, 0.5f }, 0.0f, degrees));
+
+        // A preset chooser: setting it moves the cabinet to the place the name says (see
+        // PluginProcessor::applyPlacementPreset). The model reads the three controls above,
+        // not this one; it is kept so that a session that saved it still loads.
         {
             juce::StringArray choices;
 

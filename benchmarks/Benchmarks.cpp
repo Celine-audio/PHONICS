@@ -132,9 +132,27 @@ TEST_CASE ("Physical model performance")
         meter.measure (measure);
     };
 
+    // The same cabinet with the other three microphones switched on, at the default places.
+    // Each one is its own capsule and its own cone reads; the motors are shared, so this
+    // is what a microphone costs on top of the first.
+    selectCabinet (3);
+    setParameter (ParamID::mic[1].enabled, 1.0f);
+    setParameter (ParamID::mic[2].enabled, 1.0f);
+    setParameter (ParamID::mic[3].enabled, 1.0f);
+    settle();
+
+    BENCHMARK_ADVANCED ("processBlock, physics 4x12, four mics")
+    (Catch::Benchmark::Chronometer meter)
+    {
+        meter.measure (measure);
+    };
+
+    setParameter (ParamID::mic[1].enabled, 0.0f);
+    setParameter (ParamID::mic[2].enabled, 0.0f);
+    setParameter (ParamID::mic[3].enabled, 0.0f);
+
     // Not a cheaper path -- the room is still solved, it is only mixed out -- but it
     // says how much of the number above is the room rather than the cones.
-    selectCabinet (3);
     setParameter (ParamID::physRoomMix, 0.0f);
     settle();
 

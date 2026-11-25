@@ -17,11 +17,19 @@ something to go and read. The same goes for SPACE and AURA, the other two siblin
 the one property worth protecting: the moment a measurement is pasted into this path it
 becomes a profiler with extra steps, and the reason to have it is gone.
 
-**Where a choice and the house disagree, the house wins.** The toolbar is the kit's 45px
-band, the horizontal sliders are AURA's dimensions, and the output trim sits in AURA's
-column on the right. These plugins are used one after the other on the same signal; a
-control that is the same control should not be in a different place, or a different
+**Where a *place or size* and the house disagree, the house wins.** The toolbar is the
+kit's 45px band, the horizontal sliders are AURA's dimensions, and the output trim sits in
+AURA's column on the right. These plugins are used one after the other on the same signal;
+a control that is the same control should not be in a different place, or a different
 size, in each.
+
+**The look is PHONICS's own, not the house's** — the user's decision. Neutral greys,
+square corners, Inter labels, JetBrains Mono numbers, the accent only for what is selected
+or being touched, and that look reaches the kit's own windows (About, Theme), every popup,
+field and tooltip. It is carried by three things: PHONICS's values for the kit's shared
+colour roles (`CELINE_PLUGIN_SHARED_ROLE_VALUES` in `source/PluginThemeRoles.h`), its
+faces and corner radius (`source/PluginHouseOverrides.h`, read by the kit's
+`HouseOverrides.h`), and `source/ui/PluginLookAndFeel`.
 
 `RESEARCH.md` is the bibliography the model was built from — loudspeaker physics,
 microphone emulation, room reflections. Read the relevant part before changing a formula.
@@ -45,6 +53,11 @@ cmake --build cmake-build-debug
 ```bash
 ./cmake-build-release/Benchmarks
 ```
+
+**Until the kit's identity hook is committed and `modules/CelineUI` is pinned to it,
+build against the shared checkout:** `cmake -B cmake-build-ui -G Ninja
+-DCMAKE_BUILD_TYPE=Debug -DCELINE_UI_DIR="../CelineUI"`. Against the old pin PHONICS still
+compiles, but wears the house colours and Jura in the kit's windows.
 
 Release builds go in `cmake-build-release`. `ctest --test-dir cmake-build-debug`
 runs tests and benchmarks together.
@@ -78,7 +91,10 @@ to override; the option is cached, so a build folder keeps the answer it was fir
 | Bypass | `source/plugin/BypassCrossfade` |
 | A cabinet as data | `Physics::CabinetLayout` in `physics/CabinetLayout.h`; `layoutFor` turns a preset into one, `constrain` holds one to the builder's rules |
 | The page | `source/ui/PhysicsPanel` — mic and room on the left, the cabinet on the right |
-| The room picture and the mic drag | `source/ui/RoomView` |
+| The four close-mic slots: on/off, model chooser, level, polarity | `source/ui/MicStrip` |
+| CLOSE view: the baffle, the mics dragged over it, the side profile | `source/ui/CloseView` |
+| ROOM view: the room, the cabinet dragged and turned, the animation | `source/ui/RoomView` |
+| PHONICS's look for menus, fields, buttons and the kit's windows | `source/ui/PluginLookAndFeel`, `source/PluginHouseOverrides.h` |
 | The cab builder | `source/ui/CabBuilder` |
 | Small controls, fonts | `source/ui/Controls`, `source/ui/Style` |
 | The window | `source/PluginEditor` — toolbar and a canvas scaled as a whole; layout and wiring only |
@@ -191,20 +207,33 @@ Two halves, because miking and building are separate jobs: **MIC & ROOM** on the
 667, scaled as a whole (`PluginEditor::resized`), so every position in `source/ui` is a
 pixel of the design and nothing re-lays itself out.
 
-`RoomView` is the room in isometric — floor, the two walls the corner leaves visible, the
-cabinet at `RoomSpec::positionX/Y`, the close microphone off its cone and the room
-microphone out on the floor where `Room::buildReflections` puts it (`Room::microphoneDistance`, which the picture reads too). The room comes from
-`Physics::roomFor`, which is what the tail is built from, so the picture cannot disagree
-with the sound; the projection is fitted to the room's own eight corners. **The inset at
-its top left is the control**: the cabinet's front, cones at their positions, and the
-capsule dragged across it.
+The left half has **two views**, switched by CLOSE | ROOM beside its title and moved
+between with a 0.3 s zoom (`PhysicsPanel::setMode`; both views draw through
+`Ui::PresentationScope`, clipped to the pane). The mode is page state, not a parameter.
+
+- **CLOSE** (`CloseView`) is the baffle, large, cones at their positions, with every
+  close mic that is on as a numbered capsule dragged over it; beside it a side profile
+  shows each mic at its distance and angle, and the selected mic's readouts.
+- **ROOM** (`RoomView`) is the room in isometric, fitted to its own eight corners. The
+  cabinet stands where `Physics::placeCabinet` puts it, turned by its yaw; it is dragged
+  across the floor (through `Physics::placementAt`, the inverse) and turned by the round
+  handle on its axis. The room mic is drawn at `Room::roomMicrophonePosition`, the
+  function the model itself places it with, so the picture cannot disagree with the
+  sound. Close mics are drawn but not editable here. While this view is showing, a
+  `VBlankAttachment` animates wavefronts leaving the cabinet's front and pulses along the
+  six first-order reflection paths; it is released whenever the view is hidden.
+
+Above both, `MicStrip` holds the four close-mic slots; clicking one selects it, and the
+dials under the pane follow the mode — in CLOSE they edit the selected mic, in ROOM the
+room and the cabinet's place in it.
 
 The look is the plugin's own (`PluginThemeRoles.h`): neutral greys, square corners, the
 house accent only for what is selected or being touched, Inter (embedded, `assets/inter`)
 for labels and the kit's JetBrains Mono for every number.
 
 **The names are families, not badges** (`MicSpec::name` next to `inspiredBy`): *Dynamic 1
-· SM57*. The microphone row groups them DYN, RBN, CND; the speaker picker says which
+· SM57*. Each slot's chooser is a menu grouped DYNAMIC, RIBBON, CONDENSER (from
+`MicSpec::kind`); the speaker picker says which
 speaker each model's numbers were taken from.
 
 ### The cab builder
@@ -242,17 +271,30 @@ unless the model has it.
 
 Nobody close-mics a room, so the room is not fed from the close microphone's position: it
 is a **second microphone 1.2 to 2.5 metres out**, tied to the room-size control, and its
-share is the ROOM knob. What it hears is
+share is the ROOM knob. It stands on the **cabinet's axis**, in front of it however the
+cabinet is turned, kept 0.3 m inside the walls, and it hears the primary close mic's
+capsule (mic 1), before that mic's own level and polarity. What it hears is
 
 - **image-source early reflections** — up to 24 taps inside 120 ms, each with the wall's
-  absorption, the extra path length, and the room microphone's polar response at that
-  angle, so a cardioid in a corner is not an omni in a corner; then
+  absorption, the extra path length, the room microphone's polar response at that angle
+  (so a cardioid in a corner is not an omni in a corner), and the **cabinet's own
+  directivity**: the direction each ray left the cabinet in is folded back from its image,
+  and a ray that left towards the back is a third quieter and duller. That is what turning
+  the cabinet to a wall changes. Note the room mic is on the axis: turn the cabinet to a
+  near wall and that wall's reflection reaches a cardioid room mic from behind; then
 - **a diffuse tail** — eight delay lines in a Hadamard feedback matrix, line lengths
   mutually prime and ramped rather than jumped when the size changes, damping that takes
   the top off as the tail decays, and a DC blocker so the feedback cannot walk. Its
   reverberation time is Sabine's, from the room's volume and the absorption the damping
   control implies, which is what makes the readout in the panel the truth rather than a
   label.
+
+**Where the cabinet stands** is `physCabX`, `physCabY` (fractions of the free floor, so
+it stays inside any room size, 0.15 m off every wall) and `physCabAngle` (−90° to 90°),
+all continuous. Corner, Wall and Free are presets that set those three
+(`PluginProcessor::applyPlacementPreset`); `physRoomPlacement` survives only as the
+preset's index, and a session saved before placement existed takes its position from it
+(`setStateInformation`).
 
 SPACE was considered as a placeholder here and deliberately not used. It is an IR reverb:
 putting it in this path would have put a captured room inside the one plugin whose entire
@@ -292,11 +334,24 @@ else — distance, position, angle, drive, the room's size, damping and mix — 
 **Non-finite input is refused at the door** (`PhysicalCabinet::process`). The model is
 feedback from end to end, so one NaN let in would be every sample out for good.
 
-**Changing cabinet snaps the microphone back onto the first cone** (`PluginProcessor::
-timerCallback`, message thread, once per change and never on the first tick, which is
-what keeps a restored session from having its microphone moved). Switching between a
-preset and the built cabinet counts as a change. Inside the builder, moving the speaker
-the capsule is over moves the capsule with it (`setCustomLayout`). The offsets are
+### Several close microphones
+
+Up to four (`CabinetSettings::maxMics`). Mic 1 is the primary: always on, the room hears
+it, and its parameters are the original single-mic IDs so old sessions load. Mics 2–4 add
+an on switch; every mic has model, distance, X, Y, angle, level and polarity
+(`ParamID::mic[slot]`). Each mic is a `CloseMic` in the engine — its own cone taps, rear
+path, walls read and capsule — over the **shared** motors, box and room, so a mic costs
+its taps and capsule, not another cabinet. A mic that is off and has faded out is not run
+at all. Changing the model of a mic that is on is structural (the whole model fades);
+everything else is walked. With only mic 1 on, the output is bit-identical to the
+single-mic model, which keeps mic 1's output expression shape exactly (see "The hot loop").
+
+**Changing cabinet snaps the microphones back onto the cones** — mic *n* onto cone
+*n* mod the cone count (`PluginProcessor::timerCallback`, message thread, once per
+change and never on the first tick, which is what keeps a restored session from having its
+microphones moved). Switching between a preset and the built cabinet counts as a change.
+Inside the builder, moving a speaker that a mic which is on is over moves that mic with it
+(`setCustomLayout`). The offsets are
 centimetres from the baffle's centre, and a 1x12's centre is not a 4x12's — without the
 snap, changing cabinet would leave the capsule pointed at a join between two cones.
 `setStateInformation` raises `cabinetRestored`, so a host that restores a session after
@@ -317,6 +372,10 @@ Measured on the release build, 48 kHz, 512-sample blocks, from
 | 4x12 | 193 µs | 1.8% |
 | 6x10 | 207 µs | 1.9% |
 | 8x10 | 223 µs | 2.1% |
+
+A later session (2026-11-25, its own neighbours only) measured one mic on a 4x12 at about
+73 µs and four mics at about 140 µs: each extra close mic costs roughly a third of the
+whole one-mic model.
 
 An earlier session, while this was still a tab of GALLERY, measured its four convolved
 cabinets at 501 µs against 166 µs for the 1x12, so the model is
@@ -372,8 +431,9 @@ The shape of it, in four files:
   file's keys and the editor's rows are all generated from it. A plugin's own colours go
   in **`source/PluginThemeRoles.h`** and its accessors in **`PluginTheme.h`**, which
   `Theme.h` includes inside the namespace so a plugin's colour reads exactly like
-  `Theme::chrome()`. PHONICS has none of its own yet; both files are there, empty,
-  because the kit includes them.
+  `Theme::chrome()`. PHONICS's are the `ph*` greys the page is drawn in, and the same file
+  gives PHONICS's own shipped values for the kit's shared roles
+  (`CELINE_PLUGIN_SHARED_ROLE_VALUES`), which is how the kit's windows wear its look.
 - **`CelineUI/ThemePalette.h/.cpp`** — the colours in force, the `.celthm` reader and writer,
   and a `ChangeBroadcaster` so a change reaches every open window. One per process, in a
   function-local static: a palette at namespace scope could be read by a look and feel

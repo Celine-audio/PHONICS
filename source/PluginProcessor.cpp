@@ -2,6 +2,7 @@
 
 #include "PluginEditor.h"
 #include "plugin/LayoutState.h"
+#include "physics/Physics.h"
 
 //==============================================================================
 PluginProcessor::PluginProcessor()
@@ -169,14 +170,23 @@ void PluginProcessor::timerCallback()
 
     const auto layout = custom ? getCustomLayout() : Physics::layoutFor (cabinet);
 
+    // Every microphone, on or off: a microphone switched on later should stand where the
+    // cabinet put it, not where the last one left it.
     if (layout.count > 0)
-        moveMicrophoneTo (layout.drivers[0].x, layout.drivers[0].y);
+    {
+        for (int slot = 0; slot < CabinetSettings::maxMics; ++slot)
+        {
+            const auto& cone = layout.drivers[(size_t) (slot % layout.count)];
+            moveMicrophoneTo (slot, cone.x, cone.y);
+        }
+    }
 }
 
-void PluginProcessor::moveMicrophoneTo (float xMetres, float yMetres)
+void PluginProcessor::moveMicrophoneTo (int slot, float xMetres, float yMetres)
 {
-    setParameterAsGesture (apvts, ParamID::physOffsetX, xMetres * 100.0f);
-    setParameterAsGesture (apvts, ParamID::physOffsetY, yMetres * 100.0f);
+    const auto& ids = ParamID::mic[(size_t) slot];
+    setParameterAsGesture (apvts, ids.offsetX, xMetres * 100.0f);
+    setParameterAsGesture (apvts, ids.offsetY, yMetres * 100.0f);
 }
 
 //==============================================================================
@@ -192,27 +202,33 @@ void PluginProcessor::setCustomLayout (const Physics::CabinetLayout& requested)
     // live tree here: a host may be copying that tree on another thread right now.
     builtCabinet.publish (layout);
 
-    // A microphone over a cone that has moved goes with it. Only while the built cabinet
-    // is the one being heard: moving a speaker in a box nobody is listening to is no
-    // reason to move the microphone on the one they are.
+    // A microphone over a cone that has moved goes with it, each one that is on on its
+    // own. Only while the built cabinet is the one being heard: moving a speaker in a box
+    // nobody is listening to is no reason to move the microphones on the one they are.
     if (! controls.customSelected())
         return;
 
-    const auto micX = controls.micXMetres();
-    const auto micY = controls.micYMetres();
-
-    for (int i = 0; i < juce::jmin (previous.count, layout.count); ++i)
+    for (int slot = 0; slot < CabinetSettings::maxMics; ++slot)
     {
-        const auto& before = previous.drivers[(size_t) i];
-        const auto& after = layout.drivers[(size_t) i];
+        if (! controls.micEnabled (slot))
+            continue;
 
-        const auto wasOverThisCone = std::abs (micX - before.x) < 0.01f && std::abs (micY - before.y) < 0.01f;
-        const auto coneMoved = ! juce::exactlyEqual (before.x, after.x) || ! juce::exactlyEqual (before.y, after.y);
+        const auto micX = controls.micXMetres (slot);
+        const auto micY = controls.micYMetres (slot);
 
-        if (wasOverThisCone && coneMoved)
+        for (int i = 0; i < juce::jmin (previous.count, layout.count); ++i)
         {
-            moveMicrophoneTo (micX + after.x - before.x, micY + after.y - before.y);
-            break;
+            const auto& before = previous.drivers[(size_t) i];
+            const auto& after = layout.drivers[(size_t) i];
+
+            const auto wasOverThisCone = std::abs (micX - before.x) < 0.01f && std::abs (micY - before.y) < 0.01f;
+            const auto coneMoved = ! juce::exactlyEqual (before.x, after.x) || ! juce::exactlyEqual (before.y, after.y);
+
+            if (wasOverThisCone && coneMoved)
+            {
+                moveMicrophoneTo (slot, micX + after.x - before.x, micY + after.y - before.y);
+                break;
+            }
         }
     }
 }
@@ -221,6 +237,17 @@ void PluginProcessor::startCustomFromPreset()
 {
     setCustomLayout (Physics::layoutFor (controls.presetCabinet()));
     setParameterAsGesture (apvts, ParamID::physCustom, 1.0f);
+}
+
+void PluginProcessor::applyPlacementPreset (int index)
+{
+    const auto chosen = juce::jlimit (0, Physics::numPlacements - 1, index);
+    const auto& preset = Physics::placementPresets[(size_t) chosen];
+
+    setParameterAsGesture (apvts, ParamID::physRoomPlacement, (float) chosen);
+    setParameterAsGesture (apvts, ParamID::physCabX, preset.x);
+    setParameterAsGesture (apvts, ParamID::physCabY, preset.y);
+    setParameterAsGesture (apvts, ParamID::physCabAngle, preset.angleDegrees);
 }
 
 //==============================================================================
@@ -251,7 +278,23 @@ void PluginProcessor::setStateInformation (const void* data, int sizeInBytes)
     if (xml == nullptr || ! xml->hasTagName (apvts.state.getType()))
         return;
 
-    apvts.replaceState (juce::ValueTree::fromXml (*xml));
+    const auto incoming = juce::ValueTree::fromXml (*xml);
+    const auto hasCabinetPlace = incoming.getChildWithProperty ("id", ParamID::physCabX).isValid();
+
+    apvts.replaceState (incoming);
+
+    // A session saved before the cabinet could be placed anywhere carries only the
+    // placement chooser. The cabinet takes the place that chooser named, so the session
+    // sounds as it did. Read after the replace, so it is the value the session restored.
+    if (! hasCabinetPlace)
+    {
+        const auto chosen = juce::roundToInt (apvts.getRawParameterValue (ParamID::physRoomPlacement)->load());
+        const auto& preset = Physics::placementPresets[(size_t) juce::jlimit (0, Physics::numPlacements - 1, chosen)];
+
+        setParameterAsGesture (apvts, ParamID::physCabX, preset.x);
+        setParameterAsGesture (apvts, ParamID::physCabY, preset.y);
+        setParameterAsGesture (apvts, ParamID::physCabAngle, preset.angleDegrees);
+    }
 
     // A session saved before the builder existed: the builder starts on its preset.
     builtCabinet.publish (LayoutState::read (apvts.state)

@@ -32,8 +32,8 @@ namespace
     {
         PhysicalCabinet::Settings settings;
         settings.cabinet = cabinetIndex;
-        settings.mic = micIndex;
-        settings.distanceCm = 7.0f;
+        settings.mics[0].model = micIndex;
+        settings.mics[0].distanceCm = 7.0f;
         settings.roomMix = 0.0f;
         return settings;
     }
@@ -103,8 +103,8 @@ TEST_CASE ("Physics: the response of every cabinet and microphone")
     for (int cabinet = 0; cabinet < Physics::numCabinets; ++cabinet)
     {
         auto settings = settingsFor (cabinet, 0);
-        settings.offsetXCm = Physics::cabinets[(size_t) cabinet].positions[0].x * 100.0f;
-        settings.offsetYCm = Physics::cabinets[(size_t) cabinet].positions[0].y * 100.0f;
+        settings.mics[0].offsetXCm = Physics::cabinets[(size_t) cabinet].positions[0].x * 100.0f;
+        settings.mics[0].offsetYCm = Physics::cabinets[(size_t) cabinet].positions[0].y * 100.0f;
 
         const auto response = responseDb (settings, points);
 
@@ -201,8 +201,8 @@ TEST_CASE ("Physics: every cabinet comes out at the same level")
         const auto& spec = Physics::cabinets[(size_t) cabinet];
 
         auto settings = settingsFor (cabinet, 0);
-        settings.offsetXCm = spec.positions[0].x * 100.0f;
-        settings.offsetYCm = spec.positions[0].y * 100.0f;
+        settings.mics[0].offsetXCm = spec.positions[0].x * 100.0f;
+        settings.mics[0].offsetYCm = spec.positions[0].y * 100.0f;
 
         PhysicalCabinet engine;
         engine.prepare (rate);
@@ -327,11 +327,11 @@ TEST_CASE ("Physics: moving the microphone changes what it hears")
     // one kilohertz, and a tilt measured against that reads as "less proximity" at the
     // far setting rather than as less proximity.
     auto closeSettings = settingsFor (1, 0);
-    closeSettings.distanceCm = 4.0f;
-    closeSettings.offsetXCm = -18.5f;
+    closeSettings.mics[0].distanceCm = 4.0f;
+    closeSettings.mics[0].offsetXCm = -18.5f;
 
     auto farSettings = closeSettings;
-    farSettings.distanceCm = 12.0f;
+    farSettings.mics[0].distanceCm = 12.0f;
 
     const auto points = octavePoints();
     const auto a = responseDb (closeSettings, points);

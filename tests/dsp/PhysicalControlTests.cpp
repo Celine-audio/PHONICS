@@ -117,8 +117,8 @@ TEST_CASE ("A continuous physics control does not click", "[physics][controls]")
     // running, so nothing can hide behind a control that happens not to reach it.
     auto base = PhysicalCabinet::Settings {};
     base.cabinet = 3;
-    base.mic = 0;
-    base.distanceCm = 7.0f;
+    base.mics[0].model = 0;
+    base.mics[0].distanceCm = 7.0f;
     base.roomMix = 0.35f;
 
     const auto check = [] (const char* name, Result result)
@@ -128,10 +128,10 @@ TEST_CASE ("A continuous physics control does not click", "[physics][controls]")
     };
 
     check ("drive", stepControl (base, [] (auto& s) { s.driveDb = 9.0f; }));
-    check ("distance", stepControl (base, [] (auto& s) { s.distanceCm = 20.0f; }));
-    check ("offsetX", stepControl (base, [] (auto& s) { s.offsetXCm = 9.0f; }));
-    check ("offsetY", stepControl (base, [] (auto& s) { s.offsetYCm = -9.0f; }));
-    check ("angle", stepControl (base, [] (auto& s) { s.angleDegrees = 40.0f; }));
+    check ("distance", stepControl (base, [] (auto& s) { s.mics[0].distanceCm = 20.0f; }));
+    check ("offsetX", stepControl (base, [] (auto& s) { s.mics[0].offsetXCm = 9.0f; }));
+    check ("offsetY", stepControl (base, [] (auto& s) { s.mics[0].offsetYCm = -9.0f; }));
+    check ("angle", stepControl (base, [] (auto& s) { s.mics[0].angleDegrees = 40.0f; }));
     check ("roomMix", stepControl (base, [] (auto& s) { s.roomMix = 1.0f; }));
     check ("roomSize", stepControl (base, [] (auto& s) { s.roomSize = 0.95f; }));
     check ("roomDamping", stepControl (base, [] (auto& s) { s.roomDamping = 0.9f; }));
@@ -144,8 +144,8 @@ TEST_CASE ("Changing cabinet or capsule is faded, not stepped", "[physics][contr
     // to be measurable; it is not allowed to be a step in the waveform.
     auto base = PhysicalCabinet::Settings {};
     base.cabinet = 3;
-    base.mic = 0;
-    base.distanceCm = 7.0f;
+    base.mics[0].model = 0;
+    base.mics[0].distanceCm = 7.0f;
     base.roomMix = 0.35f;
 
     const auto check = [] (const char* name, Result result)
@@ -154,12 +154,12 @@ TEST_CASE ("Changing cabinet or capsule is faded, not stepped", "[physics][contr
         CHECK (result.after < result.before * 8.0f + 1.0e-4f);
     };
 
-    check ("mic", stepControl (base, [] (auto& s) { s.mic = 1; }));
+    check ("mic", stepControl (base, [] (auto& s) { s.mics[0].model = 1; }));
     check ("cabinet", stepControl (base, [] (auto& s) { s.cabinet = 0; }));
 
     for (int cabinet = 0; cabinet < Physics::numCabinets; ++cabinet)
         check ("cabinet sweep", stepControl (base, [cabinet] (auto& s) { s.cabinet = cabinet; }));
 
     for (int mic = 0; mic < Physics::numMics; ++mic)
-        check ("mic sweep", stepControl (base, [mic] (auto& s) { s.mic = mic; }));
+        check ("mic sweep", stepControl (base, [mic] (auto& s) { s.mics[0].model = mic; }));
 }

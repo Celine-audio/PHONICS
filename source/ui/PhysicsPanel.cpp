@@ -6,11 +6,6 @@ namespace
 {
     const juce::String dot = juce::String::fromUTF8 ("\xc2\xb7");
 
-    // The microphones by family, in the order the menu lists them: the table's index of
-    // each, and the family's prefix on the row.
-    const std::array<std::vector<int>, 3> micFamilies { { { 0, 4 }, { 1 }, { 2, 3, 5, 6, 7, 8 } } };
-    const std::array<const char*, 3> familyPrefixes { "DYN", "RBN", "CND" };
-
     /** "Birch plywood" is BIRCH and "Solid pine" is PINE: the word that names the wood. */
     juce::String materialLabel (const char* name)
     {
@@ -37,47 +32,60 @@ namespace
 PhysicsPanel::PhysicsPanel (PluginProcessor& p)
     : processorRef (p)
 {
-    buildMicChoices();
-    buildCabinetControls();
+    modeChoice.setOptions ({ "CLOSE", "ROOM" });
+    modeChoice.setStyle (false, 9.5f);
+    modeChoice.setTitle ("View");
+    modeChoice.setTooltip ("Close: the cabinet's front, with the microphones on it. Room: the room they stand in.");
+    modeChoice.setSelected (0);
+    modeChoice.onSelect = [this] (int index) { setMode (index == 1 ? Mode::room : Mode::close); };
+    addAndMakeVisible (modeChoice);
 
+    // The microphone strip: each edit is a parameter, bracketed as a gesture where it is a drag.
+    micStrip.onSelected = [this] (int slot) { selectMic (slot); };
+    micStrip.onEnabled = [this] (int slot, bool on)
+    {
+        setParameter (ParamID::mic[(size_t) slot].enabled, on ? 1.0f : 0.0f);
+    };
+    micStrip.onModel = [this] (int slot, int model) { setParameter (ParamID::mic[(size_t) slot].model, (float) model); };
+    micStrip.onInvert = [this] (int slot, bool invert) { setParameter (ParamID::mic[(size_t) slot].invert, invert ? 1.0f : 0.0f); };
+    micStrip.onLevelGesture = [this] (int slot, bool begin) { setGesture (ParamID::mic[(size_t) slot].level, begin); };
+    micStrip.onLevel = [this] (int slot, float db) { setParameter (ParamID::mic[(size_t) slot].level, db); };
+    addAndMakeVisible (micStrip);
+
+    closeView.onSelected = [this] (int slot) { selectMic (slot); };
+    closeView.onMoveGesture = [this] (int slot, bool begin)
+    {
+        setGesture (ParamID::mic[(size_t) slot].offsetX, begin);
+        setGesture (ParamID::mic[(size_t) slot].offsetY, begin);
+    };
+    closeView.onMoved = [this] (int slot, float xCm, float yCm)
+    {
+        setParameter (ParamID::mic[(size_t) slot].offsetX, xCm);
+        setParameter (ParamID::mic[(size_t) slot].offsetY, yCm);
+    };
+    addAndMakeVisible (closeView);
+
+    room.onCabinetMoved = [this] (float x, float y)
+    {
+        setParameter (ParamID::physCabX, x);
+        setParameter (ParamID::physCabY, y);
+    };
+    room.onCabinetTurned = [this] (float degrees) { setParameter (ParamID::physCabAngle, degrees); };
+    room.onDragGesture = [this] (bool begin)
+    {
+        for (const auto* id : { ParamID::physCabX, ParamID::physCabY, ParamID::physCabAngle })
+            setGesture (id, begin);
+    };
+    room.onPlacementChosen = [this] (int index) { processorRef.applyPlacementPreset (index); };
     addAndMakeVisible (room);
-    room.onMicrophoneMoved = [this] (float x, float y)
-    {
-        setParameter (ParamID::physOffsetX, x);
-        setParameter (ParamID::physOffsetY, y);
-    };
-    room.onDragStarted = [this]
-    {
-        for (const auto* id : { ParamID::physOffsetX, ParamID::physOffsetY })
-            processorRef.getAPVTS().getParameter (id)->beginChangeGesture();
-    };
-    room.onDragEnded = [this]
-    {
-        for (const auto* id : { ParamID::physOffsetX, ParamID::physOffsetY })
-            processorRef.getAPVTS().getParameter (id)->endChangeGesture();
-    };
-    room.onPlacementChosen = [this] (int index) { setParameter (ParamID::physRoomPlacement, (float) index); };
 
-    auto& state = processorRef.getAPVTS();
-    const auto oneDecimal = [] (float v) { return juce::String (v, 1); };
-
-    dials[0] = std::make_unique<CompactDial> (state, ParamID::physDistance, "DISTANCE");
-    dials[1] = std::make_unique<CompactDial> (state, ParamID::physOffsetX, "MIC X");
-    dials[2] = std::make_unique<CompactDial> (state, ParamID::physOffsetY, "MIC Y");
-    dials[3] = std::make_unique<CompactDial> (state, ParamID::physAngle, "ANGLE");
-    dials[4] = std::make_unique<CompactDial> (state, ParamID::physRoomMix, "ROOM");
-    dials[5] = std::make_unique<CompactDial> (state, ParamID::physRoomSize, "SIZE");
-    dials[6] = std::make_unique<CompactDial> (state, ParamID::physRoomDamping, "DAMPING");
-    dials[7] = std::make_unique<CompactDial> (state, ParamID::physDrive, "DRIVE");
-
-    for (auto i : { 0, 1, 2 })
-        dials[(size_t) i]->format = oneDecimal;
-
-    dials[3]->format = [] (float v) { return juce::String (juce::roundToInt (v)) + juce::String::fromUTF8 ("\xc2\xb0"); };
-    dials[7]->format = oneDecimal;
-
+    // The dials are created here and bound by updateDials, to whatever view and microphone
+    // the page is showing.
     for (auto& dial : dials)
+    {
+        dial = std::make_unique<Ui::CompactDial>();
         addAndMakeVisible (*dial);
+    }
 
     addAndMakeVisible (builder);
     builder.onLayoutChanged = [this] (const Physics::CabinetLayout& next) { applyLayout (next); };
@@ -90,36 +98,203 @@ PhysicsPanel::PhysicsPanel (PluginProcessor& p)
     };
     builder.onHighlightChanged = [this] { repaint(); };
 
+    buildCabinetControls();
+
+    // The page opens on the close view; the room is there only when it is shown.
+    room.setVisible (false);
+
     setSize (designWidth, designHeight);
+    updateDials();
     refresh();
 }
 
 PhysicsPanel::~PhysicsPanel() = default;
 
-void PhysicsPanel::buildMicChoices()
+//==============================================================================
+void PhysicsPanel::setParameter (const char* parameterID, float value)
 {
-    for (size_t f = 0; f < micFamilies.size(); ++f)
+    if (parameterID == nullptr)
+        return;
+
+    if (auto* parameter = processorRef.getAPVTS().getParameter (parameterID))
+        parameter->setValueNotifyingHost (parameter->convertTo0to1 (value));
+}
+
+void PhysicsPanel::setGesture (const char* parameterID, bool begin)
+{
+    if (parameterID == nullptr)
+        return;
+
+    if (auto* parameter = processorRef.getAPVTS().getParameter (parameterID))
     {
-        auto& group = micGroups[f];
-        juce::StringArray labels, tips;
-
-        for (size_t k = 0; k < micFamilies[f].size(); ++k)
-        {
-            const auto& mic = Physics::mics[(size_t) micFamilies[f][k]];
-            labels.add (juce::String ((int) k + 1));
-            tips.add (juce::String (mic.name) + ", inspired by " + mic.inspiredBy);
-        }
-
-        group.setOptions (labels);
-        group.setOptionTooltips (tips);
-        group.setPrefix (familyPrefixes[f], 34);
-        group.setStyle (true, 12.0f);
-        group.setTitle (juce::String ("Microphone, ") + familyPrefixes[f]);
-        group.onSelect = [this, f] (int k) { setParameter (ParamID::physMic, (float) micFamilies[f][(size_t) k]); };
-        addAndMakeVisible (group);
+        if (begin)
+            parameter->beginChangeGesture();
+        else
+            parameter->endChangeGesture();
     }
 }
 
+void PhysicsPanel::selectMic (int slot)
+{
+    selectedMic = juce::jlimit (0, CabinetSettings::maxMics - 1, slot);
+    refresh();
+}
+
+void PhysicsPanel::updateDials()
+{
+    if (dialMode == mode && dialMic == selectedMic)
+        return;
+
+    dialMode = mode;
+    dialMic = selectedMic;
+
+    const auto& mic = ParamID::mic[(size_t) selectedMic];
+    const auto oneDecimal = [] (float v) { return juce::String (v, 1); };
+    const auto degrees = [] (float v) { return juce::String (juce::roundToInt (v)) + juce::String::fromUTF8 ("\xc2\xb0"); };
+
+    struct Spec
+    {
+        const char* id;
+        const char* name;
+        std::function<juce::String (float)> format;
+    };
+
+    // Seven cells each. Close: the selected microphone first, then the drive and the room.
+    // Room: the room, then the cabinet's place in it, then the drive.
+    const auto specs = mode == Mode::close
+        ? std::array<Spec, 7> {{ { mic.distance, "DISTANCE", oneDecimal },
+                                  { mic.offsetX, "MIC X", oneDecimal },
+                                  { mic.offsetY, "MIC Y", oneDecimal },
+                                  { mic.angle, "ANGLE", degrees },
+                                  { mic.level, "LEVEL", oneDecimal },
+                                  { ParamID::physDrive, "DRIVE", oneDecimal },
+                                  { ParamID::physRoomMix, "ROOM", nullptr } }}
+        : std::array<Spec, 7> {{ { ParamID::physRoomMix, "ROOM", nullptr },
+                                  { ParamID::physRoomSize, "SIZE", nullptr },
+                                  { ParamID::physRoomDamping, "DAMPING", nullptr },
+                                  { ParamID::physCabX, "CAB X", nullptr },
+                                  { ParamID::physCabY, "CAB Y", nullptr },
+                                  { ParamID::physCabAngle, "CAB ANGLE", degrees },
+                                  { ParamID::physDrive, "DRIVE", oneDecimal } }};
+
+    for (size_t i = 0; i < dials.size(); ++i)
+        if (dials[i]->getBoundParameterID() != specs[i].id)
+            dials[i]->bind (processorRef.getAPVTS(), specs[i].id, specs[i].name, specs[i].format);
+}
+
+//==============================================================================
+void PhysicsPanel::setMode (Mode next, bool animate)
+{
+    if (next == mode)
+        return;
+
+    mode = next;
+    modeChoice.setSelected (mode == Mode::room ? 1 : 0);
+    updateDials();
+
+    target = mode == Mode::room ? 1.0f : 0.0f;
+
+    if (! animate)
+    {
+        sweep.reset();
+        progress = target;
+        lastStep = -1.0;
+        finishTransition();
+        return;
+    }
+
+    // Both views are on the page for the length of the move: the one leaving shrinks and
+    // fades, the one arriving grows into place. Neither takes clicks until it has landed.
+    closeView.setVisible (true);
+    room.setVisible (true);
+    closeView.setInterceptsMouseClicks (false, false);
+    room.setInterceptsMouseClicks (false, false);
+
+    lastStep = -1.0;
+
+    if (sweep == nullptr)
+    {
+        // The callback reaches the page through a safe pointer, so a page that is deleted
+        // while the move runs is not called.
+        juce::Component::SafePointer<PhysicsPanel> safe (this);
+        sweep = std::make_unique<juce::VBlankAttachment> (this, [safe] (double seconds)
+        {
+            if (safe != nullptr)
+                safe->onSweepFrame (seconds);
+        });
+    }
+
+    applyTransition();
+}
+
+void PhysicsPanel::onSweepFrame (double seconds)
+{
+    stepTransition (seconds);
+
+    // The attachment is released once the move has landed. Not from inside its own callback:
+    // it is released on the next message, after the callback has returned.
+    if (juce::exactlyEqual (progress, target) && sweep != nullptr)
+    {
+        juce::Component::SafePointer<PhysicsPanel> safe (this);
+        juce::MessageManager::callAsync ([safe]
+        {
+            if (safe != nullptr)
+                safe->sweep.reset();
+        });
+    }
+}
+
+void PhysicsPanel::stepTransition (double seconds)
+{
+    constexpr double transitionSeconds = 0.3;
+
+    if (lastStep < 0.0)
+        lastStep = seconds;
+
+    // A frame that was late by more than a quarter of a second is not stepped over in one go.
+    const auto elapsed = juce::jlimit (0.0, 0.25, seconds - lastStep);
+    lastStep = seconds;
+
+    const auto step = (float) (elapsed / transitionSeconds);
+    progress = progress < target ? juce::jmin (target, progress + step) : juce::jmax (target, progress - step);
+
+    if (juce::exactlyEqual (progress, target))
+    {
+        lastStep = -1.0;
+        finishTransition();
+    }
+    else
+    {
+        applyTransition();
+    }
+}
+
+void PhysicsPanel::applyTransition()
+{
+    // Smoothstep: the move starts and lands gently rather than at a constant speed.
+    const auto e = progress * progress * (3.0f - 2.0f * progress);
+
+    // The view leaving shrinks into the pane's middle and fades; the one arriving grows out
+    // of it. Each is drawn clipped to the pane, so nothing crosses onto the cabinet half.
+    closeView.setPresentation (1.0f - 0.25f * e, 1.0f - e);
+    room.setPresentation (1.25f - 0.25f * e, e);
+}
+
+void PhysicsPanel::finishTransition()
+{
+    // The view that is showing is drawn as it always is; the other is taken off the page, so
+    // it neither paints nor runs its animation.
+    closeView.setPresentation (1.0f, 1.0f);
+    room.setPresentation (1.0f, 1.0f);
+
+    closeView.setVisible (mode == Mode::close);
+    room.setVisible (mode == Mode::room);
+
+    closeView.setInterceptsMouseClicks (true, true);
+    room.setInterceptsMouseClicks (true, true);
+}
+
+//==============================================================================
 void PhysicsPanel::buildCabinetControls()
 {
     presetButton.painter = [this] (juce::Graphics& g, juce::Rectangle<float> area, bool hovered, bool down)
@@ -262,24 +437,16 @@ void PhysicsPanel::buildCabinetControls()
 //==============================================================================
 void PhysicsPanel::resized()
 {
-    // A: the microphone row, three families at the design's shares.
-    {
-        auto row = juce::Rectangle<int> (left, 48, half, rowHeight);
-        const auto usable = (float) (half - 16);
-        const std::array<float, 3> shares { 2.0f / 9.0f, 1.0f / 9.0f, 6.0f / 9.0f };
+    // The title row's right end: the view switch, the width of the right strip.
+    modeChoice.setBounds (left + half - 132, 4, 132, 20);
 
-        for (size_t f = 0; f < 3; ++f)
-        {
-            micGroups[f].setBounds (row.removeFromLeft (f == 2 ? row.getWidth() : juce::roundToInt (usable * shares[f])));
-            row.removeFromLeft (8);
-        }
-    }
-
+    micStrip.setBounds (left, 48, half, rowHeight);
+    closeView.setBounds (left, 92, CloseView::designWidth, CloseView::designHeight);
     room.setBounds (left, 92, RoomView::designWidth, RoomView::designHeight);
 
     {
         constexpr int gap = 2;
-        const auto width = (half - gap * 7) / 8.0f;
+        const auto width = (float) (half - gap * ((int) dials.size() - 1)) / (float) dials.size();
 
         for (size_t i = 0; i < dials.size(); ++i)
         {
@@ -330,17 +497,6 @@ void PhysicsPanel::resized()
 }
 
 //==============================================================================
-float PhysicsPanel::parameterValue (const char* parameterID) const
-{
-    return processorRef.getAPVTS().getRawParameterValue (parameterID)->load();
-}
-
-void PhysicsPanel::setParameter (const char* parameterID, float value)
-{
-    if (auto* parameter = processorRef.getAPVTS().getParameter (parameterID))
-        parameter->setValueNotifyingHost (parameter->convertTo0to1 (value));
-}
-
 void PhysicsPanel::applyLayout (Physics::CabinetLayout next)
 {
     if (! settings.customLayout)
@@ -451,15 +607,11 @@ void PhysicsPanel::refresh()
         builder.setPaletteSize (paletteSize);
     }
 
-    for (size_t f = 0; f < micFamilies.size(); ++f)
-    {
-        const auto& family = micFamilies[f];
-        const auto found = std::find (family.begin(), family.end(), settings.mic);
-        micGroups[f].setSelected (found == family.end() ? -1 : (int) std::distance (family.begin(), found));
-    }
-
+    micStrip.setState (settings, selectedMic);
+    closeView.setState (settings, layout, selectedMic);
     room.setState (settings, layout, { processorRef.getPhysics().getRoomReverbSeconds(),
                                        processorRef.getPhysics().getReflectionCount() });
+    updateDials();
 
     widthField.setValue (layout.widthM * 100.0f);
     heightField.setValue (layout.heightM * 100.0f);
@@ -505,12 +657,11 @@ void PhysicsPanel::paint (juce::Graphics& g)
     const auto note = spaced (bold (9.0f), 1.2f);
 
     text (g, "MIC & ROOM", { (float) left, 8.0f, (float) half, 14.0f }, sectionTitle, Theme::phInk());
-    text (g, "WHERE THE MICROPHONES ARE", { (float) left, 8.0f, (float) half, 14.0f }, sectionNote, Theme::phIndex(),
-          juce::Justification::centredRight);
+    drawTitle (g, { (float) left, 30.0f, (float) half, 12.0f }, "MICROPHONES");
 
-    const auto& mic = Physics::mics[(size_t) juce::jlimit (0, Physics::numMics - 1, settings.mic)];
-    drawTitle (g, { (float) left, 30.0f, (float) half, 12.0f }, "MICROPHONE");
-    text (g, (juce::String (mic.name) + " " + dot + " " + mic.inspiredBy).toUpperCase(),
+    const auto& chosen = settings.mics[(size_t) selectedMic];
+    text (g, "SELECTED " + dot + " MIC " + juce::String (selectedMic + 1) + " " + dot + " "
+                 + Ui::Mics::menuLabel (chosen.model).toUpperCase(),
           { (float) left, 30.0f, (float) half, 12.0f }, note, Theme::phDim(), juce::Justification::centredRight);
 
     g.setColour (Theme::phRule());

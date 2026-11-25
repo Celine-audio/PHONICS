@@ -4,6 +4,7 @@
 
 #include <juce_audio_processors/juce_audio_processors.h>
 
+#include <array>
 #include <atomic>
 
 /**
@@ -29,29 +30,48 @@ public:
     bool customSelected() const noexcept { return custom->load() > 0.5f; }
     int presetCabinet() const noexcept { return (int) cabinet->load(); }
 
-    /** The microphone's offset on the baffle as the parameters hold it, in metres. */
-    float micXMetres() const noexcept { return offsetX->load() * 0.01f; }
-    float micYMetres() const noexcept { return offsetY->load() * 0.01f; }
+    /** Whether a close microphone is on. The primary, slot 0, is always on. */
+    bool micEnabled (int slot) const noexcept
+    {
+        const auto& controls = mics[(size_t) slot];
+        return slot == 0 || controls.enabled->load() > 0.5f;
+    }
+
+    /** A close microphone's offset on the baffle as the parameters hold it, in metres. */
+    float micXMetres (int slot) const noexcept { return mics[(size_t) slot].offsetX->load() * 0.01f; }
+    float micYMetres (int slot) const noexcept { return mics[(size_t) slot].offsetY->load() * 0.01f; }
 
 private:
+    /** The raw values of one close microphone's controls. */
+    struct MicControls
+    {
+        std::atomic<float>* enabled = nullptr;   // nullptr for the primary
+        std::atomic<float>* model = nullptr;
+        std::atomic<float>* distance = nullptr;
+        std::atomic<float>* offsetX = nullptr;
+        std::atomic<float>* offsetY = nullptr;
+        std::atomic<float>* angle = nullptr;
+        std::atomic<float>* level = nullptr;
+        std::atomic<float>* invert = nullptr;
+    };
+
     std::atomic<float>* bypass = nullptr;
     std::atomic<float>* outputGain = nullptr;
 
     std::atomic<float>* cabinet = nullptr;
     std::atomic<float>* custom = nullptr;
-    std::atomic<float>* mic = nullptr;
     std::atomic<float>* speaker = nullptr;
     std::atomic<float>* back = nullptr;
     std::atomic<float>* material = nullptr;
-    std::atomic<float>* distance = nullptr;
-    std::atomic<float>* offsetX = nullptr;
-    std::atomic<float>* offsetY = nullptr;
-    std::atomic<float>* angle = nullptr;
     std::atomic<float>* drive = nullptr;
     std::atomic<float>* roomMix = nullptr;
     std::atomic<float>* roomSize = nullptr;
     std::atomic<float>* roomDamping = nullptr;
-    std::atomic<float>* placement = nullptr;
+    std::atomic<float>* cabX = nullptr;
+    std::atomic<float>* cabY = nullptr;
+    std::atomic<float>* cabAngle = nullptr;
+
+    std::array<MicControls, CabinetSettings::maxMics> mics {};
 };
 
 /** Moves a parameter as one gesture, so a host writing automation records the move as

@@ -46,4 +46,26 @@ namespace Ui
 
     /** The design's mono values are upper-case: "7.0 CM", "0.34 S". */
     inline juce::String upper (const juce::String& s) { return s.toUpperCase(); }
+
+    /** Draws a view at a scale about its centre and at an opacity, while it moves between two
+        places on the page, and keeps everything inside its own bounds.
+
+        This is done in paint rather than with a component transform, because a transformed
+        component is not clipped to where it was: a view grown by a quarter to draw the room
+        larger painted over the cabinet beside it. Here the clip is set first, to the pane,
+        and the scale is added after it. Restores the graphics context when it goes out of
+        scope. */
+    class PresentationScope
+    {
+    public:
+        PresentationScope (juce::Graphics&, juce::Rectangle<float> bounds, float scale, float alpha);
+        ~PresentationScope();
+
+        PresentationScope (const PresentationScope&) = delete;
+        PresentationScope& operator= (const PresentationScope&) = delete;
+
+    private:
+        juce::Graphics& graphics;
+        bool layer;
+    };
 }

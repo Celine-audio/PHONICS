@@ -2,6 +2,8 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include <array>
+
 #include <atomic>
 #include <cmath>
 #include <cstdlib>
@@ -219,7 +221,24 @@ TEST_CASE ("The audio thread never reaches the allocator", "[realtime]")
         auto* drive = fixture.plugin.getAPVTS().getRawParameterValue (ParamID::physDrive);
         auto* roomSize = fixture.plugin.getAPVTS().getRawParameterValue (ParamID::physRoomSize);
         auto* roomMix = fixture.plugin.getAPVTS().getRawParameterValue (ParamID::physRoomMix);
-        auto* placement = fixture.plugin.getAPVTS().getRawParameterValue (ParamID::physRoomPlacement);
+        auto* cabX = fixture.plugin.getAPVTS().getRawParameterValue (ParamID::physCabX);
+        auto* cabY = fixture.plugin.getAPVTS().getRawParameterValue (ParamID::physCabY);
+        auto* cabAngle = fixture.plugin.getAPVTS().getRawParameterValue (ParamID::physCabAngle);
+
+        // The second to fourth microphones, each one switched on and off, moved, flipped
+        // and levelled while the others are running.
+        std::array<std::atomic<float>*, 3> micOn {}, micOffsetX {}, micOffsetY {}, micLevel {}, micInvert {};
+
+        for (int slot = 1; slot < CabinetSettings::maxMics; ++slot)
+        {
+            const auto& ids = ParamID::mic[(size_t) slot];
+            const auto i = (size_t) slot - 1;
+            micOn[i] = fixture.plugin.getAPVTS().getRawParameterValue (ids.enabled);
+            micOffsetX[i] = fixture.plugin.getAPVTS().getRawParameterValue (ids.offsetX);
+            micOffsetY[i] = fixture.plugin.getAPVTS().getRawParameterValue (ids.offsetY);
+            micLevel[i] = fixture.plugin.getAPVTS().getRawParameterValue (ids.level);
+            micInvert[i] = fixture.plugin.getAPVTS().getRawParameterValue (ids.invert);
+        }
 
         // Every wall, every distance and both ends of the drive are walked through, so
         // the room is rebuilt from scratch and the cone is pushed into its nonlinear
@@ -234,9 +253,44 @@ TEST_CASE ("The audio thread never reaches the allocator", "[realtime]")
             drive->store (-12.0f + (float) i * 0.9f);
             roomSize->store (0.05f + 0.028f * (float) i);
             roomMix->store ((float) (i % 2));
-            placement->store ((float) (i % 3));
+
+            cabX->store (0.1f + 0.025f * (float) i);
+            cabY->store (0.5f - 0.015f * (float) i);
+            cabAngle->store (-80.0f + 5.0f * (float) i);
+
+            for (size_t m = 0; m < micOn.size(); ++m)
+            {
+                micOn[m]->store ((float) ((i + (int) m) % 2));
+                micOffsetX[m]->store (-30.0f + (float) i * 1.9f + (float) m);
+                micOffsetY[m]->store (20.0f - (float) i * 1.2f - (float) m);
+                micLevel[m]->store (-20.0f + (float) i * 0.8f);
+                micInvert[m]->store ((float) ((i + (int) m) % 3 == 0));
+            }
 
             run (1);
+        }
+
+        CHECK (watch.count() == 0);
+    }
+
+    SECTION ("while a close microphone's model is being switched")
+    {
+        // A microphone that is on cannot change model without the model fading, and a
+        // microphone that is off can. Both are on the audio thread, so both are watched.
+        run (32);
+
+        auto* micOn = fixture.plugin.getAPVTS().getRawParameterValue (ParamID::mic[1].enabled);
+        auto* micModel = fixture.plugin.getAPVTS().getRawParameterValue (ParamID::mic[1].model);
+        micOn->store (1.0f);
+        run (32);
+
+        const Watch watch;
+
+        for (int i = 0; i < 16; ++i)
+        {
+            micModel->store ((float) (i % Physics::numMics));
+            micOn->store ((float) (i % 2));
+            run (4);
         }
 
         CHECK (watch.count() == 0);

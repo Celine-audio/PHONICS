@@ -10,6 +10,12 @@ namespace
         jassert (value != nullptr);
         return value;
     }
+
+    /** The primary has no switch: its ID is null, and the pointer stays null. */
+    std::atomic<float>* rawOrNull (juce::AudioProcessorValueTreeState& apvts, const char* id)
+    {
+        return id != nullptr ? raw (apvts, id) : nullptr;
+    }
 }
 
 ModelControls::ModelControls (juce::AudioProcessorValueTreeState& apvts)
@@ -17,20 +23,31 @@ ModelControls::ModelControls (juce::AudioProcessorValueTreeState& apvts)
       outputGain (raw (apvts, ParamID::outputGain)),
       cabinet (raw (apvts, ParamID::physCabinet)),
       custom (raw (apvts, ParamID::physCustom)),
-      mic (raw (apvts, ParamID::physMic)),
       speaker (raw (apvts, ParamID::physSpeaker)),
       back (raw (apvts, ParamID::physBack)),
       material (raw (apvts, ParamID::physMaterial)),
-      distance (raw (apvts, ParamID::physDistance)),
-      offsetX (raw (apvts, ParamID::physOffsetX)),
-      offsetY (raw (apvts, ParamID::physOffsetY)),
-      angle (raw (apvts, ParamID::physAngle)),
       drive (raw (apvts, ParamID::physDrive)),
       roomMix (raw (apvts, ParamID::physRoomMix)),
       roomSize (raw (apvts, ParamID::physRoomSize)),
       roomDamping (raw (apvts, ParamID::physRoomDamping)),
-      placement (raw (apvts, ParamID::physRoomPlacement))
+      cabX (raw (apvts, ParamID::physCabX)),
+      cabY (raw (apvts, ParamID::physCabY)),
+      cabAngle (raw (apvts, ParamID::physCabAngle))
 {
+    for (int slot = 0; slot < CabinetSettings::maxMics; ++slot)
+    {
+        const auto& ids = ParamID::mic[(size_t) slot];
+        auto& controls = mics[(size_t) slot];
+
+        controls.enabled = rawOrNull (apvts, ids.enabled);
+        controls.model = raw (apvts, ids.model);
+        controls.distance = raw (apvts, ids.distance);
+        controls.offsetX = raw (apvts, ids.offsetX);
+        controls.offsetY = raw (apvts, ids.offsetY);
+        controls.angle = raw (apvts, ids.angle);
+        controls.level = raw (apvts, ids.level);
+        controls.invert = raw (apvts, ids.invert);
+    }
 }
 
 CabinetSettings ModelControls::read() const noexcept
@@ -39,20 +56,32 @@ CabinetSettings ModelControls::read() const noexcept
     settings.customLayout = customSelected();
 
     settings.cabinet = (int) cabinet->load();
-    settings.mic = (int) mic->load();
     settings.speaker = (int) speaker->load();
     settings.material = (int) material->load();
     settings.openBack = back->load() > 0.5f;
 
-    settings.distanceCm = distance->load();
-    settings.offsetXCm = offsetX->load();
-    settings.offsetYCm = offsetY->load();
-    settings.angleDegrees = angle->load();
+    for (int slot = 0; slot < CabinetSettings::maxMics; ++slot)
+    {
+        const auto& controls = mics[(size_t) slot];
+        auto& mic = settings.mics[(size_t) slot];
+
+        mic.enabled = micEnabled (slot);
+        mic.model = (int) controls.model->load();
+        mic.distanceCm = controls.distance->load();
+        mic.offsetXCm = controls.offsetX->load();
+        mic.offsetYCm = controls.offsetY->load();
+        mic.angleDegrees = controls.angle->load();
+        mic.levelDb = controls.level->load();
+        mic.invert = controls.invert->load() > 0.5f;
+    }
+
     settings.driveDb = drive->load();
     settings.roomMix = roomMix->load();
     settings.roomSize = roomSize->load();
     settings.roomDamping = roomDamping->load();
-    settings.roomPlacement = (int) placement->load();
+    settings.cabX = cabX->load();
+    settings.cabY = cabY->load();
+    settings.cabAngleDegrees = cabAngle->load();
 
     return settings;
 }

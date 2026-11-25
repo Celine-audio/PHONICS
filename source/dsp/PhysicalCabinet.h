@@ -13,7 +13,7 @@
 #include <atomic>
 
 /**
-    A speaker, a microphone and a room, as one signal path that runs in real time.
+    A speaker, up to four microphones and a room, as one signal path that runs in real time.
 
     This is the sound of the plugin. There is no impulse response anywhere in it and no
     captured curve: the input is the voltage a power amp puts across a voice coil, and
@@ -23,12 +23,14 @@
 
     `input x volts`
     -> the coil's circuit, the cone, the box and the port            (Motor, one per size)
-    -> per cone: 1/r, the capsule's polar response, a delay of r/c,
-       and the beaming of a cone heard off its axis                  (here: the cone taps)
+    -> per microphone, per cone: 1/r, the capsule's polar response,
+       a delay of r/c, and the beaming of a cone heard off its axis  (here: the cone taps)
     -> the box's walls, ringing                                      (CabinetWalls)
     -> the rear of the cone, when the back is off                    (here: the rear path)
     -> the capsule: proximity, low cut, resonance, body diffraction  (Capsule)
-    -> the room, as a second microphone a metre or two out           (Room)
+    -> the room, as a second microphone a metre or two out, fed from
+       the primary microphone                                        (Room)
+    -> each microphone's own level and polarity, summed             (here)
 
     This class owns none of the physics itself. What it owns is *time*: which settings are
     in force, the walk from those towards what the controls are asking for (`settle`), and
@@ -38,7 +40,14 @@
     **Why it is cheap.** All four cones of a 4x12 are the same driver driven by the same
     voltage, so they have the same motion; only their distances to the microphone differ.
     The motor is therefore integrated once and written into one delay line, and each cone
-    costs a fractional read, a gain and a filter (see CLAUDE.md, "What it costs").
+    costs a fractional read, a gain and a filter (see CLAUDE.md, "What it costs"). Every
+    microphone reads the same rings, so a second microphone costs its own cone reads and
+    its own capsule -- never another motor.
+
+    **Why the primary microphone is the one the room hears.** The room is a microphone
+    of its own, a metre or two out, and it is fed from what the primary close microphone
+    hears. The other microphones are added beside it: they are close microphones on the
+    same cabinet, and they do not change where the room is listening from.
 
     Everything is prepared on the message thread (`prepare`) or once per block
     (`setSettings`), and `process` only reads numbers it was handed. No allocation, no
@@ -78,7 +87,7 @@ public:
 
 private:
     //==============================================================================
-    /** One cone, as the capsule hears it: a read of its motor's ring at its own delay,
+    /** One cone, as a microphone hears it: a read of its motor's ring at its own delay,
         its own 1/r and polar gain, and a one-pole for how far off its axis it is heard. */
     struct ConeTap
     {
@@ -110,6 +119,44 @@ private:
     /** As many as the biggest cabinet in the table: an 8x10 is eight cones. */
     static constexpr int maxCones = Physics::maxLayoutDrivers;
 
+    /** One close microphone: the cones it hears, the back of the cone as it hears it, its
+        capsule and the walls it hears ringing, and its own level and polarity.
+
+        Everything here that depends on where the microphone is, or what it is, is per
+        microphone. What the microphones share -- the motors, the input filter and the
+        room -- is on `PhysicalCabinet`. */
+    struct CloseMic
+    {
+        const Physics::MicSpec* spec = &Physics::mics[0];
+
+        std::array<ConeTap, maxCones> taps {};
+        RearPath rear;
+        CabinetWalls walls;
+        Capsule capsule;
+
+        /** The preamp's makeup, which follows what this microphone is hearing so distance
+            is a tone control rather than a level one. */
+        float levelCompensation = 1.0f;
+        float levelSmooth = 1.0f;
+
+        /** The microphone's own gain: its level and polarity while it is on, zero while
+            it is off. The gain is what is ramped, so switching a microphone on or off is
+            a fade of a couple of milliseconds and not a step. */
+        float gain = 0.0f;
+        float gainTarget = 0.0f;
+
+        /** Whether this microphone's chain ran on the last sample. One that is switched on
+            starts from its targets and cleared states, not from wherever it was left. */
+        bool active = false;
+
+        /** Clears the running state of every part: the filters, the walls, the rear path
+            and the cones' filters. The coefficients and the targets are kept. */
+        void reset() noexcept;
+
+        /** Lands every walked value on its target, so nothing ramps from an old model. */
+        void snap() noexcept;
+    };
+
     //==============================================================================
     // Building. Each takes the settings in force (`current`) and derives what its part
     // of the chain runs on.
@@ -117,12 +164,18 @@ private:
     /** The whole model, for a structural change at silence or the first settings. */
     void rebuild() noexcept;
     void rebuildMotors() noexcept;
-    void rebuildGeometry() noexcept;
-    void rebuildCapsule() noexcept;
+
+    /** Everything a microphone's model decides, for one microphone: its capsule, its walls
+        and its geometry. */
+    void rebuildMic (int slot) noexcept;
+    void rebuildMicCapsule (int slot) noexcept;
+    void rebuildMicGeometry (int slot) noexcept;
+
     void rebuildRoom() noexcept;
 
-    /** The two gains that follow a control directly rather than through a rebuild. */
+    /** The gains that follow a control directly rather than through a rebuild. */
     void updateDriveAndSend() noexcept;
+    void updateMicGains() noexcept;
 
     /** The running state of every part, cleared; the coefficients are kept. */
     void resetModel() noexcept;
@@ -141,8 +194,13 @@ private:
     /** Walks `current` one control interval towards `target` and rebuilds what moved. */
     void settle() noexcept;
 
-    /** The cones and the rear of the cone, read out of the motors' rings. */
-    inline float readCones (const Dsp::Ramps&) noexcept;
+    /** The cones of one microphone, read out of the motors' rings. */
+    float readCones (CloseMic&, const Dsp::Ramps&) noexcept;
+
+    /** One microphone's capsule output for one sample: its cones, the walls, the rear of
+        the cone, and the capsule. The chamber pressure is what every microphone hears
+        from the same box. */
+    float capture (CloseMic&, float chamberPressure, const Dsp::Ramps&) noexcept;
 
     double sampleRate = 48000.0;
 
@@ -160,8 +218,8 @@ private:
     static constexpr int settleInterval = 32;
     int settleCounter = 0;
 
-    /** A change of cabinet or microphone cannot be interpolated, so the model is faded
-        out, rebuilt and faded back in. -1 down, +1 up, 0 at rest. */
+    /** A change of cabinet or microphone model cannot be interpolated, so the model is
+        faded out, rebuilt and faded back in. -1 down, +1 up, 0 at rest. */
     int fadeDirection = 0;
     float fadeGain = 1.0f;
 
@@ -172,11 +230,6 @@ private:
     float roomSend = 0.0f;
     float roomSendTarget = 0.0f;
 
-    /** The preamp's makeup, which follows what the microphone is hearing so distance is a
-        tone control rather than a level one. */
-    float levelCompensation = 1.0f;
-    float levelSmooth = 1.0f;
-
     /** What a full-scale input at a kilohertz, seven centimetres off the cone, is scaled
         to: about a third of full scale, times the cabinet's measured trim. */
     float outputScale = 0.35f;
@@ -186,7 +239,6 @@ private:
 
     /** The cabinet the model is running: a preset converted, or one built by hand. */
     Physics::CabinetLayout layout;
-    const Physics::MicSpec* mic = &Physics::mics[0];
 
     /** The power amp's coupling capacitor: nothing below seven hertz reaches the coil. */
     Dsp::Biquad inputHighPass;
@@ -196,13 +248,11 @@ private:
     /** The motor the output is normalised against: the size with the most cones. */
     int referenceMotor = Physics::size12;
     int totalCones = 1;
-
-    std::array<ConeTap, maxCones> coneTaps {};
     int activeCones = 1;
 
-    RearPath rear;
-    CabinetWalls walls;
-    Capsule capsule;
+    /** The microphones. Slot 0 is the primary and always runs; the others run while on. */
+    std::array<CloseMic, CabinetSettings::maxMics> closeMics {};
+
     Room room;
 
     std::atomic<float> excursion { 0.0f };

@@ -30,13 +30,18 @@
 class Room
 {
 public:
-    /** What the room is built from: the controls that shape it, and the close capsule's
-        offset on the baffle and its pattern, which the room microphone shares. */
+    /** What the room is built from: the controls that shape it, where the cabinet stands
+        in it and which way it faces, the footprint it stands with, and the primary close
+        capsule's offset on the baffle and its pattern, which the room microphone shares. */
     struct Shape
     {
         float size = 0.45f;
         float damping = 0.4f;
-        int placement = 1;
+        float cabX = 0.5f;
+        float cabY = 0.0f;
+        float cabAngleDegrees = 0.0f;
+        float cabWidthM = 0.78f;
+        float cabDepthM = 0.36f;
         Physics::Point2 micOffset;
         float micPolar = 0.5f;
     };
@@ -79,6 +84,25 @@ public:
     /** How high the cabinet's sound leaves from, metres off the floor: about where the
         middle of a cabinet standing on the floor is. */
     static constexpr float sourceHeightM = 0.38f;
+
+    /** A point in the room, metres from the left wall, the back wall and the floor. */
+    struct Point3
+    {
+        float x = 0.0f;
+        float y = 0.0f;
+        float z = 0.0f;
+    };
+
+    /** Where the cabinet's sound leaves from in `room`: over the cabinet's centre, at
+        `sourceHeightM`. The picture draws the cabinet's position from the same numbers. */
+    static Point3 sourcePosition (const Physics::RoomSpec& room) noexcept;
+
+    /** Where the room microphone stands for a cabinet placed as `room` says, with its
+        close microphone at `micOffset` on the baffle and the room control at `size`. The
+        model builds its reflections from this point, and the page draws the microphone
+        at it, so the two cannot disagree. */
+    static Point3 roomMicrophonePosition (const Physics::RoomSpec& room, Physics::Point2 micOffset,
+                                          float size) noexcept;
 
 private:
     static constexpr int numTaps = 24;

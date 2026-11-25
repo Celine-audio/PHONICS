@@ -8,6 +8,8 @@
 #include <CelineUI/Theme.h>
 
 #include <catch2/catch_test_macros.hpp>
+
+#include <vector>
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
 
 /*
@@ -58,12 +60,21 @@ TEST_CASE ("Every declared parameter exists in the tree", "[parameters]")
     // A parameter can be named in ParamID and forgotten in createLayout, and nothing
     // complains until getRawParameterValue returns null and the plugin crashes in a
     // host. The two lists live next to each other precisely so this stays true.
-    for (const auto* id : { ParamID::bypass, ParamID::outputGain,
-                            ParamID::physCabinet, ParamID::physMic, ParamID::physSpeaker,
-                            ParamID::physBack, ParamID::physMaterial, ParamID::physDistance,
-                            ParamID::physOffsetX, ParamID::physOffsetY, ParamID::physAngle,
-                            ParamID::physDrive, ParamID::physRoomMix, ParamID::physRoomSize,
-                            ParamID::physRoomDamping, ParamID::physRoomPlacement })
+    std::vector<const char*> ids { ParamID::bypass, ParamID::outputGain,
+                                   ParamID::physCabinet, ParamID::physSpeaker,
+                                   ParamID::physBack, ParamID::physMaterial,
+                                   ParamID::physDrive, ParamID::physRoomMix, ParamID::physRoomSize,
+                                   ParamID::physRoomDamping, ParamID::physCabX, ParamID::physCabY,
+                                   ParamID::physCabAngle, ParamID::physRoomPlacement,
+                                   ParamID::physLevel1, ParamID::physInvert1 };
+
+    for (const auto& mic : ParamID::mic)
+        for (const auto* id : { mic.enabled, mic.model, mic.distance, mic.offsetX, mic.offsetY,
+                                mic.angle, mic.level, mic.invert })
+            if (id != nullptr)
+                ids.push_back (id);
+
+    for (const auto* id : ids)
     {
         INFO ("parameter: " << id);
         CHECK (plugin.getAPVTS().getParameter (id) != nullptr);
@@ -88,9 +99,11 @@ TEST_CASE ("No parameter ID is used twice", "[parameters]")
         }
 
     // Bypass and the output trim; and the model's fifteen -- the cabinet, whether it is
-    // the preset or the built one, the capsule, the box, and nine numbers that place the
-    // capsule on the baffle and the cabinet in a room.
-    CHECK (seen.size() == 2 + 15);
+    // the preset or the built one, the capsule, the box, and the numbers that place the
+    // capsule on the baffle and the cabinet in a room. Then the cabinet's place in the room
+    // (three), the first microphone's level and polarity (two), and the three microphones
+    // that follow it, each with eight controls.
+    CHECK (seen.size() == 2 + 15 + 3 + 2 + 3 * 8);
 }
 
 TEST_CASE ("Processing a block leaves the signal finite", "[audio]")
@@ -202,6 +215,23 @@ TEST_CASE ("Every control of the model survives a round trip", "[state]")
     setParameter (source, ParamID::physRoomDamping, 0.15f);
     setParameter (source, ParamID::physRoomPlacement, 2.0f);
 
+    // The second to fourth microphones and the cabinet's place, which are new in this
+    // version: a session that saved them must bring them back.
+    setParameter (source, ParamID::mic[1].enabled, 1.0f);
+    setParameter (source, ParamID::mic[1].model, 5.0f);
+    setParameter (source, ParamID::mic[1].distance, 9.0f);
+    setParameter (source, ParamID::mic[1].offsetX, -22.0f);
+    setParameter (source, ParamID::mic[1].offsetY, 31.5f);
+    setParameter (source, ParamID::mic[1].angle, -12.5f);
+    setParameter (source, ParamID::mic[1].level, -4.5f);
+    setParameter (source, ParamID::mic[1].invert, 1.0f);
+    setParameter (source, ParamID::mic[3].enabled, 1.0f);
+    setParameter (source, ParamID::physLevel1, 2.5f);
+    setParameter (source, ParamID::physInvert1, 1.0f);
+    setParameter (source, ParamID::physCabX, 0.8f);
+    setParameter (source, ParamID::physCabY, 0.35f);
+    setParameter (source, ParamID::physCabAngle, -33.5f);
+
     juce::MemoryBlock state;
     source.getStateInformation (state);
 
@@ -225,6 +255,21 @@ TEST_CASE ("Every control of the model survives a round trip", "[state]")
     CHECK_THAT (value (ParamID::physRoomSize), Catch::Matchers::WithinAbs (0.75f, 1.0e-4f));
     CHECK_THAT (value (ParamID::physRoomDamping), Catch::Matchers::WithinAbs (0.15f, 1.0e-4f));
     CHECK_THAT (value (ParamID::physRoomPlacement), Catch::Matchers::WithinAbs (2.0f, 1.0e-4f));
+
+    CHECK_THAT (value (ParamID::mic[1].enabled), Catch::Matchers::WithinAbs (1.0f, 1.0e-4f));
+    CHECK_THAT (value (ParamID::mic[1].model), Catch::Matchers::WithinAbs (5.0f, 1.0e-4f));
+    CHECK_THAT (value (ParamID::mic[1].distance), Catch::Matchers::WithinAbs (9.0f, 1.0e-4f));
+    CHECK_THAT (value (ParamID::mic[1].offsetX), Catch::Matchers::WithinAbs (-22.0f, 1.0e-4f));
+    CHECK_THAT (value (ParamID::mic[1].offsetY), Catch::Matchers::WithinAbs (31.5f, 1.0e-4f));
+    CHECK_THAT (value (ParamID::mic[1].angle), Catch::Matchers::WithinAbs (-12.5f, 1.0e-4f));
+    CHECK_THAT (value (ParamID::mic[1].level), Catch::Matchers::WithinAbs (-4.5f, 1.0e-4f));
+    CHECK_THAT (value (ParamID::mic[1].invert), Catch::Matchers::WithinAbs (1.0f, 1.0e-4f));
+    CHECK_THAT (value (ParamID::mic[3].enabled), Catch::Matchers::WithinAbs (1.0f, 1.0e-4f));
+    CHECK_THAT (value (ParamID::physLevel1), Catch::Matchers::WithinAbs (2.5f, 1.0e-4f));
+    CHECK_THAT (value (ParamID::physInvert1), Catch::Matchers::WithinAbs (1.0f, 1.0e-4f));
+    CHECK_THAT (value (ParamID::physCabX), Catch::Matchers::WithinAbs (0.8f, 1.0e-4f));
+    CHECK_THAT (value (ParamID::physCabY), Catch::Matchers::WithinAbs (0.35f, 1.0e-4f));
+    CHECK_THAT (value (ParamID::physCabAngle), Catch::Matchers::WithinAbs (-33.5f, 1.0e-4f));
 }
 
 TEST_CASE ("Foreign state is ignored rather than applied", "[state]")

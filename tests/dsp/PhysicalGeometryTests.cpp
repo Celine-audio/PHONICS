@@ -21,7 +21,7 @@ namespace
     {
         PhysicalCabinet::Settings settings;
         settings.cabinet = cabinet;
-        settings.mic = mic;
+        settings.mics[0].model = mic;
         settings.roomMix = 0.0f;
         return settings;
     }
@@ -68,8 +68,8 @@ TEST_CASE ("Physics: a port cancels the cone below its tuning", "[physics]")
     REQUIRE (spec.tuningHz > 0.0f);
 
     auto settings = dry (oneByFifteen, condenser);
-    settings.offsetXCm = spec.positions[0].x * 100.0f;
-    settings.offsetYCm = spec.positions[0].y * 100.0f;
+    settings.mics[0].offsetXCm = spec.positions[0].x * 100.0f;
+    settings.mics[0].offsetYCm = spec.positions[0].y * 100.0f;
 
     const auto atTuning = rmsAt (settings, spec.tuningHz * 2.0f);
     const auto octaveBelow = rmsAt (settings, spec.tuningHz * 0.5f);
@@ -93,9 +93,9 @@ TEST_CASE ("Physics: every cone of the 8x10 is in the sum", "[physics]")
     const auto brightness = [&] (int cone)
     {
         auto settings = dry (eightByTen, condenser);
-        settings.distanceCm = 4.0f;
-        settings.offsetXCm = spec.positions[cone].x * 100.0f;
-        settings.offsetYCm = spec.positions[cone].y * 100.0f;
+        settings.mics[0].distanceCm = 4.0f;
+        settings.mics[0].offsetXCm = spec.positions[cone].x * 100.0f;
+        settings.mics[0].offsetYCm = spec.positions[cone].y * 100.0f;
 
         return db (rmsAt (settings, 3000.0f), rmsAt (settings, 300.0f));
     };
@@ -128,7 +128,7 @@ TEST_CASE ("Physics: the room-size control resizes the room", "[physics]")
     engine.process (in.data(), left.data(), right.data(), (int) in.size());
 
     const auto big = engine.getRoomReverbSeconds();
-    const auto expected = Physics::reverberationTime (Physics::roomFor (1.0f, settings.roomPlacement),
+    const auto expected = Physics::reverberationTime (Physics::roomFor (1.0f),
                                                       0.06f + 0.62f * settings.roomDamping);
 
     INFO ("small " << small << " s, big " << big << " s, expected " << expected << " s");

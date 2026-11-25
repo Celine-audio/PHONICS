@@ -97,6 +97,13 @@ public:
         to it -- what editing a preset means: it becomes a cabinet of your own. */
     void startCustomFromPreset();
 
+    //==============================================================================
+    /** Message thread. Moves the cabinet to the room placement `index` names -- Corner,
+        Wall or Free -- as gestures: the three placement controls take the preset's values,
+        and the placement chooser records which preset was picked. The cabinet can be
+        moved from there, so a preset is where you start, not a lock. */
+    void applyPlacementPreset (int index);
+
     /** The layout the model runs on now: the built one or the preset's. Message thread. */
     Physics::CabinetLayout getEffectiveLayout() const noexcept { return getPhysicsSettings().effectiveLayout(); }
 
@@ -106,12 +113,13 @@ private:
         writing the result to every channel, trim included. */
     void runModel (juce::AudioBuffer<float>&, int numChannels, int numSamples) noexcept;
 
-    /** Message thread: a different cabinet is a different baffle, so the microphone goes
-        onto its first cone. */
+    /** Message thread: a different cabinet is a different baffle, so every microphone goes
+        onto a cone of it -- microphone `i` onto cone `i`, wrapping if there are fewer cones
+        than microphones. */
     void timerCallback() override;
 
-    /** Moves the microphone to a point on the baffle, in metres, as one gesture. */
-    void moveMicrophoneTo (float xMetres, float yMetres);
+    /** Moves a close microphone to a point on the baffle, in metres, as one gesture. */
+    void moveMicrophoneTo (int slot, float xMetres, float yMetres);
 
     juce::AudioProcessorValueTreeState apvts;
     ModelControls controls;

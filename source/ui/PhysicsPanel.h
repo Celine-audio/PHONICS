@@ -2,7 +2,9 @@
 
 #include "PluginProcessor.h"
 #include "CabBuilder.h"
+#include "CloseView.h"
 #include "Controls.h"
+#include "MicStrip.h"
 #include "RoomView.h"
 
 #include <array>
@@ -10,8 +12,14 @@
 
 /**
     The page, in two halves: the microphones and the room they are in on the left, the
-    cabinet they are pointed at on the right. Miking and building are
-    separate jobs done at separate times, so they do not share a column.
+    cabinet they are pointed at on the right. Miking and building are separate jobs done
+    at separate times, so they do not share a column.
+
+    **The left half has two views of the same microphones.** CLOSE is the cabinet's front,
+    with each microphone where it stands on the baffle; ROOM is the room, with the cabinet
+    standing in it and the room microphone out on the floor. Both are drawn from the model,
+    and the page remembers which one is showing. Switching animates for a third of a second:
+    the view leaving shrinks and fades, the one arriving grows into place.
 
     **What is drawn is the model.** The cones are where the layout puts them, the room is
     `Physics::roomFor`, and every readout -- fc, Qtc, the panel's ring, RT60 -- is computed
@@ -32,6 +40,21 @@ public:
     explicit PhysicsPanel (PluginProcessor&);
     ~PhysicsPanel() override;
 
+    enum class Mode { close, room };
+
+    /** Shows the close view or the room view. With `animate`, the change is a move of about
+        a third of a second; without it, it is a cut. */
+    void setMode (Mode, bool animate = true);
+    Mode getMode() const noexcept { return mode; }
+
+    /** Advances a move between the two views to `seconds` on the monotonic clock. The
+        vertical-blank attachment calls this while a move runs; a test calls it to draw a
+        given frame of one. */
+    void stepTransition (double seconds);
+
+    /** The microphone the close view, the strip and the dials are editing. */
+    int getSelectedMic() const noexcept { return selectedMic; }
+
     void paint (juce::Graphics&) override;
     void resized() override;
 
@@ -42,11 +65,21 @@ public:
     static constexpr int designWidth = 1480, designHeight = 602;
 
 private:
-    void buildMicChoices();
     void buildCabinetControls();
 
     void setParameter (const char* parameterID, float value);
-    float parameterValue (const char* parameterID) const;
+    void setGesture (const char* parameterID, bool begin);
+
+    /** Selects the microphone the close view, the strip and the dials are editing. */
+    void selectMic (int slot);
+
+    /** The seven dials of the left half, bound to what the current view shows. */
+    void updateDials();
+
+    /** The move between the views: where it is, and the end of it. */
+    void applyTransition();
+    void finishTransition();
+    void onSweepFrame (double seconds);
 
     /** An edit from the builder or the fields. A preset being heard becomes a cabinet of
         your own first, so the edit lands on the box you were looking at. */
@@ -65,9 +98,25 @@ private:
     PluginProcessor& processorRef;
 
     // Mic & room.
-    std::array<Ui::Segments, 3> micGroups;
+    Ui::Segments modeChoice;
+    Ui::MicStrip micStrip;
+    CloseView closeView;
     RoomView room;
-    std::array<std::unique_ptr<Ui::CompactDial>, 8> dials;
+    std::array<std::unique_ptr<Ui::CompactDial>, 7> dials;
+
+    Mode mode = Mode::close;
+    int selectedMic = 0;
+
+    /** What the dials are bound to, so they are only rebound when the view or the
+        selection moves. */
+    Mode dialMode = Mode::close;
+    int dialMic = -1;
+
+    /** The move between the views. `progress` runs from 0 (close) to 1 (room); `target` is
+        where it is going. The attachment exists only while a move is running. */
+    float progress = 0.0f, target = 0.0f;
+    double lastStep = -1.0;
+    std::unique_ptr<juce::VBlankAttachment> sweep;
 
     // Cabinet.
     Ui::PaintedButton presetButton { "Preset" }, customButton { "Custom" }, modelButton { "Speaker model" };

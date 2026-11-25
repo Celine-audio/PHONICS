@@ -21,3 +21,28 @@
     X (phLabel,   "Label",             "PHONICS", 0xff737373)                          \
     X (phFaint,   "Label, faint",      "PHONICS", 0xff525252)                          \
     X (phIndex,   "Section note",      "PHONICS", 0xff4a4a4a)
+
+/** PHONICS's own values for the house's shared roles, so the kit's windows -- About, the
+    theme editor -- and every popup and field wear the page's greys rather than the house
+    aubergine. PHONICS has an identity of its own by the decision of the person who makes
+    these plugins; see PluginHouseOverrides.h for the rest of it. The accent is kept. */
+#define CELINE_PLUGIN_SHARED_ROLE_VALUES(X)                                             \
+    X (consoleBackground, 0xff171717)  /* phPage: the ground behind everything    */    \
+    X (background,        0xff111111)  /* phWell: the recessed panes             */    \
+    X (line,              0xff2e2e2e)  /* phRule: the one rule on the page       */    \
+    X (headerBackground,  0xff0f0f0f)  /* phWindow: the band behind the toolbar  */    \
+    X (headerText,        0xfff5f5f5)  /* phInk                                  */    \
+    X (graphText,         0xffa3a3a3)  /* phDim                                  */    \
+    X (grid,              0xff333333)  /* phTrack                                */    \
+    X (button,            0xff262626)  /* phControl: what a button is filled with */   \
+    X (field,             0xff111111)  /* phWell                                 */    \
+    X (surface,           0xff262626)  /* phControl                              */    \
+    X (surfaceBright,     0xff333333)  /* phTrack: hover and selection           */    \
+    X (track,             0xff333333)  /* phTrack                                */    \
+    X (handle,            0xfff5f5f5)  /* phInk                                  */    \
+    X (text,              0xfff5f5f5)  /* phInk                                  */    \
+    X (textDim,           0xffa3a3a3)  /* phDim                                  */    \
+    X (comment,           0xff737373)  /* phLabel                                */    \
+    X (textDisabled,      0xff525252)  /* phFaint                                */    \
+    X (chrome,            0xff1f1f1f)  /* phTile: the popup and window panel     */
+

@@ -2,6 +2,8 @@
 
 #include <juce_audio_processors/juce_audio_processors.h>
 
+#include <array>
+
 /**
     The plugin's parameters: their IDs in one place, and the layout that declares them.
     Everything that reads a parameter goes through ParamID rather than a string
@@ -23,7 +25,6 @@ namespace ParamID
         size each is not something a host can automate meaningfully -- and is kept in the
         state as a child of its own (see PluginProcessor::setCustomLayout). */
     inline constexpr auto physCustom = "physCustom";
-    inline constexpr auto physMic = "physMic";
 
     /** The box rather than the model: which twelve-inch speaker is bolted into it, what
         its panels are made of, and whether the back is on. Three parameters because a
@@ -32,15 +33,53 @@ namespace ParamID
     inline constexpr auto physSpeaker = "physSpeaker";
     inline constexpr auto physBack = "physBack";
     inline constexpr auto physMaterial = "physMaterial";
-    inline constexpr auto physDistance = "physDistance";
-    inline constexpr auto physOffsetX = "physOffsetX";
-    inline constexpr auto physOffsetY = "physOffsetY";
-    inline constexpr auto physAngle = "physAngle";
     inline constexpr auto physDrive = "physDrive";
     inline constexpr auto physRoomMix = "physRoomMix";
     inline constexpr auto physRoomSize = "physRoomSize";
     inline constexpr auto physRoomDamping = "physRoomDamping";
+
+    /** Where the cabinet stands in the room, and how it is turned. Continuous: the cabinet
+        is moved, not swapped. The placement chooser below is a preset that sets these, and
+        the model does not read it. */
+    inline constexpr auto physCabX = "physCabX";
+    inline constexpr auto physCabY = "physCabY";
+    inline constexpr auto physCabAngle = "physCabAngle";
     inline constexpr auto physRoomPlacement = "physRoomPlacement";
+
+    //==============================================================================
+    // The microphones. Microphone 1 keeps the IDs sessions have always saved; microphones
+    // 2 to 4 are added beside it, and are off until they are turned on. Each one has the
+    // same eight controls, and `mic` below is how code finds them: it never builds an ID
+    // from a string.
+
+    inline constexpr auto physMic = "physMic";
+    inline constexpr auto physDistance = "physDistance";
+    inline constexpr auto physOffsetX = "physOffsetX";
+    inline constexpr auto physOffsetY = "physOffsetY";
+    inline constexpr auto physAngle = "physAngle";
+    inline constexpr auto physLevel1 = "physLevel1";
+    inline constexpr auto physInvert1 = "physInvert1";
+
+    /** The IDs of one close microphone's controls. `enabled` is nullptr for microphone 1,
+        which is always on. */
+    struct MicIDs
+    {
+        const char* enabled;
+        const char* model;
+        const char* distance;
+        const char* offsetX;
+        const char* offsetY;
+        const char* angle;
+        const char* level;
+        const char* invert;
+    };
+
+    inline constexpr std::array<MicIDs, 4> mic {{
+        { nullptr,       physMic,  physDistance,  physOffsetX,  physOffsetY,  physAngle,  physLevel1,  physInvert1 },
+        { "physMicOn2",  "physMic2", "physDistance2", "physOffsetX2", "physOffsetY2", "physAngle2", "physLevel2", "physInvert2" },
+        { "physMicOn3",  "physMic3", "physDistance3", "physOffsetX3", "physOffsetY3", "physAngle3", "physLevel3", "physInvert3" },
+        { "physMicOn4",  "physMic4", "physDistance4", "physOffsetX4", "physOffsetY4", "physAngle4", "physLevel4", "physInvert4" }
+    }};
 
     /** The cabinet and microphone the plugin opens on: a 4x12 with a small dynamic seven
         centimetres from the cone, which is where every guitar record starts. */

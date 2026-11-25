@@ -92,9 +92,9 @@ TEST_CASE ("Builder: sizes mix, and each is heard", "[builder]")
 {
     auto settings = dry();
     settings.customLayout = true;
-    settings.offsetXCm = 0.0f;
-    settings.offsetYCm = 0.0f;
-    settings.distanceCm = 20.0f;
+    settings.mics[0].offsetXCm = 0.0f;
+    settings.mics[0].offsetYCm = 0.0f;
+    settings.mics[0].distanceCm = 20.0f;
 
     auto& layout = settings.layout;
     layout = Physics::layoutFor (0);   // a 1x12's box

@@ -1,9 +1,66 @@
 #include "RoomView.h"
 
+#include "MicStrip.h"
+#include "Style.h"
+
+#include "dsp/Room.h"
+#include "physics/Rooms.h"
+
+#include <array>
+#include <cmath>
+
 using namespace Ui;
 
 namespace
 {
+    const juce::String dot = juce::String::fromUTF8 ("\xc2\xb7");
+    const juce::String times = juce::String::fromUTF8 ("\xc3\x97");
+
+    /** How far the handle stands in front of the cabinet's face, metres. Far enough to grab
+        apart from the cabinet, near enough that it reads as the cabinet's own. */
+    constexpr float handleStandOffM = 0.45f;
+
+    /** The handle's hit radius on screen, and its size. */
+    constexpr float handleRadius = 6.0f, handleHitRadius = 9.0f;
+
+    /** The wavefronts leave at this speed, in cycles per second, and reach this far. */
+    constexpr double wavefrontRate = 0.32;
+    constexpr float wavefrontReachM = 3.4f;
+
+    /** How fast a pulse runs down a reflection, in cycles per second. */
+    constexpr double pulseRate = 0.42;
+
+    /** The cabinet's facing and its right-hand side on the floor, for a yaw in degrees. The
+        same axes the model uses to set the room microphone out (see Room.cpp). */
+    juce::Point<float> frontOf (float yawDegrees)
+    {
+        const auto yaw = juce::degreesToRadians (yawDegrees);
+        return { std::sin (yaw), std::cos (yaw) };
+    }
+
+    juce::Point<float> rightOf (float yawDegrees)
+    {
+        const auto yaw = juce::degreesToRadians (yawDegrees);
+        return { std::cos (yaw), -std::sin (yaw) };
+    }
+
+    /** The chooser's index for the preset the cabinet is standing on, or -1 when it has
+        been moved off all of them. */
+    int presetIndexFor (const PhysicalCabinet::Settings& settings)
+    {
+        for (int i = 0; i < Physics::numPlacements; ++i)
+        {
+            const auto& preset = Physics::placementPresets[(size_t) i];
+
+            if (std::abs (preset.x - settings.cabX) < 1.0e-3f
+                && std::abs (preset.y - settings.cabY) < 1.0e-3f
+                && std::abs (preset.angleDegrees - settings.cabAngleDegrees) < 1.0e-3f)
+                return i;
+        }
+
+        return -1;
+    }
+
     juce::Path quad (juce::Point<float> a, juce::Point<float> b, juce::Point<float> c, juce::Point<float> d)
     {
         juce::Path p;
@@ -15,15 +72,24 @@ namespace
         return p;
     }
 
-    juce::String patternName (float polar)
+    juce::Path dashedLine (juce::Point<float> from, juce::Point<float> to)
     {
-        if (polar < 0.3f)  return "OMNI";
-        if (polar < 0.58f) return "CARD";
-        if (polar < 0.72f) return "HYPER";
-        return "FIG 8";
+        juce::Path line, dashed;
+        line.startNewSubPath (from);
+        line.lineTo (to);
+        const float dashes[] = { 2.0f, 2.0f };
+        juce::PathStrokeType (1.0f).createDashedStroke (dashed, line, dashes, 2);
+        return dashed;
     }
 
     juce::String metres (float m) { return juce::String (m, 1); }
+
+    /** One of the room's six walls: the axis it stands across and where it stands on that axis. */
+    struct Wall
+    {
+        int axis;
+        float value;
+    };
 }
 
 //==============================================================================
@@ -44,6 +110,8 @@ RoomView::RoomView()
     setSize (designWidth, designHeight);
 }
 
+RoomView::~RoomView() = default;
+
 void RoomView::resized()
 {
     // The right strip, under its title: three buttons of 26 with 2 between.
@@ -59,17 +127,23 @@ void RoomView::setState (const PhysicalCabinet::Settings& newSettings, const Phy
     settings = newSettings;
     layout = newLayout;
     figures = newFigures;
-    placement.setSelected (settings.roomPlacement);
+    placement.setSelected (presetIndexFor (settings));
 
     if (changed)
         repaint();
 }
 
-//==============================================================================
+Physics::RoomSpec RoomView::placed() const
+{
+    return Physics::placeCabinet (Physics::roomFor (settings.roomSize),
+                                  { settings.cabX, settings.cabY, settings.cabAngleDegrees },
+                                  layout.widthM, layout.depthM);
+}
+
 RoomView::Iso RoomView::projection (const Physics::RoomSpec& room) const
 {
-    // Fitted to the room's own eight corners, inside the space the two strips and the
-    // inset leave: a 2.4 m ceiling and a 6 m floor cannot share a scale chosen by hand.
+    // Fitted to the room's own eight corners, inside the space the strip on the right and
+    // the margins leave: a 2.4 m ceiling and a 6 m floor cannot share a scale chosen by hand.
     Iso unit;
     auto low = juce::Point<float> (1.0e9f, 1.0e9f), high = juce::Point<float> (-1.0e9f, -1.0e9f);
 
@@ -90,65 +164,45 @@ RoomView::Iso RoomView::projection (const Physics::RoomSpec& room) const
     return iso;
 }
 
-juce::Rectangle<float> RoomView::baffleInInset() const
-{
-    const auto box = insetBox();
-    const auto scale = juce::jmin (box.getWidth() / layout.widthM, box.getHeight() / layout.heightM);
-    return juce::Rectangle<float> (layout.widthM * scale, layout.heightM * scale).withCentre (box.getCentre());
-}
-
-juce::Point<float> RoomView::insetPoint (float xM, float yM) const
-{
-    const auto baffle = baffleInInset();
-    const auto scale = baffle.getWidth() / layout.widthM;
-    return { baffle.getCentreX() + xM * scale, baffle.getCentreY() - yM * scale };
-}
-
-juce::Point<float> RoomView::insetToMetres (juce::Point<float> p) const
-{
-    const auto baffle = baffleInInset();
-    const auto scale = baffle.getWidth() / layout.widthM;
-    return { (p.x - baffle.getCentreX()) / scale, (baffle.getCentreY() - p.y) / scale };
-}
-
-int RoomView::aimedCone() const
-{
-    auto best = -1;
-    auto bestDistance = 1.0e9f;
-
-    for (int i = 0; i < layout.count; ++i)
-    {
-        const auto& d = layout.drivers[(size_t) i];
-        const auto dx = settings.offsetXCm * 0.01f - d.x, dy = settings.offsetYCm * 0.01f - d.y;
-        const auto distance = dx * dx + dy * dy;
-
-        if (distance < bestDistance)
-        {
-            bestDistance = distance;
-            best = i;
-        }
-    }
-
-    return best;
-}
-
 //==============================================================================
+void RoomView::setPresentation (float scale, float alpha)
+{
+    if (juce::exactlyEqual (scale, presentationScale) && juce::exactlyEqual (alpha, presentationAlpha))
+        return;
+
+    presentationScale = scale;
+    presentationAlpha = alpha;
+
+    // The placement buttons are components of their own, drawn outside this paint, so the
+    // scope above cannot fade them. Without this they stood at full strength over the
+    // crossfade, the one solid thing in a picture that is arriving.
+    placement.setAlpha (alpha);
+    repaint();
+}
+
 void RoomView::paint (juce::Graphics& g)
 {
+    const Ui::PresentationScope presented (g, getLocalBounds().toFloat(), presentationScale, presentationAlpha);
+
     g.setColour (Theme::phWell());
     g.fillRoundedRectangle (getLocalBounds().toFloat(), 2.0f);
 
-    text (g, "ROOM", { 14.0f, 13.0f, 100.0f, 12.0f }, spaced (bold (9.0f), 1.2f), Theme::phLabel());
+    text (g, "ROOM " + dot + " DRAG THE CABINET", { 14.0f, 13.0f, 300.0f, 12.0f }, spaced (bold (9.0f), 1.2f), Theme::phLabel());
 
-    drawRoom (g);
-    drawInset (g);
-    drawStrips (g);
+    const auto room = placed();
+    const auto iso = projection (room);
+
+    drawRoom (g, room, iso);
+    drawWavefronts (g, room, iso);
+    drawCabinet (g, room, iso);
+    drawReflections (g, room, iso);
+    drawMicrophones (g, room, iso);
+    drawHandle (g, room, iso);
+    drawStrips (g, room);
 }
 
-void RoomView::drawRoom (juce::Graphics& g)
+void RoomView::drawRoom (juce::Graphics& g, const Physics::RoomSpec& room, const Iso& p)
 {
-    const auto room = Physics::roomFor (settings.roomSize, settings.roomPlacement);
-    const auto p = projection (room);
     const auto ink = Theme::phInk();
 
     // The two walls the corner leaves visible, then the floor over their feet.
@@ -204,258 +258,434 @@ void RoomView::drawRoom (juce::Graphics& g)
         label (p (0, room.depth * 0.5f, 0).translated (-14.0f, 14.0f), metres (room.depth) + " M", juce::Justification::centred);
         label (p (0, 0, room.height * 0.5f).translated (44.0f, 0.0f), metres (room.height) + " M", juce::Justification::centredLeft);
     }
+}
 
-    // The cabinet: against the walls the placement names, as the model places it.
-    const auto halfWidth = layout.widthM * 0.5f;
-    const auto x0 = juce::jlimit (0.06f, juce::jmax (0.07f, room.width - layout.widthM - 0.06f), room.positionX - halfWidth);
-    const auto y0 = juce::jlimit (0.05f, juce::jmax (0.06f, room.depth - layout.depthM - 0.05f), room.positionY);
-    const auto x1 = x0 + layout.widthM, y1 = y0 + layout.depthM, z1 = layout.heightM;
+void RoomView::drawWavefronts (juce::Graphics& g, const Physics::RoomSpec& room, const Iso& p)
+{
+    // The sound leaves the front of the cones: the wavefronts start at the front face and
+    // are drawn as arcs, bright on the side they leave towards and faint behind.
+    const auto front = frontOf (room.yawDegrees), right = rightOf (room.yawDegrees);
+    const auto origin = juce::Point<float> (room.positionX, room.positionY) + front * (0.5f * layout.depthM);
 
+    for (int k = 0; k < 3; ++k)
     {
-        const auto side = quad (p (x1, y0, 0), p (x1, y1, 0), p (x1, y1, z1), p (x1, y0, z1));
-        const auto front = quad (p (x0, y1, 0), p (x1, y1, 0), p (x1, y1, z1), p (x0, y1, z1));
-        const auto top = quad (p (x0, y0, z1), p (x1, y0, z1), p (x1, y1, z1), p (x0, y1, z1));
+        const auto cycle = std::fmod (time * wavefrontRate + (double) k / 3.0, 1.0);
+        const auto radius = (float) cycle * wavefrontReachM;
+        const auto fade = std::pow (1.0f - (float) cycle, 1.6f);
 
-        const juce::PathStrokeType edge (1.0f);
+        if (fade < 0.01f || radius < 0.05f)
+            continue;
 
-        g.setColour (ink.withAlpha (0.35f));
-        g.fillPath (side);
-        g.setColour (ink.withAlpha (0.6f));
-        g.fillPath (front);
-        g.setColour (ink.withAlpha (0.9f));
-        g.fillPath (top);
+        juce::Path facing, behind;
 
+        for (int step = 0; step <= 36; ++step)
+        {
+            const auto a = juce::MathConstants<float>::pi * ((float) step / 36.0f * 2.0f - 1.0f);
+            const auto direction = front * std::cos (a) + right * std::sin (a);
+            const auto at = p (origin.x + direction.x * radius, origin.y + direction.y * radius, 0.0f);
+
+            // Half the circle faces the cabinet's front; the other half is its back.
+            auto& path = std::cos (a) >= 0.0f ? facing : behind;
+
+            if (path.isEmpty())
+                path.startNewSubPath (at);
+            else
+                path.lineTo (at);
+        }
+
+        g.setColour (Theme::phInk().withAlpha (0.42f * fade));
+        g.strokePath (facing, juce::PathStrokeType (1.2f));
+        g.setColour (Theme::phInk().withAlpha (0.12f * fade));
+        g.strokePath (behind, juce::PathStrokeType (1.0f));
+    }
+}
+
+void RoomView::drawCabinet (juce::Graphics& g, const Physics::RoomSpec& room, const Iso& p)
+{
+    const auto ink = Theme::phInk();
+    const auto front = frontOf (room.yawDegrees), right = rightOf (room.yawDegrees);
+    const auto centre = juce::Point<float> (room.positionX, room.positionY);
+    const auto w = layout.widthM, d = layout.depthM, h = layout.heightM;
+
+    // A point on the cabinet: `across` along its width, `along` out of its front, `up` from
+    // the floor. Every corner, cone and microphone is placed through this one function.
+    const auto at = [&] (float across, float along, float up)
+    {
+        const auto world = centre + right * across + front * along;
+        return p (world.x, world.y, up);
+    };
+
+    const auto wall = [&] (float a0, float b0, float a1, float b1)
+    {
+        return quad (at (a0, b0, 0.0f), at (a1, b1, 0.0f), at (a1, b1, h), at (a0, b0, h));
+    };
+
+    // The faces facing the camera, which sits over the room's far corner: a face whose
+    // outward normal has a positive sum across the floor is one the eye sees.
+    struct Face { juce::Path path; juce::Point<float> normal; float shade; };
+    const std::array<Face, 4> sides {{
+        { wall (-0.5f * w, 0.5f * d, 0.5f * w, 0.5f * d), front, 0.6f },
+        { wall (0.5f * w, -0.5f * d, -0.5f * w, -0.5f * d), -front, 0.6f },
+        { wall (0.5f * w, -0.5f * d, 0.5f * w, 0.5f * d), right, 0.35f },
+        { wall (-0.5f * w, 0.5f * d, -0.5f * w, -0.5f * d), -right, 0.35f }
+    }};
+
+    const juce::PathStrokeType edge (1.0f);
+
+    for (const auto& face : sides)
+    {
+        if (face.normal.x + face.normal.y <= 0.0f)
+            continue;
+
+        g.setColour (ink.withAlpha (face.shade));
+        g.fillPath (face.path);
         g.setColour (Theme::phWell());
-
-        for (const auto* path : { &side, &front, &top })
-            g.strokePath (*path, edge);
+        g.strokePath (face.path, edge);
     }
 
-    // The cones on the front, the one the microphone is over ringed in the accent.
-    const auto aimed = aimedCone();
+    const auto top = quad (at (-0.5f * w, -0.5f * d, h), at (0.5f * w, -0.5f * d, h),
+                           at (0.5f * w, 0.5f * d, h), at (-0.5f * w, 0.5f * d, h));
+    g.setColour (ink.withAlpha (0.9f));
+    g.fillPath (top);
+    g.setColour (Theme::phWell());
+    g.strokePath (top, edge);
+
+    // The cones on the front face, only when the front is the one facing the camera.
+    if (front.x + front.y <= 0.0f)
+        return;
 
     for (int i = 0; i < layout.count; ++i)
     {
-        const auto& d = layout.drivers[(size_t) i];
-        const auto cx = x0 + halfWidth + d.x;
-        const auto cz = z1 * 0.5f + d.y;
-        const auto r = Physics::sizeDiametersM[(size_t) d.size] * 0.5f;
+        const auto& driver = layout.drivers[(size_t) i];
+        const auto r = Physics::sizeDiametersM[(size_t) driver.size] * 0.5f;
 
         juce::Path cone;
 
         for (int k = 0; k < 16; ++k)
         {
             const auto turn = juce::MathConstants<float>::twoPi * (float) k / 16.0f;
-            const auto at = p (cx + r * std::cos (turn), y1, cz + r * std::sin (turn));
+            const auto point = at (driver.x + r * std::cos (turn), 0.5f * d + 0.002f, 0.5f * h + driver.y + r * std::sin (turn));
 
-            if (k == 0) cone.startNewSubPath (at);
-            else        cone.lineTo (at);
+            if (k == 0) cone.startNewSubPath (point);
+            else        cone.lineTo (point);
         }
 
         cone.closeSubPath();
         g.setColour (Theme::phWell().withAlpha (0.55f));
         g.fillPath (cone);
+    }
+}
 
-        if (i == aimed)
+void RoomView::drawReflections (juce::Graphics& g, const Physics::RoomSpec& room, const Iso& p)
+{
+    // The first reflections, one per wall, found the way the model finds them: each wall's
+    // image of the cabinet's source, and the point the line from that image to the room
+    // microphone crosses the wall. A reflection that does not cross the wall is not one.
+    const auto source = Room::sourcePosition (room);
+    const auto mic = Room::roomMicrophonePosition (room, settings.microphoneOffset (0), settings.roomSize);
+
+    const std::array<float, 3> extent { room.width, room.depth, room.height };
+    const std::array<float, 3> from { source.x, source.y, source.z };
+    const std::array<float, 3> to { mic.x, mic.y, mic.z };
+
+    struct Path
+    {
+        std::array<std::array<float, 3>, 3> points;
+        std::array<float, 2> legs;
+        float length = 0.0f;
+    };
+
+    std::array<Path, 6> paths {};
+    int count = 0;
+
+    for (int wallIndex = 0; wallIndex < 6; ++wallIndex)
+    {
+        const Wall wall { wallIndex / 2, (wallIndex % 2) != 0 ? extent[(size_t) (wallIndex / 2)] : 0.0f };
+        const auto axis = (size_t) wall.axis;
+
+        auto image = from;
+        image[axis] = 2.0f * wall.value - from[axis];
+
+        const auto denominator = to[axis] - image[axis];
+
+        if (std::abs (denominator) < 1.0e-4f)
+            continue;
+
+        const auto t = (wall.value - image[axis]) / denominator;
+
+        if (t <= 0.0f || t >= 1.0f)
+            continue;
+
+        std::array<float, 3> hit {};
+
+        for (size_t k = 0; k < 3; ++k)
+            hit[k] = image[k] + t * (to[k] - image[k]);
+
+        hit[axis] = wall.value;
+
+        auto& path = paths[(size_t) count++];
+        path.points = { from, hit, to };
+
+        const auto leg = [] (const std::array<float, 3>& a, const std::array<float, 3>& b)
         {
-            g.setColour (Theme::accent());
-            g.strokePath (cone, juce::PathStrokeType (1.3f));
+            const auto dx = a[0] - b[0], dy = a[1] - b[1], dz = a[2] - b[2];
+            return std::sqrt (dx * dx + dy * dy + dz * dz);
+        };
+
+        path.legs = { leg (from, hit), leg (hit, to) };
+        path.length = path.legs[0] + path.legs[1];
+    }
+
+    auto shortest = 1.0e9f;
+
+    for (int i = 0; i < count; ++i)
+        shortest = juce::jmin (shortest, paths[(size_t) i].length);
+
+    const auto project = [&p] (const std::array<float, 3>& q) { return p (q[0], q[1], q[2]); };
+
+    for (int i = 0; i < count; ++i)
+    {
+        const auto& path = paths[(size_t) i];
+        const auto a = project (path.points[0]), b = project (path.points[1]), c = project (path.points[2]);
+
+        juce::Path line;
+        line.startNewSubPath (a);
+        line.lineTo (b);
+        line.lineTo (c);
+
+        g.setColour (Theme::phInk().withAlpha (0.16f));
+        g.strokePath (line, juce::PathStrokeType (1.0f));
+
+        // A pulse runs down the path, later for a longer path, so the reflections arrive in
+        // the order they would in a room.
+        auto phase = std::fmod (time * pulseRate - (double) (path.length - shortest) * 0.6, 1.0);
+
+        if (phase < 0.0)
+            phase += 1.0;
+
+        const auto distance = (float) phase * path.length;
+        const auto firstLeg = distance < path.legs[0];
+        const auto along = firstLeg ? distance / juce::jmax (1.0e-4f, path.legs[0])
+                                    : (distance - path.legs[0]) / juce::jmax (1.0e-4f, path.legs[1]);
+        const auto at = firstLeg ? a + (b - a) * along : b + (c - b) * along;
+        const auto brightness = std::sin (juce::MathConstants<float>::pi * (float) phase);
+
+        g.setColour (Theme::phInk().withAlpha (0.25f + 0.6f * brightness));
+        g.fillEllipse (juce::Rectangle<float> (4.0f, 4.0f).withCentre (at));
+    }
+}
+
+void RoomView::drawMicrophones (juce::Graphics& g, const Physics::RoomSpec& room, const Iso& p)
+{
+    const auto ink = Theme::phInk();
+    const auto front = frontOf (room.yawDegrees), right = rightOf (room.yawDegrees);
+    const auto centre = juce::Point<float> (room.positionX, room.positionY);
+
+    // The close microphones, as dots on the front face: where the cabinet's own are, not
+    // where they can be dragged to -- that is the close view's job.
+    if (front.x + front.y > 0.0f)
+    {
+        for (int i = 0; i < CabinetSettings::maxMics; ++i)
+        {
+            if (i != 0 && ! settings.mics[(size_t) i].enabled)
+                continue;
+
+            const auto offset = settings.microphoneOffset (i);
+            const auto world = centre + right * offset.x + front * (0.5f * layout.depthM + 0.01f);
+            const auto at = p (world.x, world.y, 0.5f * layout.heightM + offset.y);
+            g.setColour (Theme::phInk().withAlpha (0.7f));
+            g.fillEllipse (juce::Rectangle<float> (4.0f, 4.0f).withCentre (at));
         }
     }
 
-    // The close microphone, standing off the cloth by its distance.
-    {
-        const auto micX = juce::jlimit (x0, x1, x0 + halfWidth + settings.offsetXCm * 0.01f);
-        const auto micZ = juce::jlimit (0.02f, z1, z1 * 0.5f + settings.offsetYCm * 0.01f);
-        const auto micY = y1 + juce::jmax (0.02f, settings.distanceCm * 0.01f);
-
-        const auto capsule = p (micX, micY, micZ);
-        const auto foot = p (micX, micY, 0.0f);
-
-        juce::Path stand, dashed;
-        stand.startNewSubPath (foot);
-        stand.lineTo (capsule);
-        const float dashes[] = { 2.0f, 2.0f };
-        juce::PathStrokeType (1.0f).createDashedStroke (dashed, stand, dashes, 2);
-        g.setColour (Theme::accent().withAlpha (0.55f));
-        g.fillPath (dashed);
-
-        g.setColour (Theme::accent());
-        g.fillEllipse (juce::Rectangle<float> (6.8f, 6.8f).withCentre (capsule));
-
-        // Clear of the cabinet: to the left of its front's nearest corner, at the
-        // capsule's height, so the label never sits on the box it is standing at.
-        const auto clear = juce::jmin (capsule.x - 8.0f, p (x0, y1, 0.0f).x - 6.0f);
-        text (g, "MIC", juce::Rectangle<float> (60.0f, 12.0f).withRightX (clear).withY (capsule.y - 6.0f),
-              mono (9.0f), Theme::accent(), juce::Justification::centredRight);
-    }
-
     // The room microphone, out on the floor where the model puts it.
-    {
-        const auto distance = Room::microphoneDistance (settings.roomSize);
-        const auto mx = juce::jlimit (0.1f, room.width - 0.1f, room.positionX + settings.offsetXCm * 0.01f);
-        const auto my = juce::jlimit (0.1f, room.depth - 0.1f, room.positionY + distance);
-        const auto mz = Room::sourceHeightM + settings.offsetYCm * 0.01f;
+    const auto mic = Room::roomMicrophonePosition (room, settings.microphoneOffset (0), settings.roomSize);
+    const auto capsule = p (mic.x, mic.y, mic.z);
+    const auto foot = p (mic.x, mic.y, 0.0f);
 
-        const auto capsule = p (mx, my, juce::jmax (0.3f, mz));
-        const auto foot = p (mx, my, 0.0f);
+    g.setColour (ink.withAlpha (0.35f));
+    g.fillPath (dashedLine (foot, capsule));
+    g.fillEllipse (juce::Rectangle<float> (3.2f, 3.2f).withCentre (foot));
 
-        juce::Path stand, dashed;
-        stand.startNewSubPath (foot);
-        stand.lineTo (capsule);
-        const float dashes[] = { 2.0f, 2.0f };
-        juce::PathStrokeType (1.0f).createDashedStroke (dashed, stand, dashes, 2);
-        g.setColour (ink.withAlpha (0.35f));
-        g.fillPath (dashed);
-        g.fillEllipse (juce::Rectangle<float> (3.2f, 3.2f).withCentre (foot));
+    const auto head = juce::Rectangle<float> (10.0f, 10.0f).withCentre (capsule);
+    g.setColour (Theme::phWell());
+    g.fillEllipse (head);
+    g.setColour (ink.withAlpha (0.85f));
+    g.drawEllipse (head, 1.5f);
 
-        const auto head = juce::Rectangle<float> (10.0f, 10.0f).withCentre (capsule);
-        g.setColour (Theme::phWell());
-        g.fillEllipse (head);
-        g.setColour (ink.withAlpha (0.85f));
-        g.drawEllipse (head, 1.5f);
-
-        text (g, "ROOM MIC " + juce::String::fromUTF8 ("\xc2\xb7") + " " + metres (distance) + " M",
-              juce::Rectangle<float> (140.0f, 12.0f).withRightX (capsule.x - 9.0f).withY (capsule.y - 4.0f),
-              mono (9.0f), Theme::phLabel(), juce::Justification::centredRight);
-    }
+    text (g, "ROOM MIC " + dot + " " + metres (Room::microphoneDistance (settings.roomSize)) + " M",
+          juce::Rectangle<float> (140.0f, 12.0f).withRightX (capsule.x - 9.0f).withY (capsule.y - 4.0f),
+          mono (9.0f), Theme::phLabel(), juce::Justification::centredRight);
 }
 
-void RoomView::drawInset (juce::Graphics& g)
+void RoomView::drawHandle (juce::Graphics& g, const Physics::RoomSpec& room, const Iso& p)
 {
-    text (g, "FRONT " + juce::String::fromUTF8 ("\xc2\xb7") + " DRAG MIC", { 14.0f, 42.0f, 140.0f, 10.0f },
-          spaced (bold (8.0f), 1.0f), Theme::phFaint());
+    const auto front = frontOf (room.yawDegrees);
+    const auto centre = juce::Point<float> (room.positionX, room.positionY);
+    const auto faceCentre = centre + front * (0.5f * layout.depthM);
+    const auto handle = faceCentre + front * handleStandOffM;
 
-    const auto baffle = baffleInInset();
-    const auto scale = baffle.getWidth() / layout.widthM;
+    const auto from = p (faceCentre.x, faceCentre.y, 0.0f);
+    const auto at = p (handle.x, handle.y, 0.0f);
 
-    g.setColour (Theme::phInk().withAlpha (0.85f));
-    g.drawRect (baffle, 1.5f);
+    g.setColour (Theme::phInk().withAlpha (0.3f));
+    g.fillPath (dashedLine (from, at));
 
-    const auto aimed = aimedCone();
-
-    for (int i = 0; i < layout.count; ++i)
-    {
-        const auto& d = layout.drivers[(size_t) i];
-        const auto r = Physics::sizeDiametersM[(size_t) d.size] * 0.5f * scale * 0.8f;
-        const auto c = insetPoint (d.x, d.y);
-
-        g.setColour (i == aimed ? Theme::accent() : Theme::phInk().withAlpha (0.35f));
-        g.drawEllipse (juce::Rectangle<float> (r * 2.0f, r * 2.0f).withCentre (c), i == aimed ? 1.8f : 1.0f);
-    }
-
-    const auto mic = insetPoint (settings.offsetXCm * 0.01f, settings.offsetYCm * 0.01f);
-    const auto cross = juce::Point<float> (juce::jlimit (baffle.getX(), baffle.getRight(), mic.x),
-                                           juce::jlimit (baffle.getY(), baffle.getBottom(), mic.y));
-
-    {
-        juce::Path lines, dashed;
-        lines.startNewSubPath (baffle.getX(), cross.y);
-        lines.lineTo (baffle.getRight(), cross.y);
-        lines.startNewSubPath (cross.x, baffle.getY());
-        lines.lineTo (cross.x, baffle.getBottom());
-        const float dashes[] = { 2.0f, 2.0f };
-        juce::PathStrokeType (1.0f).createDashedStroke (dashed, lines, dashes, 2);
-        g.setColour (Theme::accent().withAlpha (0.5f));
-        g.fillPath (dashed);
-    }
-
-    const auto ring = juce::Rectangle<float> (12.0f, 12.0f).withCentre (cross);
+    const auto ring = juce::Rectangle<float> (2.0f * handleRadius, 2.0f * handleRadius).withCentre (at);
     g.setColour (Theme::phWell());
     g.fillEllipse (ring);
-    g.setColour (Theme::accent());
-    g.drawEllipse (ring, 1.3f);
-    g.fillEllipse (juce::Rectangle<float> (5.6f, 5.6f).withCentre (cross));
+    g.setColour (drag == Drag::turn ? Theme::accent() : Theme::phInk().withAlpha (0.85f));
+    g.drawEllipse (ring, 1.5f);
+
+    // A centre mark, so the ring reads as a pivot rather than a button.
+    g.fillEllipse (juce::Rectangle<float> (3.0f, 3.0f).withCentre (at));
 }
 
-void RoomView::drawStrips (juce::Graphics& g)
+void RoomView::drawStrips (juce::Graphics& g, const Physics::RoomSpec& room)
 {
-    const auto& mic = Physics::mics[(size_t) juce::jlimit (0, Physics::numMics - 1, settings.mic)];
-    const auto distance = juce::jmax (0.005f, settings.distanceCm * 0.01f);
-    const auto boost = 20.0f * std::log10 (1.0f + mic.proximity * 0.035f / distance);
-
-    // Under the inset: the capsule, and where it is.
-    {
-        auto row = juce::Rectangle<float> (14.0f, 196.0f, 122.0f, 17.0f);
-        const auto next = [&row] { auto r = row; row.translate (0.0f, 17.0f); return r; };
-
-        drawReadout (g, next(), "PATTERN", patternName (mic.polar), Theme::phInk());
-        drawReadout (g, next(), "PROX", "+" + juce::String (boost, 1) + " DB", Theme::phInk());
-        drawReadout (g, next(), "X / Y", juce::String (settings.offsetXCm, 1) + "/" + juce::String (settings.offsetYCm, 1),
-                     Theme::phInk());
-        drawReadout (g, next(), "DIST", juce::String (settings.distanceCm, 1) + " CM", Theme::accent());
-    }
-
     // The right strip: where the cabinet stands, then the room's own figures.
-    {
-        const auto x = (float) designWidth - 12.0f - 132.0f;
-        drawTitle (g, { x, 12.0f, 132.0f, 12.0f }, "PLACEMENT", 8.5f);
+    const auto x = (float) designWidth - 12.0f - 132.0f;
+    drawTitle (g, { x, 12.0f, 132.0f, 12.0f }, "PLACEMENT", 8.5f);
 
-        const auto room = Physics::roomFor (settings.roomSize, settings.roomPlacement);
-        const auto times = juce::String::fromUTF8 ("\xc3\x97");
+    auto row = juce::Rectangle<float> (x, (float) placement.getBottom() + 8.0f, 132.0f, 17.0f);
+    const auto next = [&row] { auto r = row; row.translate (0.0f, 17.0f); return r; };
 
-        auto row = juce::Rectangle<float> (x, (float) placement.getBottom() + 8.0f, 132.0f, 17.0f);
-        const auto next = [&row] { auto r = row; row.translate (0.0f, 17.0f); return r; };
-
-        drawReadout (g, next(), "SIZE", metres (room.width) + times + metres (room.depth) + times + metres (room.height),
-                     Theme::phInk());
-        drawReadout (g, next(), "RT60", juce::String (figures.rt60, 2) + " S", Theme::phInk());
-        drawReadout (g, next(), "REFL", juce::String (figures.reflections), Theme::phInk());
-        drawReadout (g, next(), "ROOM MIC", metres (Room::microphoneDistance (settings.roomSize)) + " M", Theme::phInk());
-    }
+    drawReadout (g, next(), "SIZE", metres (room.width) + times + metres (room.depth) + times + metres (room.height),
+                 Theme::phInk());
+    drawReadout (g, next(), "RT60", juce::String (figures.rt60, 2) + " S", Theme::phInk());
+    drawReadout (g, next(), "REFL", juce::String (figures.reflections), Theme::phInk());
+    drawReadout (g, next(), "ROOM MIC", metres (Room::microphoneDistance (settings.roomSize)) + " M", Theme::phInk());
 }
 
 //==============================================================================
 void RoomView::mouseMove (const juce::MouseEvent& e)
 {
-    setMouseCursor (insetBox().expanded (4.0f).contains (e.position) ? juce::MouseCursor::CrosshairCursor
-                                                                      : juce::MouseCursor::NormalCursor);
+    const auto room = placed();
+    const auto iso = projection (room);
+    const auto front = frontOf (room.yawDegrees);
+    const auto centre = juce::Point<float> (room.positionX, room.positionY);
+    const auto handle = centre + front * (0.5f * layout.depthM + handleStandOffM);
+
+    if (iso (handle.x, handle.y, 0.0f).getDistanceFrom (e.position) <= handleHitRadius)
+    {
+        setMouseCursor (juce::MouseCursor::CrosshairCursor);
+        return;
+    }
+
+    const auto offset = iso.floorAt (e.position) - centre;
+    const auto right = rightOf (room.yawDegrees);
+    const auto inside = std::abs (offset.x * right.x + offset.y * right.y) <= 0.5f * layout.widthM
+                     && std::abs (offset.x * front.x + offset.y * front.y) <= 0.5f * layout.depthM;
+
+    setMouseCursor (inside ? juce::MouseCursor::DraggingHandCursor : juce::MouseCursor::NormalCursor);
 }
 
 void RoomView::mouseDown (const juce::MouseEvent& e)
 {
-    if (! insetBox().expanded (4.0f).contains (e.position) || layout.widthM <= 0.0f)
-        return;
+    const auto room = placed();
+    const auto iso = projection (room);
+    const auto front = frontOf (room.yawDegrees);
+    const auto right = rightOf (room.yawDegrees);
+    const auto centre = juce::Point<float> (room.positionX, room.positionY);
+    const auto handle = centre + front * (0.5f * layout.depthM + handleStandOffM);
 
-    dragging = true;
+    if (iso (handle.x, handle.y, 0.0f).getDistanceFrom (e.position) <= handleHitRadius)
+    {
+        drag = Drag::turn;
+    }
+    else
+    {
+        const auto floorPoint = iso.floorAt (e.position);
+        const auto offset = floorPoint - centre;
+        const auto inside = std::abs (offset.x * right.x + offset.y * right.y) <= 0.5f * layout.widthM
+                         && std::abs (offset.x * front.x + offset.y * front.y) <= 0.5f * layout.depthM;
 
-    if (onDragStarted)
-        onDragStarted();
+        if (! inside)
+            return;
 
-    mouseDrag (e);
+        drag = Drag::move;
+        grabOffset = offset;
+    }
+
+    if (onDragGesture)
+        onDragGesture (true);
 }
 
 void RoomView::mouseDrag (const juce::MouseEvent& e)
 {
-    if (! dragging)
+    if (drag == Drag::none)
         return;
 
-    auto at = insetToMetres (e.position);
+    const auto room = placed();
+    const auto iso = projection (room);
+    const auto floorPoint = iso.floorAt (e.position);
+    const auto centre = juce::Point<float> (room.positionX, room.positionY);
 
-    // On the baffle, and snapped to a cone's centre within a centimetre and a half:
-    // "dead centre of the cap" is a position people ask for by name.
-    at.x = juce::jlimit (-layout.widthM * 0.5f, layout.widthM * 0.5f, at.x);
-    at.y = juce::jlimit (-layout.heightM * 0.5f, layout.heightM * 0.5f, at.y);
-
-    for (int i = 0; i < layout.count; ++i)
+    if (drag == Drag::move)
     {
-        const auto& d = layout.drivers[(size_t) i];
+        // The cabinet follows the grab point, and the model holds it off the walls: the
+        // fractions that come back are the nearest place it may stand.
+        const auto target = floorPoint - grabOffset;
+        const auto next = Physics::placementAt (room, target.x, target.y, layout.widthM, layout.depthM,
+                                                settings.cabAngleDegrees);
 
-        if (std::hypot (at.x - d.x, at.y - d.y) < 0.015f)
-            at = { d.x, d.y };
+        if (onCabinetMoved)
+            onCabinetMoved (next.x, next.y);
     }
+    else
+    {
+        // The angle is the bearing of the pointer from the cabinet's centre, measured from
+        // the room's +y, which is the yaw the model turns the cabinet to.
+        const auto direction = floorPoint - centre;
+        const auto degrees = juce::jlimit (-90.0f, 90.0f,
+                                           juce::radiansToDegrees (std::atan2 (direction.x, direction.y)));
 
-    if (onMicrophoneMoved)
-        onMicrophoneMoved (at.x * 100.0f, at.y * 100.0f);
+        if (onCabinetTurned)
+            onCabinetTurned (degrees);
+    }
 }
 
 void RoomView::mouseUp (const juce::MouseEvent&)
 {
-    if (! dragging)
+    if (drag == Drag::none)
         return;
 
-    dragging = false;
+    drag = Drag::none;
 
-    if (onDragEnded)
-        onDragEnded();
+    if (onDragGesture)
+        onDragGesture (false);
+}
+
+//==============================================================================
+void RoomView::advance (double seconds)
+{
+    time = seconds;
+
+    if (isShowing())
+        repaint();
+}
+
+void RoomView::updateAnimation()
+{
+    // The clock runs only while the view is on screen: a hidden room costs nothing, and
+    // the editor closing stops it with the window.
+    if (isShowing())
+    {
+        if (vblank == nullptr)
+            vblank = std::make_unique<juce::VBlankAttachment> (this, [this] (double seconds) { advance (seconds); });
+    }
+    else
+    {
+        vblank.reset();
+    }
+}
+
+void RoomView::visibilityChanged()
+{
+    updateAnimation();
+}
+
+void RoomView::parentHierarchyChanged()
+{
+    updateAnimation();
 }
