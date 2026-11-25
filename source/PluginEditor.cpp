@@ -1,0 +1,193 @@
+#include "PluginEditor.h"
+
+#include <CelineUI/EmbeddedAssets.h>
+
+using namespace Celine;
+
+namespace
+{
+    constexpr float aspectRatio = (float) PluginEditor::designWidth / (float) PluginEditor::designHeight;
+
+    /** Below this the mono readouts stop being legible. */
+    constexpr int minimumWidth = 1200;
+
+    constexpr int toolbarHeight = Theme::toolbarHeight;
+
+    /** Fast enough that the excursion meter moves with the note. */
+    constexpr int refreshHz = 30;
+
+    const juce::String ellipsis = juce::String::fromUTF8 ("\xe2\x80\xa6");
+}
+
+//==============================================================================
+PluginEditor::PluginEditor (PluginProcessor& p)
+    : AudioProcessorEditor (&p),
+      processorRef (p),
+      outputFader (p.getAPVTS(), ParamID::outputGain)
+{
+    setLookAndFeel (&lookAndFeel);
+    tooltips.setOpaque (false);
+
+    // Read before anything below can lay the window out: everything that does writes the
+    // size back into the state.
+    const auto& state = processorRef.getAPVTS().state;
+    const auto storedWidth = (int) state.getProperty ("uiWidth", designWidth);
+    const auto storedHeight = (int) state.getProperty ("uiHeight", designHeight);
+
+    canvas.painter = [this] (juce::Graphics& g) { paintToolbar (g); };
+    canvas.setSize (designWidth, designHeight);
+    addAndMakeVisible (canvas);
+
+    const auto iconButton = [this] (Ui::PaintedButton& button, std::unique_ptr<juce::Drawable>& icon, bool isBypass)
+    {
+        button.painter = [&icon, isBypass, &button] (juce::Graphics& g, juce::Rectangle<float> area, bool hovered, bool down)
+        {
+            const auto on = isBypass && button.getToggleState();
+            g.setColour (Theme::underPointer (on ? Theme::danger() : Theme::phTile(), hovered, down));
+            g.fillRoundedRectangle (area, 2.0f);
+
+            if (icon != nullptr)
+                icon->drawWithin (g, area.withSizeKeepingCentre (17.0f, 17.0f), juce::RectanglePlacement::centred, 1.0f);
+        };
+        button.setTooltip (button.getName());
+        canvas.addAndMakeVisible (button);
+    };
+
+    bypassButton.setClickingTogglesState (true);
+    iconButton (bypassButton, powerIcon, true);
+    iconButton (settingsButton, gearIcon, false);
+    settingsButton.onClick = [this] { showSettingsMenu(); };
+
+    bypassAttachment = std::make_unique<juce::ButtonParameterAttachment> (
+        *processorRef.getAPVTS().getParameter (ParamID::bypass), bypassButton);
+
+    canvas.addAndMakeVisible (outputFader);
+    canvas.addAndMakeVisible (page);
+
+    // The toolbar, right to left from the edge: settings, bypass, the trim.
+    settingsButton.setBounds (designWidth - 12 - 33, 6, 33, 33);
+    bypassButton.setBounds (settingsButton.getX() - 4 - 33, 6, 33, 33);
+    outputFader.setBounds (bypassButton.getX() - 16 - Ui::OutputFader::preferredWidth, 10,
+                           Ui::OutputFader::preferredWidth, 24);
+    page.setBounds (10, toolbarHeight + 10, PhysicsPanel::designWidth, PhysicsPanel::designHeight);
+
+    applyColours();
+
+    setResizable (true, true);
+    setResizeLimits (minimumWidth, juce::roundToInt ((float) minimumWidth / aspectRatio),
+                     designWidth * 3, designHeight * 3);
+
+    if (auto* windowConstrainer = getConstrainer())
+        windowConstrainer->setFixedAspectRatio ((double) aspectRatio);
+
+    Theme::palette().addChangeListener (this);
+    Theme::palette().refreshFromDisk();
+
+    startTimerHz (refreshHz);
+
+    // Last: setSize fires resized(), which scales the canvas built above.
+    setSize (storedWidth, storedHeight);
+}
+
+PluginEditor::~PluginEditor()
+{
+    Theme::palette().removeChangeListener (this);
+
+    stopTimer();
+    setLookAndFeel (nullptr);
+}
+
+//==============================================================================
+void PluginEditor::timerCallback()
+{
+    page.refresh();
+    bypassButton.repaint();
+}
+
+void PluginEditor::paint (juce::Graphics& g)
+{
+    g.fillAll (Theme::phWindow());
+}
+
+void PluginEditor::paintToolbar (juce::Graphics& g)
+{
+    g.fillAll (Theme::phWindow());
+
+    g.setColour (Theme::phControl());
+    g.fillRect (0, toolbarHeight - 1, designWidth, 1);
+
+    auto x = 12.0f;
+
+    if (logo != nullptr)
+    {
+        const auto area = juce::Rectangle<float> (x, 0.0f, 78.0f, (float) toolbarHeight).withSizeKeepingCentre (78.0f, 17.0f);
+        logo->drawWithin (g, area, juce::RectanglePlacement::centred, 1.0f);
+        x += 78.0f + 14.0f;
+    }
+
+    g.setColour (Theme::phTrack());
+    g.fillRect (x, (float) toolbarHeight * 0.5f - 9.0f, 1.0f, 18.0f);
+    x += 15.0f;
+
+    Ui::text (g, "PHONICS", { x, 0.0f, 200.0f, (float) toolbarHeight }, Ui::spaced (Ui::heavy (15.0f), 3.0f), Theme::phInk());
+}
+
+void PluginEditor::resized()
+{
+    // Remembered so reopening the editor lands where you left it. Zero is not a size
+    // worth remembering: resized() runs during construction, before setSize.
+    auto& state = processorRef.getAPVTS().state;
+
+    if (state.isValid() && getWidth() > 0 && getHeight() > 0)
+    {
+        state.setProperty ("uiWidth", getWidth(), nullptr);
+        state.setProperty ("uiHeight", getHeight(), nullptr);
+    }
+
+    const auto scale = juce::jmin ((float) getWidth() / (float) designWidth, (float) getHeight() / (float) designHeight);
+    const auto offsetX = ((float) getWidth() - (float) designWidth * scale) * 0.5f;
+    const auto offsetY = ((float) getHeight() - (float) designHeight * scale) * 0.5f;
+
+    canvas.setTransform (juce::AffineTransform::scale (scale).translated (offsetX, offsetY));
+}
+
+//==============================================================================
+void PluginEditor::showSettingsMenu()
+{
+    juce::PopupMenu menu;
+
+    juce::PopupMenu::Item theme ("Theme" + ellipsis);
+    theme.setAction ([this] { showThemeWindow (this); });
+    menu.addItem (theme);
+
+    juce::PopupMenu::Item about ("About " + juce::String (JucePlugin_Name) + ellipsis);
+    about.setAction ([this] { showAboutWindow (this); });
+    menu.addItem (about);
+
+    // A menu has no parent to inherit a look and feel from.
+    menu.setLookAndFeel (&lookAndFeel);
+    menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&settingsButton));
+}
+
+void PluginEditor::applyColours()
+{
+    // Re-read from the binary and tinted here: tinting writes the colour into the
+    // drawable, so tinting the same one twice colours the result of the first pass.
+    logo = Assets::drawable ("logo.svg");
+    powerIcon = Assets::drawable ("power-off-solid-full.svg");
+    gearIcon = Assets::drawable ("gear-solid-full.svg");
+
+    for (auto* art : { logo.get(), powerIcon.get(), gearIcon.get() })
+        if (art != nullptr)
+            Assets::tint (*art, Theme::phInk());
+
+    repaint();
+}
+
+void PluginEditor::changeListenerCallback (juce::ChangeBroadcaster*)
+{
+    lookAndFeel.applyPalette();
+    applyColours();
+    sendLookAndFeelChange();
+    repaint();
+}
