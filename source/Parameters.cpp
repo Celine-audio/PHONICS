@@ -1,6 +1,6 @@
 #include "Parameters.h"
 
-#include "dsp/PhysicsSpecs.h"
+#include "physics/Physics.h"
 
 namespace Parameters
 {

@@ -49,17 +49,35 @@ cmake --build cmake-build-debug
 Release builds go in `cmake-build-release`. `ctest --test-dir cmake-build-debug`
 runs tests and benchmarks together.
 
+The command line needs `ninja` on `PATH` (`brew install ninja`). The cache may name
+CLion's bundled copy, but JUCE configures the VST3 manifest helper as a separate CMake
+run that only finds Ninja on `PATH`, so without it that step fails from a plain terminal.
+
+**A Debug build also makes a Standalone app**, for working on the interface without a
+host: `cmake-build-debug/PHONICS_artefacts/Debug/Standalone/PHONICS.app`. It is a
+development tool and never ships -- `PHONICS_STANDALONE` defaults on for Debug and off
+for every other build type, CI's Release included. Pass `-DPHONICS_STANDALONE=ON/OFF`
+to override; the option is cached, so a build folder keeps the answer it was first given.
+
 ## Where code goes
 
 | | |
 |---|---|
-| The modelled cabinet, mic and room | `source/dsp/PhysicalCabinet` — the whole chain, ~300 flops a sample |
-| What that chain is made of | `source/dsp/PhysicsSpecs.h` — the drivers, boxes and microphones as measured numbers |
-| Reading a signal between two samples | `source/dsp/Lagrange.h` |
+| The modelled cabinet, mic and room | `source/dsp/PhysicalCabinet` — the conductor: settings, the walk to them, the fade, the cone taps |
+| One speaker size's coil, cone, box and port | `source/dsp/Motor` |
+| The box's walls ringing | `source/dsp/CabinetWalls` |
+| The capsule's filters and body diffraction | `source/dsp/Capsule` |
+| Early reflections and the diffuse tail | `source/dsp/Room` |
+| What the controls decide, as one value | `source/dsp/CabinetSettings.h` — and which changes are structural |
+| Filters, delay reads, shared arithmetic | `source/dsp/Biquad`, `source/dsp/DelayRead.h`, `source/dsp/DspMath.h` |
+| What that chain is made of | `source/physics/` — one header per subject; `Physics.h` includes them all |
 | Parameters | `source/Parameters.h` (ID) and `source/Parameters.cpp` (declaration) — **both**, they are separate lists |
-| The plugin around the model | `source/PluginProcessor` — bypass, trim, state, the built cabinet, the mic snap |
-| A cabinet as data | `Physics::CabinetLayout` in `PhysicsSpecs.h`; `layoutFor` turns a preset into one |
-| The page | `source/ui/PhysicsPanel` — A (mic and room) on the left, B (the cabinet) on the right |
+| The plugin around the model | `source/PluginProcessor` — wiring, the mic snap, state |
+| Parameters read as model settings | `source/plugin/ModelControls` |
+| The built cabinet between threads, and in a session | `source/plugin/SharedLayout.h`, `source/plugin/LayoutState` |
+| Bypass | `source/plugin/BypassCrossfade` |
+| A cabinet as data | `Physics::CabinetLayout` in `physics/CabinetLayout.h`; `layoutFor` turns a preset into one, `constrain` holds one to the builder's rules |
+| The page | `source/ui/PhysicsPanel` — mic and room on the left, the cabinet on the right |
 | The room picture and the mic drag | `source/ui/RoomView` |
 | The cab builder | `source/ui/CabBuilder` |
 | Small controls, fonts | `source/ui/Controls`, `source/ui/Style` |
@@ -69,9 +87,19 @@ runs tests and benchmarks together.
 
 ## Structure
 
-- `source/` — processor, editor, parameters, product facts
-- `source/dsp/` — `PhysicalCabinet` (the model), `PhysicsSpecs.h` (the drivers, boxes,
-  capsules and materials it is built from), `Lagrange.h` (fractional delay reads)
+- `source/` — processor, editor, parameters, product facts, theme fragments. The kit
+  includes `ProductInfo.h`, `PluginThemeRoles.h`, `PluginTheme.h` and
+  `ui/PluginLookAndFeel.h` by those paths, so they stay where they are.
+- `source/physics/` — the measured world, as constexpr tables and pure functions:
+  `Constants.h`, `Drivers.h`, `Materials.h`, `Microphones.h`, `Cabinets.h` (the presets),
+  `CabinetLayout.h` (a cabinet as data), `Rooms.h`, `Alignment.h`. No state, no audio.
+- `source/dsp/` — the model. `PhysicalCabinet` owns time (settings, settling, the fade)
+  and the per-cone taps; `Motor`, `CabinetWalls`, `Capsule` and `Room` are the parts of
+  the chain; `Biquad`, `DelayRead.h` and `DspMath.h` are what they are built from. Every
+  part has `build` (coefficients, from settings), `reset` (state only) and `snap` (land
+  on the targets after a rebuild at silence).
+- `source/plugin/` — what the processor is made of: `ModelControls`, `SharedLayout`,
+  `LayoutState`, `BypassCrossfade`.
 - `source/ui/` — `PhysicsPanel` (the page), `RoomView`, `CabBuilder`, `Controls`, `Style`,
   and `PluginLookAndFeel`, the seam the house kit is extended through (the kit itself is in
   `modules/CelineUI`; see "The house kit")
@@ -115,7 +143,7 @@ profiler with extra steps, and the reason to have it is gone.
    how fast it is already moving.
 2. **The mechanical system** — force `Bl·i` against moving mass, suspension compliance and
    the air in the box. **`Bl(x)` and `Kms(x)` are curves rather than numbers**
-   (`PhysicsSpecs.h`), which is what makes a loud low note compress and a quiet one not:
+   (`physics/Drivers.h`), which is what makes a loud low note compress and a quiet one not:
    the coil leaves the gap and the suspension stiffens as the cone travels.
 3. **Cone acceleration**, which is what radiates pressure: `p = ρ0·Sd·a / 2πr`. Velocity
    and displacement are integrated out of it for the excursion meter and the stiffness
@@ -128,8 +156,8 @@ profiler with extra steps, and the reason to have it is gone.
 6. **The box's walls**, ringing. The chamber's pressure pushes on the baffle and on the
    side, and each wall is a plate with its own fundamental — the clamped-plate formula in
    `MaterialSpec::firstModeHz`, from the material's E, density and thickness against this
-   cabinet's own dimensions. `rebuildPanels` turns that into a band-pass per wall and
-   `panelScale` sets their level from the box's compliance rather than by ear, so a 4x12
+   cabinet's own dimensions. `CabinetWalls::build` turns that into a band-pass per wall and
+   sets their level from the box's compliance rather than by ear, so a 4x12
    in birch rings at 375 Hz and the same 4x12 in MDF rings lower and quieter. A back that
    is off is a **resistance across the compliance** (the cone stops being loaded) plus a
    **rear path**: the cone's own pressure, read from the ring a millisecond and a half
@@ -145,7 +173,7 @@ profiler with extra steps, and the reason to have it is gone.
 
 **All the cones of one size are the same driver driven by the same voltage**, so they
 have the same motion and differ only in where they are. Each size present is therefore
-integrated **once** (`PhysicalCabinet::Motor`, one per size, each with its own ring) and
+integrated **once** (`Motor`, one per size, each with its own ring) and
 every cone of that size is a fractional read, a gain and a filter on its ring. That is
 the decision the CPU figure rests on, and it is why a 4x12 is not four times a 1x12. A
 built cabinet that mixes sizes runs a motor per size; one of a single size costs exactly
@@ -165,7 +193,7 @@ pixel of the design and nothing re-lays itself out.
 
 `RoomView` is the room in isometric — floor, the two walls the corner leaves visible, the
 cabinet at `RoomSpec::positionX/Y`, the close microphone off its cone and the room
-microphone out on the floor where `rebuildRoom` puts it. The room comes from
+microphone out on the floor where `Room::buildReflections` puts it (`Room::microphoneDistance`, which the picture reads too). The room comes from
 `Physics::roomFor`, which is what the tail is built from, so the picture cannot disagree
 with the sound; the projection is fitted to the room's own eight corners. **The inset at
 its top left is the control**: the cabinet's front, cones at their positions, and the
@@ -189,10 +217,10 @@ are the same model, and a test holds them to bit-identical output.
 
 `physCustom` chooses between the preset `physCabinet` names and the built one. The built
 one is not a parameter — eight positions and a size each is nothing a host can automate —
-it lives in the processor (`setCustomLayout`, which `constrain`s it to the builder's
+it lives in the processor (`setCustomLayout`, which `Physics::constrain`s it to the builder's
 limits), reaches the audio thread through a spin lock the audio thread only ever
 *tries* (a failed try keeps last block's copy), and is written into the session as a
-`CABINET` child by `getStateInformation`, into the copy rather than the live tree. A
+`CABINET` child by `getStateInformation` (`LayoutState`), into the copy rather than the live tree. A
 session without one opens with the builder on its preset.
 
 Editing a preset makes it yours: the first edit calls `startCustomFromPreset`, then the
@@ -238,7 +266,7 @@ preamp's gain is then compensated by `1 / (0.05 · Σ |polar| / r)` — the same
 itself uses for the direct sound. Without it, moving the microphone from 7 cm to 22 cm
 would simply be ten decibels quieter and every comparison made with the control would be
 a comparison of loudness. With it, distance is a tone control, which is what it is on a
-real cabinet. A per-cabinet `levelTrimDb` (measured, in `PhysicsSpecs.h`) sits on top, so
+real cabinet. A per-cabinet `levelTrimDb` (measured, in `physics/Cabinets.h`) sits on top, so
 switching from a 1x12 to a 4x12 is not a jump.
 
 **Distance is measured from the cone, not from the cloth** (`ParamID::physDistance`,
@@ -306,7 +334,7 @@ against the numbers in this table.
 clicking: every tap reads its delay line between two samples and ramps its gain, delay
 and filter towards the value the controls ask for. Twenty-four four-point Lagrange reads
 a sample, one per early reflection, were more than half of the whole model; the room's
-taps now read linearly (`readDelayLinear`), which is continuous but duller, and a
+taps now read linearly (`Dsp::readLinear`), which is continuous but duller, and a
 reflection is already dull. The cone taps, where the top octave is the point, keep the
 four-point read. That traded 219 µs for 166 µs on a 1x12.
 
@@ -466,9 +494,17 @@ host hands you a bigger block than it promised, do less work — never grow a bu
 ## The hot loop
 
 Nearly all of the audio thread is `PhysicalCabinet::process`, surveyed in "What it
-costs". A change to `Lagrange` or to the model's `Biquad` reaches every sample of it; if
+costs". A change to `DelayRead.h` or to `Dsp::Biquad` reaches every sample of it; if
 either is rewritten, re-run `./cmake-build-release/Benchmarks` and compare against a
 re-run of the code before the change, not against the table.
+
+**Moving code in the sample loop can change its rounding without changing its maths.**
+Clang contracts `a * b + c` into one fused multiply-add when it is a single expression,
+even at `-O0`; split the product and the sum across a function boundary and the result
+differs in the last bit, which a feedback model then carries forever. That is why
+`CabinetWalls::addTo` takes the running sum rather than returning its share. To prove a
+reorganisation changes nothing, hash the model's output over a sweep of settings before
+and after (`Debug`, so `-Ofast` is not reordering it) and compare the hashes.
 
 ## Verifying UI work
 

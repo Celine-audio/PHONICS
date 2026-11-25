@@ -2,6 +2,9 @@
 
 #include "Parameters.h"
 #include "dsp/PhysicalCabinet.h"
+#include "plugin/BypassCrossfade.h"
+#include "plugin/ModelControls.h"
+#include "plugin/SharedLayout.h"
 
 #include <juce_audio_processors/juce_audio_processors.h>
 #include <juce_dsp/juce_dsp.h>
@@ -13,9 +16,14 @@
 
     There is no impulse response anywhere in it. The input is the voltage a power amp
     puts across a voice coil, and everything after that is solved -- see PhysicalCabinet.
-    This class is the plugin around that model: its parameters, its bypass, its output
-    trim, and the one piece of message-thread behaviour it has, which is putting the
-    microphone back on a cone when the cabinet changes.
+    This class is the plugin around that model:
+
+    - its parameters, read as the model's settings (`ModelControls`);
+    - the built cabinet, kept in the session (`LayoutState`) and handed to the audio
+      thread without it ever waiting (`SharedLayout`);
+    - its bypass (`BypassCrossfade`) and output trim;
+    - and the one piece of message-thread behaviour it has, which is putting the
+      microphone back on a cone when the cabinet changes.
 */
 class PluginProcessor : public juce::AudioProcessor,
                         private juce::Timer
@@ -71,15 +79,14 @@ public:
     PhysicalCabinet& getPhysics() noexcept { return physics; }
     const PhysicalCabinet& getPhysics() const noexcept { return physics; }
 
-    /** The controls as they stand, as the model's settings. Message thread: it takes the
-        built cabinet's lock, which the audio thread never waits on. */
+    /** The controls as they stand, as the model's settings. Message thread. */
     PhysicalCabinet::Settings getPhysicsSettings() const noexcept;
 
     //==============================================================================
     // The cab builder.
 
     /** The cabinet the builder holds, whether or not it is the one being heard. */
-    Physics::CabinetLayout getCustomLayout() const noexcept;
+    Physics::CabinetLayout getCustomLayout() const noexcept { return builtCabinet.get(); }
 
     /** Message thread. Holds the layout to the builder's limits, keeps it in the session,
         and hands it to the audio thread. A microphone that was over a cone that moved is
@@ -93,64 +100,29 @@ public:
     /** The layout the model runs on now: the built one or the preset's. Message thread. */
     Physics::CabinetLayout getEffectiveLayout() const noexcept { return getPhysicsSettings().effectiveLayout(); }
 
-    /** The builder's rules, as a pure function so the tests can hold it to them: sizes in
-        range, the box inside its limits, every cone on the baffle. */
-    static Physics::CabinetLayout constrain (Physics::CabinetLayout) noexcept;
-
 private:
-    /** Every control but the built cabinet, which the caller fills in. */
-    PhysicalCabinet::Settings readControls() const noexcept;
-
-    /** Into a state tree: the live one as getStateInformation copies it; never the live tree,
-        which a host may be copying on another thread. */
-    static void writeLayoutToState (juce::ValueTree&, const Physics::CabinetLayout&);
-    void readLayoutFromState();
-    void publishLayout (const Physics::CabinetLayout&) noexcept;
-
     //==============================================================================
     /** Audio thread: runs the model over the block, folding the input to mono first and
-        writing the result to both channels, trim included. */
+        writing the result to every channel, trim included. */
     void runModel (juce::AudioBuffer<float>&, int numChannels, int numSamples) noexcept;
 
-    /** Audio thread: blends what the model made with the copy of the input taken before
-        it, towards the input while bypassed and away from it while not. */
-    void mixBypass (juce::AudioBuffer<float>&, int numChannels, int numSamples) noexcept;
-
-    void applyOutputGain (juce::AudioBuffer<float>&, float decibels) noexcept;
-
+    /** Message thread: a different cabinet is a different baffle, so the microphone goes
+        onto its first cone. */
     void timerCallback() override;
 
+    /** Moves the microphone to a point on the baffle, in metres, as one gesture. */
+    void moveMicrophoneTo (float xMetres, float yMetres);
+
     juce::AudioProcessorValueTreeState apvts;
+    ModelControls controls;
+    SharedLayout builtCabinet;
 
     PhysicalCabinet physics;
+    BypassCrossfade bypass;
+    juce::dsp::Gain<float> outputGain;
 
-    std::atomic<float>* bypassParameter = nullptr;
-    std::atomic<float>* outputGainParameter = nullptr;
-
-    std::atomic<float>* cabinetParameter = nullptr;
-    std::atomic<float>* customParameter = nullptr;
-    std::atomic<float>* micParameter = nullptr;
-    std::atomic<float>* speakerParameter = nullptr;
-    std::atomic<float>* backParameter = nullptr;
-    std::atomic<float>* materialParameter = nullptr;
-    std::atomic<float>* distanceParameter = nullptr;
-    std::atomic<float>* offsetXParameter = nullptr;
-    std::atomic<float>* offsetYParameter = nullptr;
-    std::atomic<float>* angleParameter = nullptr;
-    std::atomic<float>* driveParameter = nullptr;
-    std::atomic<float>* roomMixParameter = nullptr;
-    std::atomic<float>* roomSizeParameter = nullptr;
-    std::atomic<float>* roomDampingParameter = nullptr;
-    std::atomic<float>* placementParameter = nullptr;
-
-    /** The built cabinet, written by the message thread under `layoutLock` and copied by
-        the audio thread with a try-lock when `layoutVersion` says it has moved. A try that
-        fails keeps the copy it had, one block longer -- the audio thread never waits. */
-    mutable juce::SpinLock layoutLock;
-    Physics::CabinetLayout sharedLayout;
-    std::atomic<int> layoutVersion { 0 };
-    Physics::CabinetLayout audioLayout;
-    int audioLayoutVersion = -1;
+    /** The model's mono input and stereo output, sized in prepareToPlay. */
+    juce::AudioBuffer<float> modelInput, modelOutput;
 
     /** The last cabinet the timer saw -- the preset's index, or `customSelection` for the
         built one -- so a cone can be found when a different cabinet is chosen. Negative
@@ -163,21 +135,6 @@ private:
         timer takes the restored cabinet as its starting point rather than as a choice --
         whether the restore lands before the first tick or, as some hosts do it, after. */
     std::atomic<bool> cabinetRestored { false };
-
-    /** How much of the output is the plugin rather than the input, 1 when it is on and
-        0 when it is bypassed. AURA's figure, so the same switch feels the same in both:
-        long enough not to be heard as a click, short enough to feel like a switch.
-
-        The model keeps running while bypassed. A model not fed while bypassed keeps the
-        room it had when bypass was pressed, and plays it back on the way in. */
-    static constexpr double bypassFadeSeconds = 0.03;
-    juce::SmoothedValue<float> bypassMix;
-
-    // The audio thread's working buffers, sized in prepareToPlay. `bypassDry` is the
-    // input as it arrived, kept only while bypass is on or moving.
-    juce::AudioBuffer<float> modelInput, modelOutput, bypassDry;
-
-    juce::dsp::Gain<float> outputGain;
 
     /** Written by prepareToPlay, on whichever thread the host chooses, and read by the
         editor. Atomic because those are not the same thread. */

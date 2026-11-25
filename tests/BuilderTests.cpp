@@ -159,11 +159,11 @@ TEST_CASE ("Builder: a layout is held to the builder's limits", "[builder]")
     for (auto& d : layout.drivers)
         d = { 9, 5.0f, -5.0f };
 
-    const auto held = PluginProcessor::constrain (layout);
+    const auto held = Physics::constrain (layout);
 
-    CHECK (held.widthM == Physics::maxWidthM);
+    CHECK (juce::exactlyEqual (held.widthM, Physics::maxWidthM));
     CHECK (std::isfinite (held.heightM));
-    CHECK (held.depthM == Physics::minDepthM);
+    CHECK (juce::exactlyEqual (held.depthM, Physics::minDepthM));
     CHECK (held.count == Physics::maxLayoutDrivers);
 
     for (int i = 0; i < held.count; ++i)
@@ -203,9 +203,9 @@ TEST_CASE ("Builder: a built cabinet survives the session", "[builder][state]")
     PluginProcessor destination;
     destination.setStateInformation (state.getData(), (int) state.getSize());
 
-    CHECK (destination.getCustomLayout() == PluginProcessor::constrain (layout));
+    CHECK (destination.getCustomLayout() == Physics::constrain (layout));
     CHECK (destination.getPhysicsSettings().customLayout);
-    CHECK (destination.getEffectiveLayout() == PluginProcessor::constrain (layout));
+    CHECK (destination.getEffectiveLayout() == Physics::constrain (layout));
 }
 
 TEST_CASE ("Builder: an old session opens with the builder on its preset", "[builder][state]")
@@ -248,7 +248,7 @@ TEST_CASE ("Builder: the microphone goes with the cone it is over", "[builder]")
 
     layout.drivers[1].x -= 0.05f;
     layout.drivers[1].y -= 0.03f;
-    const auto expected = PluginProcessor::constrain (layout).drivers[1];
+    const auto expected = Physics::constrain (layout).drivers[1];
     plugin.setCustomLayout (layout);
 
     CHECK (std::abs (apvts.getRawParameterValue (ParamID::physOffsetX)->load() - expected.x * 100.0f) < 0.11f);
@@ -260,7 +260,7 @@ TEST_CASE ("Builder: the microphone goes with the cone it is over", "[builder]")
     layout.drivers[0].x += 0.02f;
     plugin.setCustomLayout (layout);
 
-    CHECK (apvts.getRawParameterValue (ParamID::physOffsetX)->load() == before);
+    CHECK (juce::exactlyEqual (apvts.getRawParameterValue (ParamID::physOffsetX)->load(), before));
 }
 
 TEST_CASE ("Builder: the processor runs what was built", "[builder][audio]")

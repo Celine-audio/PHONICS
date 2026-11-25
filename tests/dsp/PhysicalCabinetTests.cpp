@@ -191,7 +191,7 @@ TEST_CASE ("Physics: the tables agree with themselves")
 
 TEST_CASE ("Physics: every cabinet comes out at the same level")
 {
-    // The trims in PhysicsSpecs are measured, not dialled in, and this is the measurement:
+    // The trims in physics/Cabinets.h are measured, not dialled in, and this is the measurement:
     // pink noise with the capsule seven centimetres off each cabinet's first cone has to
     // come back at the same RMS. It is what makes the cabinet menu a comparison of tone
     // rather than of loudness, and it is the reason a trim that stops being right is a
@@ -470,7 +470,7 @@ TEST_CASE ("Physics: the room is audible and its tail decays")
     probe.prepare (rate);
     probe.setSettings (roomy);
     WARN ("room taps " << probe.getReflectionCount() << " first gain "
-          << probe.getFirstReflectionGain() << " wet " << probe.getRoomWetGain()
+          << probe.getFirstReflectionGain()
           << " rt " << probe.getRoomReverbSeconds());
 
     // A close microphone in a real room is not dry: the walls are a few decibels away,
@@ -510,7 +510,7 @@ TEST_CASE ("Physics: the box the speaker is bolted into")
 {
     // The panels are two plates ringing at their own fundamental, and the speaker is one
     // of six. Neither is a profile of a recording: both come out of the numbers in
-    // PhysicsSpecs, so what has to be true is that changing them changes the sound, and
+    // physics/, so what has to be true is that changing them changes the sound, and
     // that the direction of the change is the one the physics says.
     const auto frequencyOf = [] (int material, const Physics::CabinetSpec& cabinet)
     {
@@ -606,11 +606,11 @@ TEST_CASE ("Physics: the material is audible and the open back is not a switch")
     // And the rear of the cone arrives round the box, late and inverted, so what is left
     // of the front is a different sum: the impulse response is not the closed one.
     {
-        auto makeImpulse = [] (const PhysicalCabinet::Settings& settings, std::vector<float>& out)
+        auto makeImpulse = [] (const PhysicalCabinet::Settings& impulseSettings, std::vector<float>& out)
         {
             PhysicalCabinet engine;
             engine.prepare (rate);
-            engine.setSettings (settings);
+            engine.setSettings (impulseSettings);
 
             std::vector<float> in ((size_t) 4096, 0.0f);
             out.assign ((size_t) 4096, 0.0f);

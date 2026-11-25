@@ -1,4 +1,5 @@
 #include <dsp/PhysicalCabinet.h>
+#include <physics/Physics.h>
 
 #include <catch2/catch_test_macros.hpp>
 

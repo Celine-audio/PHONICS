@@ -64,12 +64,12 @@ private:
 
     PluginProcessor& processorRef;
 
-    // A
+    // Mic & room.
     std::array<Ui::Segments, 3> micGroups;
     RoomView room;
     std::array<std::unique_ptr<Ui::CompactDial>, 8> dials;
 
-    // B
+    // Cabinet.
     Ui::PaintedButton presetButton { "Preset" }, customButton { "Custom" }, modelButton { "Speaker model" };
     Ui::NumberField widthField { "W", "CM" }, heightField { "H", "CM" }, depthField { "D", "CM" };
     Ui::Segments backChoice, materialChoice;

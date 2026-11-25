@@ -4,12 +4,6 @@ using namespace Ui;
 
 namespace
 {
-    /** The room microphone's distance, as the model places it (PhysicalCabinet::rebuildRoom). */
-    float roomMicDistance (float roomSize) { return 1.2f + 1.3f * juce::jlimit (0.0f, 1.0f, roomSize); }
-
-    /** The height the model puts the source at, metres. */
-    constexpr float sourceHeight = 0.38f;
-
     juce::Path quad (juce::Point<float> a, juce::Point<float> b, juce::Point<float> c, juce::Point<float> d)
     {
         juce::Path p;
@@ -60,7 +54,7 @@ void RoomView::setState (const PhysicalCabinet::Settings& newSettings, const Phy
                          Figures newFigures)
 {
     const auto changed = ! (newSettings == settings) || newLayout != layout
-                      || newFigures.rt60 != figures.rt60 || newFigures.reflections != figures.reflections;
+                      || ! juce::exactlyEqual (newFigures.rt60, figures.rt60) || newFigures.reflections != figures.reflections;
 
     settings = newSettings;
     layout = newLayout;
@@ -298,10 +292,10 @@ void RoomView::drawRoom (juce::Graphics& g)
 
     // The room microphone, out on the floor where the model puts it.
     {
-        const auto distance = roomMicDistance (settings.roomSize);
+        const auto distance = Room::microphoneDistance (settings.roomSize);
         const auto mx = juce::jlimit (0.1f, room.width - 0.1f, room.positionX + settings.offsetXCm * 0.01f);
         const auto my = juce::jlimit (0.1f, room.depth - 0.1f, room.positionY + distance);
-        const auto mz = sourceHeight + settings.offsetYCm * 0.01f;
+        const auto mz = Room::sourceHeightM + settings.offsetYCm * 0.01f;
 
         const auto capsule = p (mx, my, juce::jmax (0.3f, mz));
         const auto foot = p (mx, my, 0.0f);
@@ -407,7 +401,7 @@ void RoomView::drawStrips (juce::Graphics& g)
                      Theme::phInk());
         drawReadout (g, next(), "RT60", juce::String (figures.rt60, 2) + " S", Theme::phInk());
         drawReadout (g, next(), "REFL", juce::String (figures.reflections), Theme::phInk());
-        drawReadout (g, next(), "ROOM MIC", metres (roomMicDistance (settings.roomSize)) + " M", Theme::phInk());
+        drawReadout (g, next(), "ROOM MIC", metres (Room::microphoneDistance (settings.roomSize)) + " M", Theme::phInk());
     }
 }
 

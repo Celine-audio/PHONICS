@@ -1,7 +1,7 @@
 #pragma once
 
 #include "Controls.h"
-#include "dsp/PhysicsSpecs.h"
+#include "physics/Physics.h"
 
 /**
     The builder: the baffle at the scale of its own centimetres, and the speakers on

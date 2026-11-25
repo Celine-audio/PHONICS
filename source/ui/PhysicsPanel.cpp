@@ -504,7 +504,6 @@ void PhysicsPanel::paint (juce::Graphics& g)
     const auto sectionNote = spaced (bold (8.5f), 1.2f);
     const auto note = spaced (bold (9.0f), 1.2f);
 
-    // A
     text (g, "MIC & ROOM", { (float) left, 8.0f, (float) half, 14.0f }, sectionTitle, Theme::phInk());
     text (g, "WHERE THE MICROPHONES ARE", { (float) left, 8.0f, (float) half, 14.0f }, sectionNote, Theme::phIndex(),
           juce::Justification::centredRight);
@@ -517,7 +516,6 @@ void PhysicsPanel::paint (juce::Graphics& g)
     g.setColour (Theme::phRule());
     g.fillRect (738.0f, 8.0f, 1.0f, 586.0f);
 
-    // B
     text (g, "CABINET", { (float) right, 8.0f, (float) half, 14.0f }, sectionTitle, Theme::phInk());
     text (g, "WHAT THEY ARE POINTED AT", { (float) right, 8.0f, (float) half, 14.0f }, sectionNote, Theme::phIndex(),
           juce::Justification::centredRight);

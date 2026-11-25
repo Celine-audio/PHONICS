@@ -59,8 +59,21 @@ set(BUNDLE_ID "com.celineaudio.phonics")
 # So a standalone that processes live input needs both. One that only plays files
 # needs neither, and asking for a permission you never use is a thing people notice
 # and hold against you.
-set(BUILD_STANDALONE FALSE)
-set(NEEDS_MICROPHONE FALSE)
+#
+# PHONICS ships as a plug-in only. The standalone is a development tool: a window to
+# iterate the interface in without a host, so it is built by default in Debug and
+# never in a release (CI builds Release). It processes live input, so it asks for the
+# microphone. Override either way with -DPHONICS_STANDALONE=ON/OFF.
+if (CMAKE_BUILD_TYPE STREQUAL "Debug")
+    set(_standalone_default ON)
+else ()
+    set(_standalone_default OFF)
+endif ()
+
+option(PHONICS_STANDALONE "Build the standalone app, for testing the interface without a host" ${_standalone_default})
+
+set(BUILD_STANDALONE ${PHONICS_STANDALONE})
+set(NEEDS_MICROPHONE ${PHONICS_STANDALONE})
 
 # ASIO gives a Windows standalone low-latency input and output, and is the only way
 # most Windows users get either. It needs Steinberg's SDK, which is not vendored here
