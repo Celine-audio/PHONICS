@@ -105,6 +105,7 @@ to override; the option is cached, so a build folder keeps the answer it was fir
 | The speakers as a sheet: size, model, position, add and remove | `source/ui/DriverList` |
 | The ports as a sheet: shape, size, length, position, panel, add and remove | `source/ui/PortList` |
 | TECHNICAL: the figures the cabinet comes out to, and the excursion meter | `source/ui/TechnicalPanel` |
+| The cab IR at the page's foot: its frequency response and the impulse, rendered on a thread of its own | `source/ui/IrView` |
 | Where each driver's and microphone's numbers come from | `source/physics/Drivers.h`, `source/physics/Microphones.h`, `RESEARCH.md` ("Data sources") |
 | Small controls, fonts, the page's spacing (`Ui::Space`) | `source/ui/Controls`, `source/ui/Style` |
 | The window | `source/PluginEditor` — toolbar and a canvas scaled as a whole; layout and wiring only |
@@ -372,10 +373,10 @@ against the size with the most cones (`referenceMotor`, the twelve on a tie).
 
 Two halves, because miking and building are separate jobs: **MIC & ROOM** on the left,
 **CABINET** on the right. No section letters or step numbers: the titles are the names.
-The window is a canvas of the design's own size, 1530 by 741 under the kit's 45 px toolbar,
+The window is a canvas of the design's own size, 1530 by 875 under the kit's 45 px toolbar,
 scaled as a whole (`PluginEditor::resized`), so every position in `source/ui` is a pixel of
-the design and nothing re-lays itself out. The page is 1510 by 676, 12 px in from the
-window's edges. It was 1500 by 860 and read as too tall, with the cabinet's column spread thin:
+the design and nothing re-lays itself out. The page is 1510 by 810, 12 px in from the
+window's edges: the two halves over its top 676, and the impulse response along its foot. It was 1500 by 860 and read as too tall, with the cabinet's column spread thin:
 the width went to that column, and **the height is now what the column needs** -- its four
 sections a margin apart (`static_assert` in `PhysicsPanel.cpp`) -- so the right half has no
 empty band and the stage is shorter. At 1600 wide it still had slack to the sides of the stage
@@ -410,6 +411,15 @@ inspector crops to see what no longer fits.
 row 22, section header 18. Nothing on the page places itself with a spacing literal of its
 own, so a margin on the left half is the margin on the right, and an inspector's padding is
 the page's padding. A spacing that is not in that list is added to it first.
+
+**Under both halves, the cabinet's impulse response** (`IrView`): the cab IR that EXPORT IR writes
+(`IrExport::render`, close microphones only, no room), drawn as its frequency response under the
+left half (a twelfth of an octave smoothed, 20 Hz to 20 kHz, 42 dB under its peak) and as the
+impulse, its first 10 ms, under the right. It is rendered on a thread of its own whenever what it
+depends on changes -- the room's controls are taken out of the comparison, so moving the room
+renders nothing -- and a drag faster than it renders is drawn at the last settings it finished.
+It is information, so it is plain: no box, nothing to click. Every microphone off draws NO
+MICROPHONE ON. `PhysicsPageTests` holds it to the exported IR sample for sample.
 
 The left half is a stage over an inspector, both 752 wide: the inspector is 148 px, the
 height of the mic sheet and of ROOM PARAMETERS, and the stage takes the rest (470 px). The right half takes the left half as its model.

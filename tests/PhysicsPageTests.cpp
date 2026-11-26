@@ -2,7 +2,9 @@
 
 #include <PluginEditor.h>
 #include <PluginProcessor.h>
+#include <plugin/IrExport.h>
 #include <ui/Controls.h>
+#include <ui/IrView.h>
 #include <ui/MicCatalog.h>
 #include <ui/MicSheet.h>
 #include <ui/PhysicsPanel.h>
@@ -48,8 +50,13 @@ namespace
 
         void pump() { juce::MessageManager::getInstance()->runDispatchLoopUntil (150); }
 
+        /** Waits for the impulse response at the page's foot to have drawn the settings in force,
+            so a picture does not catch it between renders. */
         juce::Image render() const
         {
+            if (auto* panel = physicsPanel())
+                panel->getIrView().waitForRender (20000);
+
             return editor->createComponentSnapshot (editor->getLocalBounds(), true, 1.0f);
         }
 
@@ -681,8 +688,9 @@ TEST_CASE ("The inspectors are one height, every control of each fits inside it,
     REQUIRE (list->getHeight() == sheet->getHeight());
     REQUIRE (list->getY() == sheet->getY());
 
-    // The inspector sits on the page's bottom edge, and the stage stops one gutter above it.
-    REQUIRE (sheet->getBottom() == panel->getHeight() - Ui::Space::outer);
+    // The inspector sits on the halves' bottom edge, a margin over the impulse response along the
+    // page's foot, and the stage stops one gutter above it.
+    REQUIRE (sheet->getBottom() == panel->getHeight() - Ui::Space::outer - IrView::designHeight - Ui::Space::outer);
     REQUIRE (stage->getBottom() + Ui::Space::gutter == sheet->getY());
 
     // The stage is more than twice the inspector's height: the room is what the page is for.
@@ -728,4 +736,55 @@ TEST_CASE ("The breadcrumb and the stage's own requests move between the room an
     stage->onModeRequested (Stage::Mode::room);
     REQUIRE (panel->getMode() == PhysicsPanel::Mode::room);
     REQUIRE (crumbs->getCurrent() == 0);
+}
+
+//==============================================================================
+TEST_CASE ("The impulse response at the page's foot is the cab IR, and follows the cabinet", "[ui]")
+{
+    Page page;
+    auto& view = page.physicsPanel()->getIrView();
+    REQUIRE (view.waitForRender (20000));
+
+    // It is the IR EXPORT IR writes, cab only, peak at one.
+    const auto exported = IrExport::render (page.plugin.getPhysicsSettings(), IrExport::Options {});
+    const auto peak = exported.getMagnitude (0, 0, exported.getNumSamples());
+    const auto& impulse = view.getImpulse();
+
+    REQUIRE (impulse.size() == (size_t) std::ceil (IrView::shownSeconds * IrExport::rate));
+
+    auto shownPeak = 0.0f, largestDifference = 0.0f;
+
+    for (size_t i = 0; i < impulse.size(); ++i)
+    {
+        shownPeak = juce::jmax (shownPeak, std::abs (impulse[i]));
+        largestDifference = juce::jmax (largestDifference, std::abs (impulse[i] - exported.getSample (0, (int) i) / peak));
+    }
+
+    REQUIRE (shownPeak > 0.999f);
+    REQUIRE (largestDifference < 1.0e-6f);
+
+    const auto& response = view.getResponseDb();
+    REQUIRE (response.size() == IrView::responseFrequencies().size());
+    REQUIRE (*std::max_element (response.begin(), response.end()) == 0.0f);
+
+    // The room is not in it: moving the room changes nothing drawn.
+    const auto before = impulse;
+    setParameter (page.plugin.getAPVTS(), ParamID::physRoomMix, 90.0f);
+    page.pump();
+    REQUIRE (view.waitForRender (20000));
+    REQUIRE (view.getImpulse() == before);
+
+    // A microphone moved out is a different IR.
+    setParameter (page.plugin.getAPVTS(), ParamID::physDistance, 20.0f);
+    page.pump();
+    REQUIRE (view.waitForRender (20000));
+    REQUIRE (view.getImpulse() != before);
+
+    // With every microphone off there is nothing to draw.
+    setParameter (page.plugin.getAPVTS(), ParamID::physMicOn1, 0.0f);
+    page.pump();
+    REQUIRE (view.waitForRender (20000));
+    REQUIRE (view.getImpulse().empty());
+
+    savePicture (page.render(), "phonics-page-silent-ir.png");
 }

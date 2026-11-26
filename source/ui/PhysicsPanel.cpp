@@ -41,7 +41,10 @@ namespace
     constexpr int heading = Space::sectionHeader;
 
     constexpr int titleTop = margin;
-    constexpr int pageBottom = PhysicsPanel::designHeight - margin;
+    // The impulse response runs along the page's foot, under both halves, a margin under them; the
+    // halves stop on `pageBottom`, over it.
+    constexpr int irTop = PhysicsPanel::designHeight - margin - IrView::designHeight;
+    constexpr int pageBottom = irTop - margin;
 
     // The left half is the stage over the inspector; the right, the builder beside the cabinet's
     // column. With the page's type at its size (`Ui::typeScale`) the inspectors need the width more
@@ -350,6 +353,7 @@ void PhysicsPanel::buildCabinetControls()
     addAndMakeVisible (ports);
 
     addAndMakeVisible (technical);
+    addAndMakeVisible (irView);
 }
 
 //==============================================================================
@@ -374,6 +378,11 @@ void PhysicsPanel::resized()
     drivers.setBounds (columnX, driversTop, columnWidth, DriverList::designHeight);
     ports.setBounds (columnX, portsTop, columnWidth, PortList::designHeight);
     technical.setBounds (columnX, technicalTop, columnWidth, TechnicalPanel::designHeight);
+
+    // The impulse response under both halves: the frequency response under the left, the impulse
+    // under the right, each lined up with its half.
+    irView.setBounds (leftX, irTop, PhysicsPanel::designWidth - 2 * margin, IrView::designHeight);
+    irView.setColumns (leftWidth, rightX - leftX);
 }
 
 //==============================================================================
@@ -405,6 +414,7 @@ void PhysicsPanel::refresh()
     ports.setState (layout, Physics::driverForSize (mainSize (layout), settings.speaker, settings.speaker10).fs, settings.openBack);
     technical.setState (settings, layout);
     technical.setExcursion (nextExcursion);
+    irView.setState (settings);
 
     const auto& material = Physics::materials[(size_t) juce::jlimit (0, Physics::numMaterials - 1, settings.material)];
     builder.setLayout (layout, { juce::String (material.name).toUpperCase(), layout.tuningHz <= 0.0f || settings.openBack, settings.openBack,

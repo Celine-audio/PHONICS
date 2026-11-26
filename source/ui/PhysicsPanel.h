@@ -5,6 +5,7 @@
 #include "Controls.h"
 #include "DriverList.h"
 #include "EnclosurePanel.h"
+#include "IrView.h"
 #include "MicSheet.h"
 #include "PortList.h"
 #include "RoomList.h"
@@ -31,6 +32,10 @@
     builder a column, top to bottom: ENCLOSURE, the box's size, front, back and panels
     (`EnclosurePanel`); DRIVERS, every speaker as a row (`DriverList`); PORTS, every port as a row
     (`PortList`); and TECHNICAL, the figures it all comes out to (`TechnicalPanel`).
+
+    **Under both, the cabinet's impulse response** (`IrView`): the cab IR EXPORT IR would write,
+    drawn as its frequency response under the left half and the impulse under the right, rendered
+    again whenever what it depends on changes.
 
     **What is drawn is the model.** The cones are where the layout puts them, the room is
     `Physics::roomFor`, and every readout -- RT60, the reflections, the room microphone's distance,
@@ -68,10 +73,13 @@ public:
 
     void refresh();
 
+    /** The impulse response at the page's foot, for a test to wait on its render. */
+    IrView& getIrView() noexcept { return irView; }
+
     void lookAndFeelChanged() override { repaint(); }
 
     /** The page's size in the design: the window's canvas less the toolbar and the page's margin. */
-    static constexpr int designWidth = 1510, designHeight = 676;
+    static constexpr int designWidth = 1510, designHeight = 810;
 
 private:
     void buildCabinetControls();
@@ -111,6 +119,9 @@ private:
     DriverList drivers;
     PortList ports;
     TechnicalPanel technical;
+
+    // Under both halves.
+    IrView irView;
 
     // What refresh() last saw, so a timer tick that changes nothing paints nothing.
     PhysicalCabinet::Settings settings;
