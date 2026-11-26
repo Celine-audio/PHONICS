@@ -42,7 +42,7 @@ namespace
     constexpr float roomMicWidth = 176.0f;
     constexpr float measuredWidth = 176.0f;
 
-    /** AMP's one label is short: its column is as wide as "DRIVE", so the group is no wider than
+    /** SPEAKER's one label is short: its column is as wide as "DRIVE", so the group is no wider than
         its field needs. */
     constexpr float driveLabelWidth = 48.0f;
 
@@ -106,7 +106,7 @@ RoomList::RoomList()
     bind (mix, ParamID::physRoomMix, 100.0f, 0.0f, 100.0f, 35.0f, 0, "%");
     bind (size, ParamID::physRoomSize, 100.0f, 0.0f, 100.0f, 45.0f, 0, "%");
     bind (damping, ParamID::physRoomDamping, 100.0f, 0.0f, 100.0f, 40.0f, 0, "%");
-    bind (drive, ParamID::physDrive, 1.0f, -18.0f, 18.0f, 0.0f, 1, "DB");
+    bind (drive, ParamID::physDrive, 1.0f, -18.0f, 30.0f, 0.0f, 1, "DB");
     bind (cabinetX, ParamID::physCabX, 100.0f, 0.0f, 100.0f, 50.0f, 0, "%");
     bind (cabinetY, ParamID::physCabY, 100.0f, 0.0f, 100.0f, 0.0f, 0, "%");
     bind (cabinetAngle, ParamID::physCabAngle, 1.0f, -90.0f, 90.0f, 0.0f, 0, degree);
@@ -125,6 +125,7 @@ RoomList::RoomList()
         bind (*micY[i], yIDs[i], 100.0f, 0.0f, 100.0f, Physics::defaultRoomMics[i].y * 100.0f, 0, "%");
     }
 
+    drive.setTooltip ("How hard the speaker is driven, at the same level: the coil heats and the cone runs out of travel and flex.");
     placement.setTooltip ("Corner, wall or center: where the cabinet stands. Moving it by hand makes it free.");
     placement.onClick = [this] { showPlacementMenu(); };
     addAndMakeVisible (placement);
@@ -255,7 +256,7 @@ std::vector<RoomList::Group> RoomList::groups()
             { 1, 0.0f, percentWidth, "SIZE", &size },
             { 2, 0.0f, percentWidth, "DAMPING", &damping } } },
 
-        { "AMP", driveWidth, {
+        { "SPEAKER", driveWidth, {
             { 0, 0.0f, driveWidth, "DRIVE", &drive, -1, driveLabelWidth } } },
 
         // Where it stands is one row, X then Y; then the way it faces and how far it leans back.

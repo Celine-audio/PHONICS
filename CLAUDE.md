@@ -165,7 +165,8 @@ RATE (the session's, 44.1, 48 or 96 kHz) and LEVEL (as heard, or normalised to -
 EXPORT… and a file chooser for a 32-bit float WAV (`ExportPanel`, `PluginEditor::chooseFileAndExport`).
 
 There is no curve to write: the IR is the model's own answer to an impulse, rendered offline on a
-fresh copy built from the settings in force, with the drive and the output trim in it
+fresh copy built from the settings in force, with the output trim in it (the speaker drive
+holds its level, so at an impulse's quiet level it changes nothing)
 (`IrExport::render`, `PluginProcessor::exportImpulseResponse`). The impulse is small, so the
 speaker stays in its linear range -- an IR is the answer to a quiet note, and cannot carry the
 compression a loud one gets, the one thing the model has and a file does not. A cab IR is a
@@ -204,7 +205,10 @@ profiler with extra steps, and the reason to have it is gone.
    generates, so impedance rises with frequency and the drive the cone sees depends on
    how fast it is already moving. The inductance is **lossy** (an L2R2 model: a third of
    `Le` plain, the rest shunted by the eddy currents in the pole), so the impedance rises
-   more slowly than a pure inductance's and the top is not choked off by the coil.
+   more slowly than a pure inductance's and the top is not choked off by the coil. The
+   inductance moves with the coil (`Motor::leSlope`, a fifth per xmax, up going in), which also
+   pulls the coil inward by the reluctance force, and the resistance follows the coil's
+   temperature -- see "The speaker drive".
 2. **The mechanical system** — force `Bl·i` against moving mass, suspension compliance and
    the air in the box. **`Bl(x)` and `Kms(x)` are curves rather than numbers**
    (`physics/Drivers.h`), which is what makes a loud low note compress and a quiet one not:
@@ -317,7 +321,7 @@ its proportions. Raising it was paid for in width, not height: the left half too
 builder, whose two views are sized by its height and barely shrank, and ROOM PARAMETERS' groups
 were re-measured for the larger labels and numbers (a `static_assert` holds them to the
 inspector's width; every group shares one label column, `RoomList::labelColumn`, so a place's X
-field starts under the heading's X and over the fields below it, AMP alone having a column only
+field starts under the heading's X and over the fields below it, SPEAKER alone having a column only
 as wide as "DRIVE"). A column's name in a heading's band is drawn by `Sheet::drawHint`, on the
 heading's own capitals, so the two read as one line. Text that sits in a fixed width measures itself rather than assuming a size
 (the output fader's label and readout). Change the scale, and render the page and the two
@@ -439,7 +443,7 @@ ROOM, TECHNICAL in the cabinet's column, and the tuning beside PORTS. Nothing pl
 clicking it, so it is not drawn as though it could be.
 
 **ROOM PARAMETERS** is five groups in a row, each a heading over a rule: SPACE (mix, size,
-damping), AMP (drive), CABINET (POSITION, ANGLE, TILT, PLACE), ROOM MICS (MIC A, MIC B, MODE,
+damping), SPEAKER (drive), CABINET (POSITION, ANGLE, TILT, PLACE), ROOM MICS (MIC A, MIC B, MODE,
 PATTERN) and MEASURED (the room's size, RT60, reflections and the distance of microphone A).
 **A place on the floor is one row, X then Y**, with the column names in the group's heading over
 the fields: the cabinet's POSITION, and each room microphone's, A over B. Every group is at most
@@ -680,6 +684,37 @@ putting it in this path would have put a captured room inside the one plugin who
 claim is that nothing is captured. A feedback network costs a fraction of a convolution
 and is a room rather than a recording of one.
 
+### The speaker drive
+
+**DRIVE, under SPEAKER, is how hard the speaker is pushed, with the level held** (`physDrive`,
+-18 to +30 dB, named "Speaker Drive"; it was the amp's drive, and a level). The coil is fed the
+input times `voltsAtFullScale` times the drive, as it always was, and the output is divided by the
+same smoothed gain (`makeup` in `PhysicalCabinet::process`), exactly one at nought. A quiet note
+therefore comes out at one level at every setting (held to 0.2 dB by "Speaker drive: a quiet note
+comes out at the same level at any drive"), and what changes is what the speaker does with the
+extra current:
+
+- **The cone runs out of travel**: Klippel's `Bl(x)` and `Kms(x)`, as before -- the bottom
+  compresses and flubs.
+- **The coil's inductance moves with it** (`leSlope`), and pulls it inward (the reluctance
+  force): the even harmonics and the creep a hard-driven speaker has.
+- **The cone runs out of flex**: the breakup modes' acceleration is soft-limited at what the coil
+  gives the cone at its rated power (`breakupLimit`) -- the upper-mid grit of a cooked paper cone.
+- **The coil heats**: the power left in its resistance holds it at 150 K over the magnet at its
+  rated power, over five seconds, held under 250 K; copper's 0.39% a kelvin raises its
+  resistance, and the same voltage drives less current -- the sag of a cranked cabinet.
+
+All four are scaled by the speaker's `ratedPowerW`, so a 15 W Blue is cooked at a drive a 100 W
+G12K takes cleanly. The top of the range is high because a mix's level is not an amplifier's:
+-18 dBFS of guitar at nought is a watt or two in a coil, and a 60 W twelve reaches its rating
+around +24. Measured at +30 with -18 dBFS of noise, a Vintage 30 sags about 1.2 dB over eight
+seconds and a Blue about 2; a -6 dBFS tone at 1 kHz goes from 0.2% distortion at nought to 6-10%.
+The heating, the inductance and the limits are ESTIMATES, the usual figures for a guitar speaker,
+and say so where they are set (`Motor::build`, `Motor.h`). Old sessions keep the value they saved
+-- the parameter stores its value, not a fraction -- but a session saved with the drive up now
+comes out at the level it would at nought. Host automation of it is stored as a fraction of the
+range, which grew, so a recorded lane lands somewhere else.
+
 ### Level, and why the microphone does not change it
 
 The model is scaled so **0 dBFS at 1 kHz comes out at about −11 dBFS at 7 cm**, and the
@@ -787,7 +822,8 @@ A later session (2026-11-25, its own neighbours only) measured one mic on a 4x12
 whole one-mic model. When the cone became a surface (2026-11-26: eighteen reads a cone, six a
 zone, rather than one) a run measured 98 µs and 213 µs for the same two -- against the earlier
 session's figures rather than a re-run of their own neighbours, so read it as "about a fifth
-more", no closer.
+more", no closer. The speaker drive's coil -- its inductance and resistance re-derived each sample, two
+divisions and the heat -- added about 15 µs to each in the same session (113 µs and 226 µs).
 
 A room with a pair of room microphones (`physRoomMicMode` set to Pair) costs about 30% more
 than the same room in Mono. That is measured on 2026-11-25 and it is relative only: it is a

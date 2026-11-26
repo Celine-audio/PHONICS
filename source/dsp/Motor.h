@@ -134,6 +134,13 @@ private:
         /** The current in the coil's eddy-loss branch (L2, of the L2R2 model). */
         float eddyCurrent = 0.0f;
 
+        /** The coil's plain inductance times its current on the last sample: its flux, which is
+            what the circuit carries across a sample when the inductance moves with the coil. */
+        float flux = 0.0f;
+
+        /** How far the coil is above the magnet's temperature, kelvin. */
+        float coilHeat = 0.0f;
+
         /** The ring's pressure integrated: the cone's velocity, in the ring's scale. */
         float integral = 0.0f;
         float lastRadiated = 0.0f;
@@ -146,15 +153,6 @@ private:
     struct Constants
     {
         float dt = 1.0f / 48000.0f;
-        float invImpedance = 0.0f;   // 1 / (Re + Le/dt + the eddy branch's conductance)
-        float inductanceOverDt = 0.0f;
-
-        /** The coil's lossy inductance, as the L2R2 model has it: part of Le is a plain
-            inductance, and part is L2 shunted by R2 -- the eddy currents in the pole piece -- whose
-            impedance grows more slowly than an inductor's. `eddyGain` is the branch's implicit
-            conductance step, R2 / (1 + R2 dt / L2); `dtOverL2` integrates its current. */
-        float eddyGain = 0.0f;
-        float dtOverL2 = 0.0f;
         float bl = 0.0f;
         float sd = 0.0f;
         float stiffness = 0.0f;
@@ -169,6 +167,23 @@ private:
         float portLeak = 0.0f;       // acoustic conductance of an open back
         float xmax = 0.0012f;
 
+        /** The coil, heating: its cold resistance, how many kelvin a watt holds it above the
+            magnet's temperature, how fast it gets there, and copper's coefficient. */
+        float coldResistance = 6.7f;
+        float kelvinPerWatt = 2.5f;
+        float heatCoefficient = 0.0f;
+
+        /** The coil's inductance as it moves (`leSlope`, a share of itself per xmax), the plain
+            part's and the eddy branch's inductances, and R2, so both can be re-derived a sample
+            at a time. */
+        float plainInductance = 0.0f;
+        float eddyInductance = 0.0f;
+        float eddyResistance = 0.0f;
+
+        /** The cone's flexing running out of room: the breakup's acceleration at which it starts
+            to saturate, from the speaker's rated power. */
+        float breakupLimit = 1.0e6f;
+
         /** The integral's step and its leak: a trapezoid, let go below the speaker's range so a
             sample of rounding cannot sit in it for ever. */
         float halfDt = 0.0f;
@@ -179,6 +194,24 @@ private:
     };
 
     static constexpr int numModes = 5;
+
+    /** How far the coil's inductance moves, as a share of itself, per xmax of travel into the motor
+        (ESTIMATE: a guitar speaker's Le(x) is a fifth or so down at the outward end of its travel,
+        and up by as much going in). */
+    static constexpr float leSlope = 0.2f;
+
+    /** Copper's resistance, per kelvin, and the most a coil is let rise over its magnet. */
+    static constexpr float copperCoefficient = 0.00393f;
+    static constexpr float maxCoilHeat = 250.0f;
+
+    /** A smooth limit with a slope of one at nought, saturating towards one: a rational
+        approximation of tanh, cheap enough for every sample. */
+    static float softLimit (float x) noexcept
+    {
+        const auto clamped = juce::jlimit (-3.0f, 3.0f, x);
+        const auto squared = clamped * clamped;
+        return clamped * (27.0f + squared) / (27.0f + 9.0f * squared);
+    }
 
     State state;
     Constants constants;
@@ -208,25 +241,53 @@ inline void Motor::step (float voltage, float& peak) noexcept
     auto& s = state;
     const auto& c = constants;
 
-    // The coil: Re, the plain part of its inductance, and the eddy branch, solved implicitly together
-    // against the back-EMF. The branch's voltage then advances its own current.
-    const auto backEmf = c.bl * s.velocity;
-    const auto coilCurrent = (voltage + c.inductanceOverDt * s.current + c.eddyGain * s.eddyCurrent - backEmf) * c.invImpedance;
-    s.current = coilCurrent;
-    s.eddyCurrent += c.dtOverL2 * (c.eddyGain * (coilCurrent - s.eddyCurrent));
-
-    // Klippel's two curves, as two terms: the motor weakens and the suspension stiffens as
-    // the coil leaves the gap. This is what a loud speaker does, and it is why it gets
-    // louder more slowly than the amp driving it.
+    // Where the coil is in the gap, as a share of its linear travel: the curves below all read it.
     auto normalised = s.displacement / c.xmax;
     normalised = juce::jlimit (-3.0f, 3.0f, normalised);
     const auto squared = normalised * normalised;
 
+    // The coil's inductance moves with it: pushed into the motor it is wrapped in more iron and
+    // rises, pulled out it falls (`leSlope`, an ESTIMATE of the usual guitar-speaker curve). Its
+    // resistance follows its temperature. Both are re-derived each sample, and the circuit carries
+    // the plain inductance's flux, not its current, across the step, so a moving inductance
+    // neither makes nor loses energy it should not.
+    const auto inductance = juce::jmax (0.3f, 1.0f + leSlope * normalised);
+    const auto plain = c.plainInductance * inductance;
+    const auto l2 = c.eddyInductance * inductance;
+    const auto eddyGain = c.eddyResistance / (1.0f + c.eddyResistance * c.dt / l2);
+    const auto resistance = c.coldResistance * (1.0f + copperCoefficient * s.coilHeat);
+
+    // The coil: Re, the plain part of its inductance, and the eddy branch, solved implicitly together
+    // against the back-EMF. The branch's voltage then advances its own current.
+    const auto backEmf = c.bl * s.velocity;
+    const auto coilCurrent = (voltage + s.flux * c.invDt + eddyGain * s.eddyCurrent - backEmf)
+                           / (resistance + plain * c.invDt + eddyGain);
+    s.current = coilCurrent;
+    s.flux = plain * coilCurrent;
+    s.eddyCurrent += (c.dt / l2) * (eddyGain * (coilCurrent - s.eddyCurrent));
+
+    // The heat the current leaves in the coil, and the coil warming towards what that much power
+    // holds it at -- a few seconds, as a voice coil does. A hot coil is a higher resistance, so the
+    // same voltage drives less current: the compression a cranked cabinet has, which is a speaker's
+    // and not an amplifier's.
+    // Held at 250 K over the magnet, where a real coil's adhesive gives up: past it there is no
+    // speaker left to model.
+    s.coilHeat += c.heatCoefficient * (juce::jmin (maxCoilHeat, c.kelvinPerWatt * coilCurrent * coilCurrent * resistance) - s.coilHeat);
+
+    // Klippel's two curves, as two terms: the motor weakens and the suspension stiffens as
+    // the coil leaves the gap. This is what a loud speaker does, and it is why it gets
+    // louder more slowly than the amp driving it.
+
     const auto blEffective = c.bl * (1.0f - 0.35f * juce::jmin (1.1f, squared));
     const auto stiffnessEffective = c.stiffness * (1.0f + 1.2f * juce::jmin (3.0f, squared));
 
+    // And the inductance moving with the coil pulls it towards where the inductance is higher --
+    // into the motor -- by half the current squared times its slope: the reluctance force, which is
+    // what makes a speaker driven hard creep off its centre.
+    const auto reluctance = 0.5f * coilCurrent * coilCurrent * (c.plainInductance + c.eddyInductance) * leSlope / c.xmax;
+
     const auto force = blEffective * coilCurrent - stiffnessEffective * s.displacement
-                     - c.sd * s.boxPressure;
+                     - c.sd * s.boxPressure + reluctance;
 
     const auto velocity = (c.massOverDt * s.velocity + force) * c.invMassPlusDamping;
     const auto acceleration = (velocity - s.velocity) * c.invDt;
@@ -268,6 +329,11 @@ inline void Motor::step (float voltage, float& peak) noexcept
     modal += modeGains[2] * modes[2].process (acceleration);
     modal += modeGains[3] * modes[3].process (acceleration);
     modal += modeGains[4] * modes[4].process (acceleration);
+
+    // A cone flexes only so far: driven past its rating, the breakup stops growing with the drive
+    // and turns into grit -- the cone's paper, not a circuit. A soft limit at `breakupLimit`, which
+    // a quiet note never comes near.
+    modal = c.breakupLimit * softLimit (modal / c.breakupLimit);
 
     // The port radiates from its own mouth, so it is kept apart from the cone: the cone's
     // pressure goes in the ring, read at each cone's distance, and the port's is handed to the

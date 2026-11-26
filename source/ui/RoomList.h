@@ -10,7 +10,7 @@
 
 /**
     The room inspector: the strip under the stage in ROOM, titled ROOM PARAMETERS. Its parameters
-    are laid out horizontally, in columns of groups -- SPACE, AMP, CABINET, ROOM MICS and then
+    are laid out horizontally, in columns of groups -- SPACE, SPEAKER, CABINET, ROOM MICS and then
     MEASURED, which is what the room comes out to be. Each group has its heading over a rule, and
     each row is a label and then either a field (a value you can change) or plain text (a figure
     the room measures, which you cannot).

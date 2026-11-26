@@ -241,8 +241,11 @@ namespace Parameters
             }
         }
 
-        layout.add (floatParam (ParamID::physDrive, "Amp Drive",
-                                juce::NormalisableRange<float> { -18.0f, 18.0f, 0.1f },
+        // How hard the speaker is driven, the level held (`PhysicalCabinet::process`). Its top is
+        // high because a cabinet's level of input is a mix's: -18 dBFS of guitar at nought is a
+        // watt or two in the coil, and taking a 60 W twelve to its rating and past it is +24 to +30.
+        layout.add (floatParam (ParamID::physDrive, "Speaker Drive",
+                                juce::NormalisableRange<float> { -18.0f, 30.0f, 0.1f },
                                 0.0f, decibels()));
 
         layout.add (floatParam (ParamID::physRoomMix, "Room", proportionRange, 0.35f, proportion));

@@ -65,10 +65,25 @@ void Motor::build (const Physics::DriverSpec& spec, int conesOfThisSize, int tot
     const auto l2 = spec.le;
     const auto r2 = Dsp::twoPi * 1000.0f * l2;
 
-    c.inductanceOverDt = plain / dt;
-    c.eddyGain = r2 / (1.0f + r2 * dt / juce::jmax (1.0e-7f, l2));
-    c.dtOverL2 = dt / juce::jmax (1.0e-7f, l2);
-    c.invImpedance = 1.0f / (spec.re + c.inductanceOverDt + c.eddyGain);
+    c.plainInductance = juce::jmax (1.0e-7f, plain);
+    c.eddyInductance = juce::jmax (1.0e-7f, l2);
+    c.eddyResistance = r2;
+    c.coldResistance = spec.re;
+
+    // The coil's heating (ESTIMATES, the usual figures for a guitar speaker's coil): at its rated
+    // power it settles about 150 K above the magnet, over a time constant of five seconds -- which,
+    // through copper's 0.39% a kelvin, is its resistance up by more than half and three or four
+    // decibels of compression.
+    const auto ratedPower = juce::jmax (5.0f, spec.ratedPowerW);
+    c.kelvinPerWatt = 150.0f / ratedPower;
+    c.heatCoefficient = 1.0f - std::exp (-dt / 5.0f);
+
+    // Where the breakup saturates: the acceleration the coil's force gives the cone at its rated
+    // power, as the modes add to it (ESTIMATE). Well below it the breakup is the linear one it
+    // always was.
+    const auto ratedCurrent = std::sqrt (ratedPower / juce::jmax (1.0f, spec.re));
+    const auto lift = std::pow (10.0f, spec.presenceDb / 20.0f) - 1.0f;
+    c.breakupLimit = juce::jmax (1.0f, juce::jmax (0.1f, lift) * spec.bl * ratedCurrent / spec.mms);
 
     deriveBox (spec, totalCones, layout, backOff, sampleRate);
 
@@ -79,7 +94,6 @@ void Motor::build (const Physics::DriverSpec& spec, int conesOfThisSize, int tot
     // the cone stops following the coil at all: the fourth-order top.
     constexpr std::array<float, numModes> ratios { 1.0f, 1.45f, 1.95f, 2.5f, 3.05f };
     constexpr std::array<float, numModes> shares { 0.7f, 1.0f, 0.9f, 0.75f, 0.55f };
-    const auto lift = std::pow (10.0f, spec.presenceDb / 20.0f) - 1.0f;
 
     for (int i = 0; i < numModes; ++i)
     {

@@ -1010,7 +1010,12 @@ void PhysicalCabinet::process (const float* input, float* left, float* right, in
         // delay lines and play it back at full gain a loop length later.
         const auto late = room.process (radiated * fadeCurve, ramps);
 
-        const auto gain = outputScale * primary.levelSmooth * fadeCurve;
+        // The drive is the speaker's, not a volume: the output is divided by the same gain the coil
+        // was fed with, so a quiet note comes out at the level it would at no drive and only what
+        // the speaker does with the extra current -- the coil heating, the cone running out of
+        // travel and flex -- is heard. Exactly one at nought, so the sum is the one it was.
+        const auto makeup = Physics::voltsAtFullScale / juce::jmax (1.0e-6f, driveGain);
+        const auto gain = outputScale * primary.levelSmooth * (fadeCurve * makeup);
 
         // The primary's level and polarity, applied to its own capsule. At the default
         // they are exactly one, and the sum below is the sum it always was.
@@ -1066,7 +1071,7 @@ void PhysicalCabinet::process (const float* input, float* left, float* right, in
             mic.levelSmooth += ramps.level * (mic.levelCompensation - mic.levelSmooth);
 
             const auto signal = capture (mic, chamberPressure, ramps);
-            const auto term = signal * mic.gain * (outputScale * mic.levelSmooth * fadeCurve);
+            const auto term = signal * mic.gain * (outputScale * mic.levelSmooth * (fadeCurve * makeup));
 
             left[n] += term;
             right[n] += term;
