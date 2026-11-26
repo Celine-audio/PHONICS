@@ -7,7 +7,7 @@ void Motor::prepare (int size)
     ring.assign ((size_t) size, 0.0f);
 
     for (auto& zone : zoneRings)
-        zone.assign ((size_t) size, 0.0f);
+        zone.assign ((size_t) size * 2, 0.0f);
 
     ringMask = size - 1;
     write = 0;
@@ -24,6 +24,10 @@ void Motor::reset() noexcept
 
     for (auto& mode : modes)
         mode.reset();
+
+    for (auto& zone : zoneMassFilter)
+        for (auto& section : zone)
+            section.reset();
 
     std::fill (ring.begin(), ring.end(), 0.0f);
 
@@ -104,6 +108,12 @@ void Motor::build (const Physics::DriverSpec& spec, int conesOfThisSize, int tot
 
     coneMassFilter[0] = Dsp::Biquad::lowPass (spec.hfRolloffHz, 0.5412f, sampleRate);
     coneMassFilter[1] = Dsp::Biquad::lowPass (spec.hfRolloffHz, 1.3066f, sampleRate);
+
+    for (auto& zone : zoneMassFilter)
+    {
+        zone[0] = coneMassFilter[0];
+        zone[1] = coneMassFilter[1];
+    }
 
     c.halfDt = 0.5f * dt;
     c.integralLeak = 1.0f - Dsp::twoPi * 4.0f * dt;

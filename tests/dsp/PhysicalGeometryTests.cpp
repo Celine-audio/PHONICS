@@ -1,4 +1,5 @@
 #include <dsp/PhysicalCabinet.h>
+#include <dsp/Motor.h>
 #include <physics/Physics.h>
 
 #include <catch2/catch_test_macros.hpp>
@@ -61,27 +62,45 @@ namespace
 //==============================================================================
 TEST_CASE ("Physics: a port cancels the cone below its tuning", "[physics]")
 {
-    // Below fb the port's air moves opposite to the cone's front, and the two cancel:
-    // that is the vented box's fourth-order roll-off. With the port added in the cone's
-    // polarity they summed instead, and the bottom octave came up rather than down.
+    // Below fb the port's air moves opposite to the cone's front, and the two cancel: that is
+    // the vented box's fourth-order roll-off. With the port added in the cone's polarity they
+    // summed instead, and the bottom octave came up rather than down. Measured on what the box
+    // radiates -- the cone and the port together, as far off as the room hears them -- since a
+    // capsule seven centimetres off the cone hears the cone's near field, whose proximity lift
+    // rises six decibels an octave towards the bottom and would be measured instead.
     const auto& spec = Physics::cabinets[(size_t) oneByFifteen];
     REQUIRE (spec.tuningHz > 0.0f);
 
-    auto settings = dry (oneByFifteen, condenser);
-    settings.mics[0].offsetXCm = spec.positions[0].x * 100.0f;
-    settings.mics[0].offsetYCm = spec.positions[0].y * 100.0f;
+    const auto layout = Physics::layoutFor (oneByFifteen);
 
-    const auto atTuning = rmsAt (settings, spec.tuningHz * 2.0f);
-    const auto octaveBelow = rmsAt (settings, spec.tuningHz * 0.5f);
-    const auto dropDb = db (octaveBelow, atTuning);
+    const auto radiated = [&] (float hz)
+    {
+        Motor motor;
+        motor.prepare (4096);
+        motor.build (*spec.driver, layout.count, layout.count, layout, false, rate);
+
+        auto energy = 0.0;
+        auto peak = 0.0f;
+        const auto length = (int) rate;
+
+        for (int i = 0; i < length; ++i)
+        {
+            motor.step (0.5f * (float) std::sin (juce::MathConstants<double>::twoPi * hz * (double) i / rate), peak);
+            const auto out = motor.radiatedPressure() + motor.portPressure();
+
+            if (i >= length / 2)
+                energy += (double) out * out;
+        }
+
+        return (float) std::sqrt (energy / (double) (length / 2));
+    };
+
+    const auto dropDb = db (radiated (spec.tuningHz * 0.5f), radiated (spec.tuningHz * 2.0f));
 
     WARN ("1x15: an octave below tuning is " << dropDb << " dB against an octave above");
 
-    // With the port in the cone's polarity it was -8.2 dB, the port filling in what it should
-    // have been cancelling. The port now radiates from its own mouth, a third of a metre from a
-    // capsule seven centimetres off the cone, so the capsule hears less of it than of the cone --
-    // as a close microphone on a vented box does, which is why one is miked at the port as well
-    // -- and the drop measures -20.1.
+    // In the cone's polarity the port filled in what it should have cancelled, and the drop
+    // was a few decibels; a vented box's is the best part of thirty.
     REQUIRE (dropDb < -16.0f);
 }
 

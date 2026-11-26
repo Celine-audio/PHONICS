@@ -25,13 +25,18 @@ class Motor
 public:
     /** The cone as a surface, in three zones: the cap, an inner ring and an outer ring, by radius
         out to 30%, 70% and the whole of it -- 9%, 40% and 51% of its area -- each set back from
-        the rim by its share of the cone's depth. Above breakup the cone stops moving as one: the
-        outer ring stops following the coil at the first mode, the inner one two octaves above it,
-        and the middle carries what they no longer do, so the three always add up to the whole
-        cone's motion and its far field is the speaker's own curve. The corners were set against
-        Celestion's own close-miked Vintage 30 IRs (SM57, a 4x12 and a 1x12): with the inner ring
-        letting go at twice the mode, the cap carried so much of the top that a capsule over it
-        heard the presence region five decibels hotter than they do. */
+        the rim by its share of the cone's depth. Each zone moves in two ways.
+
+        **As a piston**, which above breakup the cone stops being: the outer ring stops following
+        the coil at the first mode, the inner one two octaves above it, and the middle carries
+        what they no longer do.
+
+        **In its breakup modes**, each a radial standing wave across the cone with its own nodal
+        circles (`modeShape`): one zone of the cone moving out while the next moves in, by
+        different amounts for each mode. Summed over the cone, area for area, a mode's shape is
+        exactly its piston share, so the far field -- the speaker's published curve -- is
+        untouched; close up, a capsule over the outer ring hears the modes that ring moves in,
+        with their own signs, and the cap no longer carries the whole of the top. */
     struct Zones
     {
         static constexpr int count = 3;
@@ -50,6 +55,34 @@ public:
         /** A cone's rim-to-cap depth, as a share of its size (ESTIMATE: a guitar or bass cone's is
             about an eighth). */
         static constexpr float depthOfDiameter = 0.13f;
+
+        /** The breakup modes' radial shapes: a free-edged disc's axisymmetric modes, J0(beta r / a)
+            with beta at J1's zeros (3.83, 7.02, 10.17, 13.32, 16.47), each averaged over the three
+            zones, its area-weighted mean taken out and scaled to an RMS of one -- so they sum to
+            nothing across the cone. `modeSpread` says how much of a mode's motion is this shape
+            rather than the piston's (ESTIMATE, set against Celestion's own close-miked Vintage 30
+            IRs across the cone). */
+        static constexpr std::array<std::array<float, count>, 5> radialShape {{
+            {{ 2.292f, 0.594f, -0.870f }},
+            {{ 2.113f, -1.093f, 0.485f }},
+            {{ 3.118f, -0.540f, -0.126f }},
+            {{ -0.677f, 1.224f, -0.840f }},
+            {{ -2.639f, -0.399f, 0.779f }}
+        }};
+
+        static constexpr float modeSpread = 0.5f;
+
+        static constexpr float modeShape (int mode, int zone) noexcept
+        {
+            return modeSpread * radialShape[(size_t) mode][(size_t) zone];
+        }
+    };
+
+    /** A zone's velocity and its integral, `delaySamples` ago, both in the ring's scale. */
+    struct ZoneRead
+    {
+        float velocity = 0.0f;
+        float displacement = 0.0f;
     };
 
     /** Message thread: sizes the ring. Every size gets one, whether or not the cabinet
@@ -91,10 +124,20 @@ public:
 
     /** A zone's velocity, `delaySamples` ago, scaled as the ring's pressure is -- rho Sd v / 2 pi --
         so that the difference of two reads, times c / Sd, is the pressure a stretch of the zone
-        radiates (`PhysicalCabinet::readCones`, the Rayleigh integral). */
-    float readZone (int zone, float delaySamples) const noexcept
+        radiates (`PhysicalCabinet::readCones`, the Rayleigh integral); and its integral, which is
+        what a pressure-gradient capsule's near field is made of. One read for both: they are
+        interleaved in the ring, a pair a sample. */
+    ZoneRead readZone (int zone, float delaySamples) const noexcept
     {
-        return Dsp::readLinear (zoneRings[(size_t) zone].data(), newest(), ringMask, delaySamples);
+        const auto* pairs = zoneRings[(size_t) zone].data();
+        const auto position = (float) newest() - delaySamples;
+        const auto base = (int) std::floor (position);
+        const auto fraction = position - (float) base;
+        const auto a = (size_t) (base & ringMask) * 2;
+        const auto b = (size_t) ((base + 1) & ringMask) * 2;
+
+        return { pairs[a] + fraction * (pairs[b] - pairs[a]),
+                 pairs[a + 1] + fraction * (pairs[b + 1] - pairs[a + 1]) };
     }
 
     /** The same pressure, read for the rear of the cone, where the top octave is gone. */
@@ -141,12 +184,16 @@ private:
         /** How far the coil is above the magnet's temperature, kelvin. */
         float coilHeat = 0.0f;
 
-        /** The ring's pressure integrated: the cone's velocity, in the ring's scale. */
-        float integral = 0.0f;
-        float lastRadiated = 0.0f;
+        /** The cone's acceleration low-passed at the inner and the outer ring's corners: the
+            piston motion those rings still follow. */
+        std::array<float, 2> pistonLow {};
 
-        /** The velocity low-passed at the inner and the outer ring's corners. */
-        std::array<float, 2> zoneLow {};
+        /** Each zone's pressure, integrated once (its velocity) and twice, and the last sample of
+            each, for the trapezoids. */
+        std::array<float, 3> zoneVelocity {};
+        std::array<float, 3> zoneDisplacement {};
+        std::array<float, 3> lastZonePressure {};
+        std::array<float, 3> lastZoneVelocity {};
     };
 
     /** What `build` derives, folded so the sample loop only multiplies. */
@@ -226,7 +273,11 @@ private:
 
     // Sized in prepare, at a power of two so the read can mask rather than divide.
     std::vector<float> ring;
+    /** Each zone's velocity and its integral, interleaved, a pair a sample. */
     std::array<std::vector<float>, Zones::count> zoneRings;
+
+    /** The top of the cone, per zone: the same fourth-order low-pass `coneMassFilter` is. */
+    std::array<std::array<Dsp::Biquad, 2>, Zones::count> zoneMassFilter {};
     int ringMask = 0;
     int write = 0;
 
@@ -323,17 +374,18 @@ inline void Motor::step (float voltage, float& peak) noexcept
     // What radiates is acceleration, times the area doing the accelerating. The cone's
     // modes are added on top of the piston: each one is a piece of the cone moving on its
     // own, and each radiates from the same area.
-    auto modal = 0.0f;
-    modal += modeGains[0] * modes[0].process (acceleration);
-    modal += modeGains[1] * modes[1].process (acceleration);
-    modal += modeGains[2] * modes[2].process (acceleration);
-    modal += modeGains[3] * modes[3].process (acceleration);
-    modal += modeGains[4] * modes[4].process (acceleration);
-
-    // A cone flexes only so far: driven past its rating, the breakup stops growing with the drive
+    //
+    // A cone flexes only so far: driven past its rating, each mode stops growing with the drive
     // and turns into grit -- the cone's paper, not a circuit. A soft limit at `breakupLimit`, which
     // a quiet note never comes near.
-    modal = c.breakupLimit * softLimit (modal / c.breakupLimit);
+    std::array<float, numModes> mode {};
+    auto modal = 0.0f;
+
+    for (size_t i = 0; i < (size_t) numModes; ++i)
+    {
+        mode[i] = c.breakupLimit * softLimit (modeGains[i] * modes[i].process (acceleration) / c.breakupLimit);
+        modal += mode[i];
+    }
 
     // The port radiates from its own mouth, so it is kept apart from the cone: the cone's
     // pressure goes in the ring, read at each cone's distance, and the port's is handed to the
@@ -356,18 +408,42 @@ inline void Motor::step (float voltage, float& peak) noexcept
     const auto radiated = coneMassFilter[1].process (coneMassFilter[0].process (pressure));
     ring[(size_t) write] = radiated;
 
-    // The cone's velocity, for the microphones close enough to hear its surface rather than a
-    // point: the ring integrated, the rings' share of it low-passed at their corners, and the cap
-    // the rest, per unit of its own area. None of it feeds back into the motor.
-    s.integral = c.integralLeak * s.integral + c.halfDt * (radiated + s.lastRadiated);
-    s.lastRadiated = radiated;
-    s.zoneLow[0] += c.zoneCoefficient[0] * (s.integral - s.zoneLow[0]);
-    s.zoneLow[1] += c.zoneCoefficient[1] * (s.integral - s.zoneLow[1]);
+    // The cone's surface, for the microphones close enough to hear it rather than a point. Each
+    // zone's own acceleration: its piston share -- the rings low-passed where they stop following
+    // the coil, the cap the rest, per unit of its own area -- and each mode in that zone's shape.
+    // Summed over the zones by area it is the acceleration above, so the far field is the ring's.
+    // Then the cone's top, as the ring has it, and two integrals: the velocity the Rayleigh
+    // integral reads, and its integral, which a gradient capsule's near field reads. None of it
+    // feeds back into the motor.
+    const auto whole = acceleration + modal;
+    s.pistonLow[0] += c.zoneCoefficient[0] * (whole - s.pistonLow[0]);
+    s.pistonLow[1] += c.zoneCoefficient[1] * (whole - s.pistonLow[1]);
 
-    zoneRings[(size_t) Zones::inner][(size_t) write] = s.zoneLow[0];
-    zoneRings[(size_t) Zones::outer][(size_t) write] = s.zoneLow[1];
-    zoneRings[(size_t) Zones::cap][(size_t) write]
-        = (s.integral - Zones::share[1] * s.zoneLow[0] - Zones::share[2] * s.zoneLow[1]) * (1.0f / Zones::share[0]);
+    const std::array<float, Zones::count> piston {
+        (whole - Zones::share[1] * s.pistonLow[0] - Zones::share[2] * s.pistonLow[1]) * (1.0f / Zones::share[0]),
+        s.pistonLow[0],
+        s.pistonLow[1]
+    };
+
+    for (size_t z = 0; z < (size_t) Zones::count; ++z)
+    {
+        auto zoneAcceleration = piston[z];
+
+        for (int i = 0; i < numModes; ++i)
+            zoneAcceleration += Zones::modeShape (i, (int) z) * mode[(size_t) i];
+
+        const auto zonePressure = zoneMassFilter[z][1].process (zoneMassFilter[z][0].process (
+            zoneAcceleration * c.sd * (Physics::airDensity / Dsp::twoPi)));
+
+        s.zoneVelocity[z] = c.integralLeak * s.zoneVelocity[z] + c.halfDt * (zonePressure + s.lastZonePressure[z]);
+        s.lastZonePressure[z] = zonePressure;
+        s.zoneDisplacement[z] = c.integralLeak * s.zoneDisplacement[z] + c.halfDt * (s.zoneVelocity[z] + s.lastZoneVelocity[z]);
+        s.lastZoneVelocity[z] = s.zoneVelocity[z];
+
+        auto& pairs = zoneRings[z];
+        pairs[(size_t) write * 2] = s.zoneVelocity[z];
+        pairs[(size_t) write * 2 + 1] = s.zoneDisplacement[z];
+    }
 
     write = (write + 1) & ringMask;
 }

@@ -234,7 +234,12 @@ profiler with extra steps, and the reason to have it is gone.
    without them every cabinet has the same upper midrange. The first is at `breakupHz`, the
    rest at 1.45, 1.95, 2.5 and 3.05 times it; together they lift the presence region by the
    driver's `presenceDb`, and past `hfRolloffHz` the top falls at 24 dB an octave. The V30's
-   curve comes out within a decibel or so of Celestion's published one to 5 kHz.
+   curve comes out within a decibel or so of Celestion's published one to 5 kHz. **Each mode has
+   a shape across the cone** (`Motor::Zones::radialShape`): a free-edged disc's radial mode,
+   J0 with its nodal circles, averaged over the cap and the two rings, with its area-weighted mean
+   taken out -- so summed over the cone it is nothing, and the far field, the published curve, is
+   untouched, while close up one ring moves out as the next moves in. Half of it is added on top
+   of the zones' share of the mode (`modeSpread`, an estimate).
 6. **The box's walls**, ringing. The chamber's pressure pushes on the baffle and on the
    side, and each wall is a plate with its own fundamental — the clamped-plate formula in
    `MaterialSpec::firstModeHz`, from the material's E, density and thickness against this
@@ -257,27 +262,51 @@ profiler with extra steps, and the reason to have it is gone.
 7. **Per cone, as a surface** (`ConeTap`): the Rayleigh integral over the cone, in three zones
    (`Motor::Zones`) -- the cap, an inner ring and an outer ring, out to 30%, 70% and the whole of
    its radius, each a flat annulus set back from the rim by its share of the cone's depth (an
-   eighth of its size). Each zone moves with its own velocity: the outer ring follows the coil to
-   the first breakup mode, the inner one to four times it, and the cap carries what they no
-   longer do, so the three add up to the whole cone's motion and the far field is the speaker's
-   curve. The motor writes the three velocities into rings of their own (scaled as its pressure
-   ring is, `rho Sd v / 2 pi`). A zone heard from the capsule is the angle theta(R) of the circle
-   at each distance R that lies on it, and the integral of theta times the acceleration over R is
-   a sum of velocity reads at the edges of `zoneBins` stretches of R, weighted by how theta
-   changes there -- on the axis, a disc is exactly two reads, at its centre's distance and its
-   rim's. That one integral is the near field (close to a cone its pressure follows the velocity
-   rather than the acceleration above a few hundred hertz, which is why a close microphone is not
-   the published curve), the beaming and a cone heard from across the baffle, with no filter or
-   1/r guessed for any of it; the capsule's polar gain is taken per zone. **It is what keeps a
-   microphone off the cap from going boomy**: the bottom is the whole surface, which a few
-   centimetres hardly change, and only the top moves. As a point source at the cone's centre it
-   was +8 to +11 dB of bottom ten centimetres off; it is now within a decibel or two, while the
-   top falls a couple of decibels at the cap's edge, seven at five centimetres and twenty at the
-   cone's edge by 4-6 kHz. The zones' weights are walked as every other tap is; they sum to zero,
-   and walked together they stay that way.
-8. **The capsule**: proximity rise, the pattern's own low cut, diaphragm resonance, the
-   top-end roll-off and the body's diffraction, as a short FIR normalised to unity at DC
-   so a microphone changes the sound and not the level.
+   eighth of its size). Each zone has its own motion: the whole cone's -- piston and breakup
+   together -- with the outer ring following the coil to the first breakup mode and the inner
+   one to four times it, the cap carrying what they no longer do (the coil drives the cone at its
+   centre, and above breakup the motion dies away in the paper before it reaches the rim), plus
+   each mode's radial shape (item 5). Area for area the three add up to the whole cone, so the
+   far field is the speaker's curve. The motor writes each zone's velocity and its integral, a
+   pair a sample, into a ring of its own (scaled as its pressure ring is, `rho Sd v / 2 pi`). A
+   zone heard from the capsule is the angle theta(R) of the circle at each distance R that lies on
+   it, and the integral of theta times the acceleration over R is a sum of velocity reads at the
+   edges of `zoneBins` stretches of R, weighted by how theta changes there -- on the axis, a disc
+   is exactly two reads, at its centre's distance and its rim's. That one integral is the near
+   field (close to a cone its pressure follows the velocity rather than the acceleration above a
+   few hundred hertz, which is why a close microphone is not the published curve), the beaming
+   and a cone heard from across the baffle, with no filter or 1/r guessed for any of it.
+
+   **The capsule hears each stretch on its own terms** -- the microphone's half of the same sum:
+   - its **pattern**, `(1 - g) + g cos(theta)`, at the mean incidence of the stretch's arc (the
+     arc's two halves either side of the line through the capsule's foot cancel sideways, so the
+     mean is closed-form);
+   - the gradient part's **near field**: a pressure gradient close to a source carries a second
+     term, `c / R` times the pressure's integral along the capsule's axis, read from the zone's
+     integral ring with its own weights. That *is* the proximity effect -- by each arc's real
+     distance and angle, so it grows as the capsule nears the cone's surface, shrinks as it is
+     turned away, and is a figure-8's largest. Close to a cone the wave is nearly flat, so the
+     lift is smaller than a point source's; on the axis it comes out exactly as a single point
+     `sqrt(h^2 + a^2)` away would, which is what the mic sheet's PROX figure reads;
+   - the **diaphragm heard off its axis**: a one-pole per zone at `c / (2 pi a sin theta)`, the
+     opening `a` halfway between the capsule's radius and the body's (an estimate), so an SM57
+     turned 45 degrees is a couple of decibels darker at 6 to 10 kHz, as Shure's polar plots have it.
+
+   **It is what keeps a microphone off the cap from going boomy, and an angled one honest.** The
+   bottom is the whole surface, which a few centimetres hardly change, and only the top moves: as a
+   point source at the cone's centre it was +8 to +11 dB of bottom ten centimetres off. Against
+   Fractal's DynaCab IRs of a Rectifier 4x12 and a Class A 2x12 (SM57, R-121 and C414, 0 to 24 cm
+   from the grille, cap to cone edge -- RESEARCH.md, "The cone close up"), the bass against the mids
+   comes within 1.4 dB on average and the presence within 1.3, where before the capsule was per
+   stretch they were 4.3 and 0.5 out, and the ribbon's close-up bass ran the wrong way with
+   distance. The top above 7 kHz off the cap still falls faster than theirs. Turning an SM57 on the
+   cap 45 degrees takes about 2 dB of top and 2 dB of level, and a little of its proximity bass;
+   before, it took nothing from the top and added bass. The zones' weights are walked as every
+   other tap is; they sum to zero, and walked together they stay that way.
+8. **The capsule**: the pattern's own low cut, diaphragm resonance, the top-end roll-off and
+   the body's diffraction, as a short FIR normalised to unity at a kilohertz so a microphone
+   changes the sound and not the level. Its proximity shelf is gone (item 7); the section stays,
+   flat, so the filter bank keeps its shape.
 9. **The room**, below.
 
 **All the cones of one size are the same driver driven by the same voltage**, so they
@@ -718,10 +747,12 @@ range, which grew, so a recorded lane lands somewhere else.
 ### Level, and why the microphone does not change it
 
 The model is scaled so **0 dBFS at 1 kHz comes out at about −11 dBFS at 7 cm**, and the
-preamp's gain is then compensated by `1 / (0.0403 · Σ |polar| · ∫dS/R / Sd)`, the low-frequency
-level of every zone of every cone (`makeupScale`) — the same law the model itself uses for the
-direct sound. The constant was re-measured when the cone became a surface, so the default take
-kept its level (−37.34 dB on the scan the trims are measured with). Without it, moving the microphone from 7 cm to 22 cm
+preamp's gain is then compensated by `1 / (0.0515 · Σ |polar| · ∫dS/R / Sd)`, the far-field
+low-frequency level of every zone of every cone (`makeupScale`) — the same law the model itself
+uses for the direct sound. The proximity lift is on top of it, as it is on a real preamp. The
+constant was re-measured when the cone became a surface and again when the capsule took each
+stretch on its own terms, so the default take kept its level (−37.34 dB on the scan the trims are
+measured with). Without it, moving the microphone from 7 cm to 22 cm
 would simply be ten decibels quieter and every comparison made with the control would be
 a comparison of loudness. With it, distance is a tone control, which is what it is on a
 real cabinet. A per-cabinet `levelTrimDb` (measured, in `physics/Cabinets.h`) sits on top, so
@@ -730,9 +761,8 @@ switching from a 1x12 to a 4x12 is not a jump.
 **Distance is measured from the cone, not from the cloth** (`ParamID::physDistance`,
 3–32 cm, default 7). The readout says what a tape measure would say; the engine subtracts
 `CabinetSpec::grilleDepthM` where it needs the air between the baffle and the capsule,
-and uses the full distance for the proximity effect, because the proximity effect is a
-property of the gap between the cone and the capsule rather than of the gap between the
-cloth and the capsule.
+and the proximity effect comes from each arc of the cone at its own distance, which is the gap
+between the cone and the capsule rather than between the cloth and the capsule.
 
 ### Changing the model, and the plugin around it
 
@@ -824,6 +854,9 @@ zone, rather than one) a run measured 98 µs and 213 µs for the same two -- aga
 session's figures rather than a re-run of their own neighbours, so read it as "about a fifth
 more", no closer. The speaker drive's coil -- its inductance and resistance re-derived each sample, two
 divisions and the heat -- added about 15 µs to each in the same session (113 µs and 226 µs).
+The breakup modes' shapes and the capsule taking each stretch on its own terms (a second integral
+read beside the first, a one-pole per zone, and per zone in the motor a fourth-order low-pass and
+two integrals) took them to 130 µs and 282 µs, again in the same session.
 
 A room with a pair of room microphones (`physRoomMicMode` set to Pair) costs about 30% more
 than the same room in Mono. That is measured on 2026-11-25 and it is relative only: it is a

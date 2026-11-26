@@ -127,8 +127,22 @@ private:
 
         std::array<float, points> delaySamples {};
         std::array<float, points> targetDelay {};
+
+        /** On the zone's velocity: the pressure, as the capsule's pattern takes it from each arc. */
         std::array<float, points> weight {};
         std::array<float, points> targetWeight {};
+
+        /** On the velocity's integral: a gradient capsule's near field, c / R of the pressure's
+            integral along its axis, from each arc at its own distance -- the proximity effect,
+            as the cone is close to the capsule rather than as a control says. */
+        std::array<float, points> nearWeight {};
+        std::array<float, points> targetNearWeight {};
+
+        /** The diaphragm heard off its axis: a one-pole whose corner falls as the zone is heard
+            from further to the side, where a diaphragm the size it is starts to cancel itself. */
+        float lpCoefficient = 1.0f;
+        float targetLp = 1.0f;
+        float lpState = 0.0f;
     };
 
     /** One cone, as a microphone hears it: its three zones (`Motor::Zones`), each its own

@@ -266,6 +266,23 @@ under the capsule) is wider, and the V30's notch at 7 kHz is shallower. The IRs'
 position is not stated, and the speaker alone matches Celestion's published curve, so the speaker
 was not refitted to them.
 
+Fractal's DynaCab IRs (a Rectifier 4x12 straight and slanted and a 30 W Class A 2x12, with a SM57,
+an R-121 and a C414, 0 to 24 cm from the grille in six steps and from the cap's centre to the cone's
+edge in six) were then compared band by band (`docs` holds no copy; the comparison page is in the
+user's artifacts, "PHONICS against Axe-Fx DynaCabs"). They showed the model's close-up bass short --
+3.5 dB for the SM57, 8 for the C414, 15 for the R-121 -- and the R-121's bass rising as it moved away,
+which a pressure-gradient microphone's does not. The cause was the proximity effect as one shelf set
+by the distance control. It is now the near field of a pressure gradient, the textbook spherical-wave
+result (Kinsler et al., the particle velocity of a spherical wave, `u = p / (rho c) (1 + 1 / (j k r))`),
+taken over the cone's surface arc by arc; on the axis of a disc that integral is exactly a point at
+sqrt(h^2 + a^2). The off-axis loss of the capsule is a piston diaphragm's (Beranek, the directivity
+of a piston, -3 dB near `k a sin(theta)` of one), its opening widened to halfway to the body's edge
+to match Shure's published SM57 polar plots at 45 degrees. The breakup modes' radial shapes are a
+free-edged disc's (J0 at the zeros of J1), the usual first picture of a cone's axisymmetric modes.
+After both, across the whole grid, the bass against the mids is within 1.4 dB of Fractal's on
+average (RMS 3.6) and the presence within 1.3 (RMS 3.0); the top above 7 kHz off the cap still falls
+faster than theirs, which was left, since it is what a cab IR carries least.
+
 ## Open Questions
 
 - Peer-reviewed status of the 2025 neural acoustic field papers (2507.06826, 2509.15210) was not confirmed; check their venue before relying on them.

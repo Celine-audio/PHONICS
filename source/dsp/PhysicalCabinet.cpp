@@ -28,7 +28,7 @@ namespace
     /** The preamp's makeup: the level a capsule seven centimetres from a cone is brought to, as a
         share of what it hears across the cone's whole surface. Calibrated so the default take is
         the level it was before the cone was a surface. */
-    constexpr float makeupScale = 0.0403f;
+    constexpr float makeupScale = 0.0515f;
 
     int clampMicModel (int model) noexcept
     {
@@ -40,8 +40,14 @@ namespace
 void PhysicalCabinet::CloseMic::reset() noexcept
 {
     for (auto& tap : taps)
+    {
         for (auto& zone : tap.zones)
+        {
             zone.weight = {};
+            zone.nearWeight = {};
+            zone.lpState = 0.0f;
+        }
+    }
 
     for (auto& port : portTaps)
     {
@@ -73,7 +79,9 @@ void PhysicalCabinet::CloseMic::landOnTargets() noexcept
         for (auto& zone : tap.zones)
         {
             zone.weight = zone.targetWeight;
+            zone.nearWeight = zone.targetNearWeight;
             zone.delaySamples = zone.targetDelay;
+            zone.lpCoefficient = zone.targetLp;
         }
     }
 
@@ -543,7 +551,7 @@ void PhysicalCabinet::rebuildMic (int slot) noexcept
 void PhysicalCabinet::rebuildMicCapsule (int slot) noexcept
 {
     auto& mic = closeMics[(size_t) slot];
-    mic.capsule.build (*mic.spec, current.mics[(size_t) slot].distanceCm, sampleRate);
+    mic.capsule.build (*mic.spec, sampleRate);
 }
 
 void PhysicalCabinet::rebuildRoom() noexcept
@@ -639,7 +647,10 @@ void PhysicalCabinet::rebuildMicGeometry (int slot) noexcept
         if (d >= activeCones)
         {
             for (auto& zone : tap.zones)
+            {
                 zone.targetWeight = {};
+                zone.targetNearWeight = {};
+            }
 
             continue;
         }
@@ -666,25 +677,21 @@ void PhysicalCabinet::rebuildMicGeometry (int slot) noexcept
         const auto across = toMicX, up = toMicY * upFaceY + toMicZ * upFaceZ;
         const auto out = toMicY * normalY + toMicZ * normalZ;
         const auto inPlane = std::sqrt (across * across + up * up);
-        const auto towards = std::atan2 (up, across);
 
-        /** The capsule's polar gain towards a point of the cone, `rho` from its centre at angle `phi`
-            in its plane, `recess` behind the rim. */
-        const auto patternTowards = [&] (float rho, float phi, float recess)
-        {
-            const auto px = cx + rho * std::cos (phi);
-            const auto py = cy + rho * std::sin (phi) * upFaceY - recess * normalY;
-            const auto pz = cz + rho * std::sin (phi) * upFaceZ - recess * normalZ;
-            const auto dx = offset.x - px, dy = offset.y - py, dz = depth - pz;
-            const auto distance = juce::jmax (1.0e-4f, std::sqrt (dx * dx + dy * dy + dz * dz));
+        // The capsule's axis in the cone's frame, and how it lies along the direction from the
+        // cone's centre to the capsule's foot on the cone's plane.
+        const auto axisUp = axisY * upFaceY + axisZ * upFaceZ;
+        const auto axisOut = axisY * normalY + axisZ * normalZ;
+        const auto axisTowards = inPlane > 1.0e-5f ? (across * axisX + up * axisUp) / inPlane : 0.0f;
 
-            // The wave arrives travelling from the cone to the capsule. A microphone pointed at the
-            // cone has its front axis facing the other way, so the cosine of the incidence angle
-            // is the dot product against the reverse of its axis.
-            const auto cosIncidence = juce::jlimit (-1.0f, 1.0f, -(dx / distance) * axisX - (dz / distance) * axisZ
-                                                                  - (dy / distance) * axisY);
-            return (1.0f - polar) + polar * cosIncidence;
-        };
+        // The capsule as a pressure part and a gradient part: (1 - g) + g cos(theta) far away, and
+        // close up the gradient part's near field besides. Its diaphragm, the size it is.
+        const auto omni = 1.0f - polar;
+        const auto gradient = polar;
+        // What cancels itself off-axis is wider than the diaphragm: the grille and the front of the
+        // body around it are part of the opening (ESTIMATE: halfway to the body's edge, which puts an
+        // SM57 a few decibels down at 6 to 10 kHz at 45 degrees, as Shure's polar plots have it).
+        const auto diaphragm = juce::jmax (0.002f, 0.5f * (mic.spec->capsuleRadiusM + juce::jmax (mic.spec->capsuleRadiusM, mic.spec->bodyRadiusM)));
 
         for (size_t z = 0; z < (size_t) Motor::Zones::count; ++z)
         {
@@ -692,16 +699,6 @@ void PhysicalCabinet::rebuildMicGeometry (int slot) noexcept
             const auto inner = Motor::Zones::innerRadius[z] * radius;
             const auto outer = Motor::Zones::outerRadius[z] * radius;
             const auto height = juce::jmax (1.0e-3f, out + Motor::Zones::recess[z] * coneDepth);
-
-            // The polar gain, as the zone's middle is heard: its centre for the cap; for a ring its
-            // near side, its two flanks and its far side, a quarter, a half and a quarter.
-            const auto middle = 0.5f * (inner + outer);
-            const auto recess = Motor::Zones::recess[z] * coneDepth;
-            const auto pattern = z == (size_t) Motor::Zones::cap
-                                   ? patternTowards (0.0f, 0.0f, recess)
-                                   : 0.25f * patternTowards (middle, towards, recess)
-                                         + 0.5f * patternTowards (middle, towards + juce::MathConstants<float>::halfPi, recess)
-                                         + 0.25f * patternTowards (middle, towards + juce::MathConstants<float>::pi, recess);
 
             // How far the zone reaches, from the capsule: across the plane, from the nearest point
             // of the annulus to its farthest.
@@ -711,50 +708,88 @@ void PhysicalCabinet::rebuildMicGeometry (int slot) noexcept
             const auto longest = std::sqrt (height * height + farthest * farthest);
             const auto step = (longest - shortest) / (float) zoneBins;
 
-            // theta(R): how much of the circle about the capsule's foot, at distance R, lies on the
-            // annulus -- its angle, from where that circle crosses the inner and the outer edge.
+            /** The arc of the circle about the capsule's foot, at distance R, that lies on the annulus:
+                its angle theta, and the mean cosine of the angle the capsule hears it at. The arc runs
+                from psi1 to psi2 either side of the line from the cone's centre through the foot, so
+                the two halves' sideways parts cancel and the mean is closed-form. */
+            struct Arc { float angle, cosine; };
+
             const auto arcAt = [&] (float distance)
             {
                 const auto q2 = juce::jmax (0.0f, distance * distance - height * height);
                 const auto q = std::sqrt (q2);
+                const auto r = juce::jmax (1.0e-4f, distance);
 
                 if (inPlane < 1.0e-5f || q < 1.0e-6f)
-                    return (q >= inner && q <= outer) ? Dsp::twoPi : 0.0f;
+                {
+                    const auto on = q >= inner && q <= outer;
+                    return Arc { on ? Dsp::twoPi : 0.0f, -height * axisOut / r };
+                }
 
                 const auto lo = juce::jlimit (-1.0f, 1.0f, (inner * inner - inPlane * inPlane - q2) / (2.0f * inPlane * q));
                 const auto hi = juce::jlimit (-1.0f, 1.0f, (outer * outer - inPlane * inPlane - q2) / (2.0f * inPlane * q));
-                return juce::jmax (0.0f, 2.0f * (std::acos (lo) - std::acos (hi)));
+                const auto psi1 = std::acos (hi), psi2 = std::acos (lo);
+                const auto span = psi2 - psi1;
+
+                if (span <= 0.0f)
+                    return Arc { 0.0f, 0.0f };
+
+                const auto meanCosPsi = span > 1.0e-4f ? (std::sin (psi2) - std::sin (psi1)) / span : std::cos (psi1);
+                return Arc { 2.0f * span, juce::jlimit (-1.0f, 1.0f, (q * axisTowards * meanCosPsi - height * axisOut) / r) };
             };
 
-            // theta on each stretch, as the mean of three looks inside it; then the reads at the
-            // stretches' edges, weighted by how theta changes there (summation by parts).
-            std::array<float, zoneBins> arcs {};
-            auto lowFrequencyGain = 0.0f;
+            // Each stretch of R: theta, as the mean of three looks inside it, the cosine there, and the
+            // stretch's middle distance. The pressure the capsule takes from it is theta times its
+            // pattern; the gradient's near field is theta times g cos over R.
+            std::array<float, zoneBins> pressureArc {}, nearArc {};
+            auto lowFrequencyGain = 0.0f, sideways = 0.0f, weightSum = 0.0f;
 
             for (size_t k = 0; k < (size_t) zoneBins; ++k)
             {
                 const auto from = shortest + (float) k * step;
-                arcs[k] = (arcAt (from + step * (1.0f / 6.0f)) + arcAt (from + step * 0.5f) + arcAt (from + step * (5.0f / 6.0f))) / 3.0f;
-                lowFrequencyGain += arcs[k] * step;
+                const auto middle = from + 0.5f * step;
+                const auto mid = arcAt (middle);
+                const auto theta = (arcAt (from + step * (1.0f / 6.0f)).angle + mid.angle + arcAt (from + step * (5.0f / 6.0f)).angle) / 3.0f;
+                const auto pattern = omni + gradient * mid.cosine;
+
+                pressureArc[k] = theta * pattern;
+                nearArc[k] = theta * gradient * mid.cosine * Physics::speedOfSound / juce::jmax (1.0e-3f, middle);
+
+                const auto share = theta * step;
+                lowFrequencyGain += share * std::abs (pattern);
+
+                // Heard from behind, the body is in the way as well: as far off as it gets.
+                sideways += share * (mid.cosine < 0.0f ? 1.0f : std::sqrt (juce::jmax (0.0f, 1.0f - mid.cosine * mid.cosine)));
+                weightSum += share;
             }
 
             // The integral of an acceleration over a stretch of R is c times the difference of the
             // velocities at its ends; the zone's velocity ring is rho Sd v / 2 pi, which carries the
-            // integral's own 1 / 2 pi, so the weights are c / Sd times theta's changes, and the
-            // zone's pressure at low frequencies is the integral of theta over R, over Sd, per unit
-            // of the ring's per-metre pressure: the zone's area over its distance as a share of the
-            // cone's, as a point's 1/r is.
-            const auto scale = Physics::speedOfSound / spec.sd * pattern;
+            // integral's own 1 / 2 pi, so the weights are c / Sd times the changes in what each arc
+            // gives (summation by parts), on the velocity for the pressure and on its integral for
+            // the near field. At low frequencies the zone's pressure is the integral of theta over R
+            // over Sd, per unit of the ring's per-metre pressure: its area over its distance.
+            const auto scale = Physics::speedOfSound / spec.sd;
 
             for (size_t k = 0; k <= (size_t) zoneBins; ++k)
             {
-                const auto before = k > 0 ? arcs[k - 1] : 0.0f;
-                const auto after = k < (size_t) zoneBins ? arcs[k] : 0.0f;
-                zone.targetWeight[k] = (after - before) * scale;
+                const auto pressureBefore = k > 0 ? pressureArc[k - 1] : 0.0f;
+                const auto pressureAfter = k < (size_t) zoneBins ? pressureArc[k] : 0.0f;
+                const auto nearBefore = k > 0 ? nearArc[k - 1] : 0.0f;
+                const auto nearAfter = k < (size_t) zoneBins ? nearArc[k] : 0.0f;
+
+                zone.targetWeight[k] = (pressureAfter - pressureBefore) * scale;
+                zone.targetNearWeight[k] = (nearAfter - nearBefore) * scale;
                 zone.targetDelay[k] = juce::jmax (1.0f, (shortest + (float) k * step) * toSamples);
             }
 
-            totalGain += std::abs (pattern) * lowFrequencyGain / spec.sd;
+            // A diaphragm of radius a heard at an angle theta starts to cancel itself where its two
+            // edges are a radian apart: k a sin(theta) of one, c / (2 pi a sin theta).
+            const auto sine = weightSum > 0.0f ? sideways / weightSum : 0.0f;
+            const auto corner = Physics::speedOfSound / (Dsp::twoPi * diaphragm * juce::jmax (1.0e-3f, sine));
+            zone.targetLp = Dsp::onePoleCoefficient (juce::jlimit (1000.0f, 20000.0f, corner), sampleRate);
+
+            totalGain += lowFrequencyGain / spec.sd;
         }
     }
 
@@ -823,13 +858,21 @@ float PhysicalCabinet::readCones (CloseMic& mic, const Dsp::Ramps& ramps) noexce
         for (int z = 0; z < Motor::Zones::count; ++z)
         {
             auto& zone = tap.zones[(size_t) z];
+            auto heard = 0.0f;
 
             for (size_t k = 0; k < (size_t) ZoneTap::points; ++k)
             {
                 zone.delaySamples[k] += ramps.delay * (zone.targetDelay[k] - zone.delaySamples[k]);
                 zone.weight[k] += ramps.gain * (zone.targetWeight[k] - zone.weight[k]);
-                sum += motor.readZone (z, zone.delaySamples[k]) * zone.weight[k];
+                zone.nearWeight[k] += ramps.gain * (zone.targetNearWeight[k] - zone.nearWeight[k]);
+
+                const auto read = motor.readZone (z, zone.delaySamples[k]);
+                heard += read.velocity * zone.weight[k] + read.displacement * zone.nearWeight[k];
             }
+
+            zone.lpCoefficient += ramps.gain * (zone.targetLp - zone.lpCoefficient);
+            zone.lpState += zone.lpCoefficient * (heard - zone.lpState);
+            sum += zone.lpState;
         }
     }
 

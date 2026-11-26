@@ -218,10 +218,20 @@ TEST_CASE ("Slant: a slanted front costs air and moves the upper cones", "[slant
     auto slanted = straight;
     slanted.layout.slantDegrees = 12.0f;
 
-    const auto a = rmsAt (straight, 2000.0f), b = rmsAt (slanted, 2000.0f);
-    REQUIRE (std::isfinite (b));
-    CHECK (std::abs (20.0f * std::log10 (b / a)) > 0.05f);
-    CHECK (std::abs (20.0f * std::log10 (b / a)) < 12.0f);
+    // Across three tones rather than at one: the preamp holds the level, so the difference is in
+    // the shape, and any one tone can sit where the two happen to agree.
+    auto widest = 0.0f;
+
+    for (float hz : { 500.0f, 2000.0f, 5000.0f })
+    {
+        const auto a = rmsAt (straight, hz), b = rmsAt (slanted, hz);
+        REQUIRE (std::isfinite (b));
+        const auto apart = std::abs (20.0f * std::log10 (b / a));
+        CHECK (apart < 12.0f);
+        widest = juce::jmax (widest, apart);
+    }
+
+    CHECK (widest > 0.05f);
 }
 
 TEST_CASE ("Ports: the port list adds a port that fits, tuned to the speaker", "[ports][builder]")

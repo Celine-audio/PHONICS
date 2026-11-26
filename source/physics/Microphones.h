@@ -69,13 +69,18 @@ namespace Physics
 
         float polar = 0.5f;
 
-        /** How strongly this capsule's gradient port produces proximity lift. A
-            pressure-gradient capsule at 2 cm is bass-heavy; the amount it is bass-heavy
-            by is a property of the acoustic network behind the diaphragm rather than of
-            the polar pattern alone, which is why it is here separately. */
+        /** How strongly this capsule's gradient port produced proximity lift, and where, when
+            the proximity effect was a shelf set by the distance control. It is not read any
+            more: the lift is the gradient part's near field, taken from each arc of the cone at
+            its own distance and angle (`PhysicalCabinet::rebuildMicGeometry`), and its size
+            follows from `polar` and the geometry. Kept so the table's columns keep their
+            places. */
         float proximity = 1.0f;
         float proximityCornerHz = 180.0f;
 
+        /** The diaphragm and the body: what the sound diffracts round, and -- halfway between
+            the two -- the opening that cancels itself when the capsule is heard off its axis,
+            which is how an angled microphone loses its top. */
         float capsuleRadiusM = 0.012f;
         float bodyRadiusM = 0.017f;
 

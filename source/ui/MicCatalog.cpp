@@ -60,7 +60,15 @@ namespace Ui::Mics
 
     float proximityDb (const Physics::MicSpec& mic, float distanceM) noexcept
     {
+        // The model's proximity effect is the gradient part's near field, taken over the cone's
+        // surface. On a cone's axis that integral comes out exactly as a single point would at
+        // sqrt(h^2 + a^2) -- the capsule's distance and the cone's radius -- so the lift at 100 Hz
+        // is |1 - j g c / (w S)| for a gradient share g. Read on a twelve's axis.
+        constexpr auto twelveRadius = 0.12f;
         const auto distance = juce::jmax (0.005f, distanceM);
-        return 20.0f * std::log10 (1.0f + mic.proximity * 0.035f / distance);
+        const auto reach = std::sqrt (distance * distance + twelveRadius * twelveRadius);
+        const auto near = juce::jlimit (0.0f, 1.0f, mic.polar) * Physics::speedOfSound
+                        / (juce::MathConstants<float>::twoPi * 100.0f * reach);
+        return 10.0f * std::log10 (1.0f + near * near);
     }
 }
