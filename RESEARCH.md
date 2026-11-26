@@ -241,6 +241,31 @@ not one maker's drawing; their lengths are solved from the tunings. A wall is mo
 acceleration under a pressure -- stiffness controlled below its first mode, mass controlled above --
 which is a resonant second-order high-pass, at the clamped-plate mode of `MaterialSpec::firstModeHz`.
 
+### The cone close up
+
+A close microphone is in the cone's near field, where a point source's 1/r is wrong: off the cap
+it grows the bottom by ten decibels. The model takes the Rayleigh integral over the cone instead,
+the textbook result for a baffled radiator (Kinsler et al., *Fundamentals of Acoustics*, the
+baffled piston; Beranek, *Acoustics*): the pressure is rho / 2 pi times the integral over the
+surface of the acceleration R/c ago over R. Grouped by distance, a flat zone of uniform motion is
+the angle theta(R) of the circle at R that lies on it, so the integral is one-dimensional, and on
+the axis of a disc it is the closed form p = rho c [v(t - z/c) - v(t - sqrt(z^2 + a^2)/c)]. The cone
+is taken as three flat zones set back by its depth (an eighth of its diameter, an estimate) whose
+motion parts above breakup -- the outer at the first mode, the inner two octaves higher, the cap
+carrying the rest -- as a real cone's does (Klippel's scanning-vibrometer pictures of breakup show
+the outer cone going its own way first).
+
+The zones' corners were checked against Celestion's own close-miked Vintage 30 IRs (SM57 at its
+"Balanced" position, a 4x12 closed and a 1x12 open), read off the curves plotted by
+midi-audio-expert.com ("Celestion Vintage 30 IR frequency response"). Measured: from the low-mid
+hump at 150-250 Hz down five or six decibels to 500 Hz, a notch near 580 Hz on the 4x12, the 1-1.5
+kHz recess, presence peaks near 2.3 and 3.5 kHz a few decibels over 1 kHz, and a cliff at 6.5-7
+kHz. The model has that shape; its 2.5-5 kHz region is still four or five decibels hotter against
+its mids than those IRs, its 300-600 Hz notch (the 4x12's neighbouring cones, cancelling the one
+under the capsule) is wider, and the V30's notch at 7 kHz is shallower. The IRs' microphone
+position is not stated, and the speaker alone matches Celestion's published curve, so the speaker
+was not refitted to them.
+
 ## Open Questions
 
 - Peer-reviewed status of the 2025 neural acoustic field papers (2507.06826, 2509.15210) was not confirmed; check their venue before relying on them.

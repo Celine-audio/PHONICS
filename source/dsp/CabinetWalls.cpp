@@ -24,7 +24,6 @@ void CabinetWalls::snap() noexcept
 
 void CabinetWalls::setCapsuleDepth (float depthM, double sampleRate) noexcept
 {
-    capsuleDepth = depthM;
     delaySamples = juce::jlimit (1.0f, (float) ringSize - 3.0f,
                                  depthM / Physics::speedOfSound * (float) sampleRate);
 }

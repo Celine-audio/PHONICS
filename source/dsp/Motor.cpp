@@ -5,6 +5,10 @@
 void Motor::prepare (int size)
 {
     ring.assign ((size_t) size, 0.0f);
+
+    for (auto& zone : zoneRings)
+        zone.assign ((size_t) size, 0.0f);
+
     ringMask = size - 1;
     write = 0;
 }
@@ -14,12 +18,18 @@ void Motor::reset() noexcept
     // The motion only. The constants were built by `build` and are still the ones this
     // model runs on -- clearing them here would leave a rebuilt engine with no motor.
     state = {};
-    coneMassFilter.reset();
+
+    for (auto& section : coneMassFilter)
+        section.reset();
 
     for (auto& mode : modes)
         mode.reset();
 
     std::fill (ring.begin(), ring.end(), 0.0f);
+
+    for (auto& zone : zoneRings)
+        std::fill (zone.begin(), zone.end(), 0.0f);
+
     write = 0;
 }
 
@@ -45,26 +55,50 @@ void Motor::build (const Physics::DriverSpec& spec, int conesOfThisSize, int tot
     c.invDt = 1.0f / dt;
     c.massOverDt = spec.mms / dt;
     c.invMassPlusDamping = 1.0f / (c.massOverDt + c.resistance);
-    c.inductanceOverDt = spec.le / dt;
-    c.invImpedance = 1.0f / (spec.re + c.inductanceOverDt);
+    // The coil's inductance, lossy. A datasheet gives one Le, measured at a kilohertz; an ideal
+    // inductor of that value chokes everything above it, which a real coil does not -- the eddy
+    // currents in the pole piece make its impedance rise more slowly. The L2R2 model splits it: a
+    // third stays a plain inductance, and L2, the same Le, sits shunted by R2, set so the branch
+    // turns over at a kilohertz, where the datasheet's Le was measured. (The split is an ESTIMATE,
+    // the usual one for a guitar speaker's iron-heavy motor.)
+    const auto plain = spec.le / 3.0f;
+    const auto l2 = spec.le;
+    const auto r2 = Dsp::twoPi * 1000.0f * l2;
+
+    c.inductanceOverDt = plain / dt;
+    c.eddyGain = r2 / (1.0f + r2 * dt / juce::jmax (1.0e-7f, l2));
+    c.dtOverL2 = dt / juce::jmax (1.0e-7f, l2);
+    c.invImpedance = 1.0f / (spec.re + c.inductanceOverDt + c.eddyGain);
 
     deriveBox (spec, totalCones, layout, backOff, sampleRate);
 
-    // The cone's breakup ladder: the fundamental radial mode and four harmonics of it,
-    // each weaker and broader than the last. Above the first one the cone is no longer
-    // pistonic, and this is the only place that is said.
-    constexpr std::array<float, numModes> ratios { 1.0f, 1.95f, 3.05f, 4.60f, 6.40f };
-    constexpr std::array<float, numModes> gainsDb { -8.0f, -12.0f, -15.0f, -18.0f, -21.0f };
+    // The cone's breakup: the fundamental radial mode and four above it, each a resonance added to
+    // the piston, in phase at its peak. Together they make the presence region's rise a guitar
+    // speaker's curve has -- `presenceDb` over the piston, the first mode taking the whole of it and
+    // each mode above a smaller share -- and between them the ripple a real cone has. Above the last
+    // the cone stops following the coil at all: the fourth-order top.
+    constexpr std::array<float, numModes> ratios { 1.0f, 1.45f, 1.95f, 2.5f, 3.05f };
+    constexpr std::array<float, numModes> shares { 0.7f, 1.0f, 0.9f, 0.75f, 0.55f };
+    const auto lift = std::pow (10.0f, spec.presenceDb / 20.0f) - 1.0f;
 
     for (int i = 0; i < numModes; ++i)
     {
-        const auto q = juce::jlimit (0.7f, 10.0f, spec.breakupQ / (1.0f + 0.35f * (float) i));
-        auto& mode = modes[(size_t) i];
-        mode = Dsp::Biquad::highPass (spec.breakupHz * ratios[(size_t) i], q, sampleRate);
-        mode.scale (std::pow (10.0f, gainsDb[(size_t) i] / 20.0f));
+        const auto q = juce::jlimit (0.7f, 10.0f, spec.breakupQ / (1.0f + 0.2f * (float) i));
+        modes[(size_t) i] = Dsp::Biquad::bandPass (spec.breakupHz * ratios[(size_t) i], q, sampleRate);
+        modeGains[(size_t) i] = lift * shares[(size_t) i];
     }
 
-    coneMassFilter = Dsp::Biquad::lowPass (spec.hfRolloffHz, 0.7f, sampleRate);
+    coneMassFilter[0] = Dsp::Biquad::lowPass (spec.hfRolloffHz, 0.5412f, sampleRate);
+    coneMassFilter[1] = Dsp::Biquad::lowPass (spec.hfRolloffHz, 1.3066f, sampleRate);
+
+    c.halfDt = 0.5f * dt;
+    c.integralLeak = 1.0f - Dsp::twoPi * 4.0f * dt;
+
+    for (size_t i = 0; i < 2; ++i)
+        c.zoneCoefficient[i] = Dsp::onePoleCoefficient (Zones::corner[i] * spec.breakupHz, sampleRate);
+
+    for (auto& zone : zoneRings)
+        std::fill (zone.begin(), zone.end(), 0.0f);
 }
 
 void Motor::retune (const Physics::CabinetLayout& layout, int totalCones, bool backOff, double sampleRate) noexcept

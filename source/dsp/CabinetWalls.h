@@ -41,6 +41,13 @@ public:
     /** One sample of the chamber's pressure in; the walls' share of the capsule is added
         to `microphone`, which is returned. Added here rather than returned on its own so
         the product and the sum stay one expression, as they always were. */
+    /** How loud the walls are at the capsule per unit of their pressure: one over their distance,
+        as every path in the model is, softened by the size of the board -- a baffle is a surface
+        the size of the cabinet's front, and a capsule two centimetres off one cone hears the
+        wood around it from tens of centimetres away. The panels' level (`build`) is their ratio
+        to the cone at the same distance; this is the distance. */
+    void setHeardGain (float gain) noexcept { heardGain = juce::jmax (0.0f, gain); }
+
     inline float addTo (float microphone, float chamberPressure) noexcept;
 
 private:
@@ -62,7 +69,8 @@ private:
     std::array<float, ringSize> ring {};
     int write = 0;
 
-    float capsuleDepth = 0.05f;
+
+    float heardGain = 3.0f;
     float delaySamples = 4.0f;
 };
 
@@ -80,5 +88,10 @@ inline float CabinetWalls::addTo (float microphone, float chamberPressure) noexc
     for (auto& panel : panels)
         wallPressure += panel.filter.process (walls) * panel.gain;
 
-    return microphone + wallPressure * (panelScale / juce::jmax (0.005f, capsuleDepth));
+    // Subtracted: the chamber's pressure rises as the cone moves in, and a wall pushed out by it
+    // radiates the opposite of the cone's front -- below its mode, where it moves with the
+    // pressure, it takes from the cone; above, where its mass turns it round, it adds. The cone
+    // is written with the input's polarity (`Motor::step`), so the wall's sign is the chamber's
+    // turned over.
+    return microphone - wallPressure * (panelScale * heardGain);
 }

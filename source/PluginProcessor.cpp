@@ -245,6 +245,11 @@ void PluginProcessor::runModel (juce::AudioBuffer<float>& buffer, int numChannel
 //==============================================================================
 void PluginProcessor::timerCallback()
 {
+    followCabinetChange();
+}
+
+void PluginProcessor::followCabinetChange()
+{
     // A different cabinet is a different baffle, and a microphone left where the last
     // one's cone was is now in the middle of a gap. Moving it onto the new first cone is
     // what somebody choosing a cabinet means -- and only a change of cabinet does it, so
@@ -335,6 +340,7 @@ void PluginProcessor::startCustomFromPreset()
 {
     setCustomLayout (Physics::layoutFor (controls.presetCabinet()));
     setParameterAsGesture (apvts, ParamID::physCustom, 1.0f);
+    followCabinetChange();
 }
 
 void PluginProcessor::applyPlacementPreset (int index)
@@ -364,6 +370,7 @@ void PluginProcessor::applyCabinetPreset (int index)
 
     setParameterAsGesture (apvts, ParamID::physMaterial, (float) spec.material);
     setParameterAsGesture (apvts, ParamID::physBack, spec.backOff ? 1.0f : 0.0f);
+    followCabinetChange();
 }
 
 juce::Result PluginProcessor::exportImpulseResponse (const juce::File& file, const IrExport::Options& options) const

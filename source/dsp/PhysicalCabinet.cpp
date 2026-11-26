@@ -25,6 +25,11 @@ namespace
         calibrated at. Everything else -- trim, drive, room -- is relative to it. */
     constexpr float referenceDistanceM = 0.07f;
 
+    /** The preamp's makeup: the level a capsule seven centimetres from a cone is brought to, as a
+        share of what it hears across the cone's whole surface. Calibrated so the default take is
+        the level it was before the cone was a surface. */
+    constexpr float makeupScale = 0.0403f;
+
     int clampMicModel (int model) noexcept
     {
         return juce::jlimit (0, Physics::numMics - 1, model);
@@ -35,12 +40,8 @@ namespace
 void PhysicalCabinet::CloseMic::reset() noexcept
 {
     for (auto& tap : taps)
-    {
-        tap.lpState = 0.0f;
-        tap.gain = 0.0f;
-        tap.pattern = 0.0f;
-        tap.delaySamples = juce::jmax (3.0f, tap.delaySamples);
-    }
+        for (auto& zone : tap.zones)
+            zone.weight = {};
 
     for (auto& port : portTaps)
     {
@@ -69,10 +70,11 @@ void PhysicalCabinet::CloseMic::landOnTargets() noexcept
     // cabinet's delays to the new one's was a pitch glide underneath the fade.
     for (auto& tap : taps)
     {
-        tap.lpCoefficient = tap.targetLp;
-        tap.gain = tap.targetGain;
-        tap.pattern = tap.targetPattern;
-        tap.delaySamples = juce::jmax (3.0f, tap.targetDelay);
+        for (auto& zone : tap.zones)
+        {
+            zone.weight = zone.targetWeight;
+            zone.delaySamples = zone.targetDelay;
+        }
     }
 
     for (auto& port : portTaps)
@@ -602,6 +604,11 @@ void PhysicalCabinet::rebuildMicGeometry (int slot) noexcept
 
     mic.walls.setCapsuleDepth (depth, sampleRate);
 
+    // The walls are heard as the board they are, the size of the front, not as a point under the
+    // capsule: one over the distance to the baffle, softened by its size as a cone's patch is.
+    const auto board = 0.4f * std::sqrt (layout.widthM * layout.heightM);
+    mic.walls.setHeardGain (1.0f / std::sqrt (depth * depth + board * board));
+
     // The back of the cone, when the back is off, has to come round the box to reach a
     // capsule in front of it: back through the chamber, out of the hole, round the side
     // and forward to the cloth. That is a path of half a metre on a 4x12, a millisecond
@@ -623,6 +630,7 @@ void PhysicalCabinet::rebuildMicGeometry (int slot) noexcept
     mic.rear.lpCoefficient = Dsp::onePoleCoefficient (1200.0f, sampleRate);
 
     auto totalGain = 0.0f;
+    const auto toSamples = (float) sampleRate / Physics::speedOfSound;
 
     for (int d = 0; d < maxCones; ++d)
     {
@@ -630,52 +638,124 @@ void PhysicalCabinet::rebuildMicGeometry (int slot) noexcept
 
         if (d >= activeCones)
         {
-            tap.targetGain = 0.0f;
-            tap.targetPattern = 0.0f;
+            for (auto& zone : tap.zones)
+                zone.targetWeight = {};
+
             continue;
         }
 
         const auto& position = layout.drivers[(size_t) d];
         tap.motor = juce::jlimit (0, Physics::numSizes - 1, position.size);
+        const auto& spec = *motors[(size_t) tap.motor].spec();
 
-        // A cone on a slanted front is set back by the slant, and faces up by it. Below the
-        // slant, and on a straight front, the setback is an exact zero and the arithmetic is the
-        // one it always was.
+        // The cone's effective radius, from its piston area, and its depth.
+        const auto radius = std::sqrt (spec.sd / juce::MathConstants<float>::pi);
+        const auto coneDepth = Motor::Zones::depthOfDiameter * spec.diameterM;
+
+        // On a slanted front the cone's plane is tilted: up its face is up and back, and its axis
+        // looks up by the slant. Straight, both are the baffle's own.
         const auto setback = Physics::slantSetbackM (layout, position.y);
+        const auto slant = setback > 0.0f ? juce::degreesToRadians (layout.slantDegrees) : 0.0f;
+        const auto upFaceY = std::cos (slant), upFaceZ = -std::sin (slant);
+        const auto normalY = std::sin (slant), normalZ = std::cos (slant);
 
-        const auto dx = offset.x - position.x;
-        const auto dy = offset.y - position.y;
-        const auto dz = depth + setback;
-        const auto distance = std::sqrt (dx * dx + dy * dy + dz * dz);
+        // The capsule in the cone's own frame: across it, up its face, and out along its axis from
+        // the rim's plane.
+        const auto cx = position.x, cy = position.y, cz = -setback;
+        const auto toMicX = offset.x - cx, toMicY = offset.y - cy, toMicZ = depth - cz;
+        const auto across = toMicX, up = toMicY * upFaceY + toMicZ * upFaceZ;
+        const auto out = toMicY * normalY + toMicZ * normalZ;
+        const auto inPlane = std::sqrt (across * across + up * up);
+        const auto towards = std::atan2 (up, across);
 
-        // The wave arrives travelling from the cone to the capsule. A microphone pointed
-        // at the cone has its front axis facing the other way, so the cosine of the
-        // incidence angle is the dot product against the reverse of its axis.
-        // The vertical term is last, and is an exact zero for a microphone aimed level.
-        const auto cosIncidence = juce::jlimit (-1.0f, 1.0f, -(dx / distance) * axisX - (dz / distance) * axisZ
-                                                              - (dy / distance) * axisY);
-
-        tap.targetGain = 1.0f / juce::jmax (0.01f, distance);
-        tap.targetPattern = (1.0f - polar) + polar * cosIncidence;
-
-        totalGain += std::abs (tap.targetPattern) * tap.targetGain;
-        tap.targetDelay = juce::jmax (3.0f, distance / Physics::speedOfSound * (float) sampleRate);
-
-        // A cone is a piston only on axis. Away from it, the top octaves leave in a
-        // narrower beam, so what the capsule hears from across the baffle is duller than
-        // what it hears from the cone in front of it.
-        auto onAxis = dz / distance;
-
-        if (setback > 0.0f)
+        /** The capsule's polar gain towards a point of the cone, `rho` from its centre at angle `phi`
+            in its plane, `recess` behind the rim. */
+        const auto patternTowards = [&] (float rho, float phi, float recess)
         {
-            const auto slant = juce::degreesToRadians (layout.slantDegrees);
-            onAxis = (dz * std::cos (slant) + dy * std::sin (slant)) / distance;
+            const auto px = cx + rho * std::cos (phi);
+            const auto py = cy + rho * std::sin (phi) * upFaceY - recess * normalY;
+            const auto pz = cz + rho * std::sin (phi) * upFaceZ - recess * normalZ;
+            const auto dx = offset.x - px, dy = offset.y - py, dz = depth - pz;
+            const auto distance = juce::jmax (1.0e-4f, std::sqrt (dx * dx + dy * dy + dz * dz));
+
+            // The wave arrives travelling from the cone to the capsule. A microphone pointed at the
+            // cone has its front axis facing the other way, so the cosine of the incidence angle
+            // is the dot product against the reverse of its axis.
+            const auto cosIncidence = juce::jlimit (-1.0f, 1.0f, -(dx / distance) * axisX - (dz / distance) * axisZ
+                                                                  - (dy / distance) * axisY);
+            return (1.0f - polar) + polar * cosIncidence;
+        };
+
+        for (size_t z = 0; z < (size_t) Motor::Zones::count; ++z)
+        {
+            auto& zone = tap.zones[z];
+            const auto inner = Motor::Zones::innerRadius[z] * radius;
+            const auto outer = Motor::Zones::outerRadius[z] * radius;
+            const auto height = juce::jmax (1.0e-3f, out + Motor::Zones::recess[z] * coneDepth);
+
+            // The polar gain, as the zone's middle is heard: its centre for the cap; for a ring its
+            // near side, its two flanks and its far side, a quarter, a half and a quarter.
+            const auto middle = 0.5f * (inner + outer);
+            const auto recess = Motor::Zones::recess[z] * coneDepth;
+            const auto pattern = z == (size_t) Motor::Zones::cap
+                                   ? patternTowards (0.0f, 0.0f, recess)
+                                   : 0.25f * patternTowards (middle, towards, recess)
+                                         + 0.5f * patternTowards (middle, towards + juce::MathConstants<float>::halfPi, recess)
+                                         + 0.25f * patternTowards (middle, towards + juce::MathConstants<float>::pi, recess);
+
+            // How far the zone reaches, from the capsule: across the plane, from the nearest point
+            // of the annulus to its farthest.
+            const auto nearest = juce::jmax (0.0f, juce::jmax (inner - inPlane, inPlane - outer));
+            const auto farthest = inPlane + outer;
+            const auto shortest = std::sqrt (height * height + nearest * nearest);
+            const auto longest = std::sqrt (height * height + farthest * farthest);
+            const auto step = (longest - shortest) / (float) zoneBins;
+
+            // theta(R): how much of the circle about the capsule's foot, at distance R, lies on the
+            // annulus -- its angle, from where that circle crosses the inner and the outer edge.
+            const auto arcAt = [&] (float distance)
+            {
+                const auto q2 = juce::jmax (0.0f, distance * distance - height * height);
+                const auto q = std::sqrt (q2);
+
+                if (inPlane < 1.0e-5f || q < 1.0e-6f)
+                    return (q >= inner && q <= outer) ? Dsp::twoPi : 0.0f;
+
+                const auto lo = juce::jlimit (-1.0f, 1.0f, (inner * inner - inPlane * inPlane - q2) / (2.0f * inPlane * q));
+                const auto hi = juce::jlimit (-1.0f, 1.0f, (outer * outer - inPlane * inPlane - q2) / (2.0f * inPlane * q));
+                return juce::jmax (0.0f, 2.0f * (std::acos (lo) - std::acos (hi)));
+            };
+
+            // theta on each stretch, as the mean of three looks inside it; then the reads at the
+            // stretches' edges, weighted by how theta changes there (summation by parts).
+            std::array<float, zoneBins> arcs {};
+            auto lowFrequencyGain = 0.0f;
+
+            for (size_t k = 0; k < (size_t) zoneBins; ++k)
+            {
+                const auto from = shortest + (float) k * step;
+                arcs[k] = (arcAt (from + step * (1.0f / 6.0f)) + arcAt (from + step * 0.5f) + arcAt (from + step * (5.0f / 6.0f))) / 3.0f;
+                lowFrequencyGain += arcs[k] * step;
+            }
+
+            // The integral of an acceleration over a stretch of R is c times the difference of the
+            // velocities at its ends; the zone's velocity ring is rho Sd v / 2 pi, which carries the
+            // integral's own 1 / 2 pi, so the weights are c / Sd times theta's changes, and the
+            // zone's pressure at low frequencies is the integral of theta over R, over Sd, per unit
+            // of the ring's per-metre pressure: the zone's area over its distance as a share of the
+            // cone's, as a point's 1/r is.
+            const auto scale = Physics::speedOfSound / spec.sd * pattern;
+
+            for (size_t k = 0; k <= (size_t) zoneBins; ++k)
+            {
+                const auto before = k > 0 ? arcs[k - 1] : 0.0f;
+                const auto after = k < (size_t) zoneBins ? arcs[k] : 0.0f;
+                zone.targetWeight[k] = (after - before) * scale;
+                zone.targetDelay[k] = juce::jmax (1.0f, (shortest + (float) k * step) * toSamples);
+            }
+
+            totalGain += std::abs (pattern) * lowFrequencyGain / spec.sd;
         }
-
-        const auto beaming = juce::jlimit (0.04f, 1.0f, onAxis);
-        const auto corner = juce::jlimit (900.0f, 20000.0f, 20000.0f * std::pow (beaming, 1.8f));
-
-        tap.targetLp = Dsp::onePoleCoefficient (corner, sampleRate);
     }
 
     // The preamp follows the microphone, the way an engineer's does: moving it changes
@@ -683,7 +763,7 @@ void PhysicalCabinet::rebuildMicGeometry (int slot) noexcept
     // 1/r, so the *balance* the microphone hears is the physical one; this is only the
     // overall makeup, from the sum of what is arriving rather than from the nearest cone
     // -- a microphone pulled back off a 4x12 hears four cones instead of one.
-    mic.levelCompensation = juce::jlimit (0.08f, 14.0f, 1.0f / juce::jmax (1.0e-4f, totalGain * 0.05f));
+    mic.levelCompensation = juce::jlimit (0.08f, 14.0f, 1.0f / juce::jmax (1.0e-4f, totalGain * makeupScale));
 
     // The ports. Each carries its share of the ports' air -- its conductance, area over
     // effective length, against all of theirs -- from its own mouth: a front port at its place
@@ -723,7 +803,9 @@ void PhysicalCabinet::rebuildMicGeometry (int slot) noexcept
         const auto cosIncidence = juce::jlimit (-1.0f, 1.0f, -(dx / distance) * axisX - (dz / distance) * axisZ
                                                               - (dy / distance) * axisY);
 
-        tap.targetGain = share / distance * ((1.0f - polar) + polar * cosIncidence);
+        // The mouth is a surface too: a capsule over it hears its whole opening, not a point.
+        const auto mouth = 0.4f * std::sqrt (port.areaM2());
+        tap.targetGain = share / std::sqrt (distance * distance + mouth * mouth) * ((1.0f - polar) + polar * cosIncidence);
         tap.targetDelay = juce::jmax (3.0f, distance / Physics::speedOfSound * (float) sampleRate);
     }
 }
@@ -736,20 +818,19 @@ float PhysicalCabinet::readCones (CloseMic& mic, const Dsp::Ramps& ramps) noexce
     for (int d = 0; d < activeCones; ++d)
     {
         auto& tap = mic.taps[(size_t) d];
+        const auto& motor = motors[(size_t) tap.motor];
 
-        tap.delaySamples += ramps.delay * (tap.targetDelay - tap.delaySamples);
-        tap.gain += ramps.gain * (tap.targetGain - tap.gain);
-        tap.pattern += ramps.gain * (tap.targetPattern - tap.pattern);
-        tap.lpCoefficient += ramps.gain * (tap.targetLp - tap.lpCoefficient);
+        for (int z = 0; z < Motor::Zones::count; ++z)
+        {
+            auto& zone = tap.zones[(size_t) z];
 
-        auto signal = motors[(size_t) tap.motor].readCone (juce::jmax (3.0f, tap.delaySamples));
-
-        // Off axis, a cone's top octaves leave in a narrower beam than its bottom ones.
-        // One pole, its corner falling with the cosine of the angle.
-        tap.lpState += tap.lpCoefficient * (signal - tap.lpState);
-        signal = tap.lpState;
-
-        sum += signal * tap.gain * tap.pattern;
+            for (size_t k = 0; k < (size_t) ZoneTap::points; ++k)
+            {
+                zone.delaySamples[k] += ramps.delay * (zone.targetDelay[k] - zone.delaySamples[k]);
+                zone.weight[k] += ramps.gain * (zone.targetWeight[k] - zone.weight[k]);
+                sum += motor.readZone (z, zone.delaySamples[k]) * zone.weight[k];
+            }
+        }
     }
 
     return sum;

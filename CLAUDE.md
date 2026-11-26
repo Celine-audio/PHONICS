@@ -202,7 +202,9 @@ profiler with extra steps, and the reason to have it is gone.
 
 1. **The coil's circuit** — `Le` and `Re` against the back-EMF the moving coil
    generates, so impedance rises with frequency and the drive the cone sees depends on
-   how fast it is already moving.
+   how fast it is already moving. The inductance is **lossy** (an L2R2 model: a third of
+   `Le` plain, the rest shunted by the eddy currents in the pole), so the impedance rises
+   more slowly than a pure inductance's and the top is not choked off by the coil.
 2. **The mechanical system** — force `Bl·i` against moving mass, suspension compliance and
    the air in the box. **`Bl(x)` and `Kms(x)` are curves rather than numbers**
    (`physics/Drivers.h`), which is what makes a loud low note compress and a quiet one not:
@@ -224,8 +226,11 @@ profiler with extra steps, and the reason to have it is gone.
    and an open box holds none, so `Motor::build` leaves them out and the open back is the leak.
    The page greys the port sheet and keeps the ports for when the back goes on again; a test
    holds an open box with ports and without them to the same output, sample for sample.
-5. **Five cone breakup modes** as high-Q resonances on top of the piston — a cone is not
-   rigid, and without them every cabinet has the same upper midrange.
+5. **Five cone breakup modes** as resonances added to the piston — a cone is not rigid, and
+   without them every cabinet has the same upper midrange. The first is at `breakupHz`, the
+   rest at 1.45, 1.95, 2.5 and 3.05 times it; together they lift the presence region by the
+   driver's `presenceDb`, and past `hfRolloffHz` the top falls at 24 dB an octave. The V30's
+   curve comes out within a decibel or so of Celestion's published one to 5 kHz.
 6. **The box's walls**, ringing. The chamber's pressure pushes on the baffle and on the
    side, and each wall is a plate with its own fundamental — the clamped-plate formula in
    `MaterialSpec::firstModeHz`, from the material's E, density and thickness against this
@@ -233,16 +238,39 @@ profiler with extra steps, and the reason to have it is gone.
    **high-pass** per wall -- a plate's acceleration under a pressure: stiffness controlled and
    rising with ω² below its mode, ringing at it, mass controlled above -- and sets their level
    from the box's compliance rather than by ear, so a 4x12 in birch rings at 375 Hz and the
-   same 4x12 in MDF rings lower and quieter. It was a band-pass, which falls only 6 dB an octave
+   same 4x12 in MDF rings lower and quieter. A capsule hears the walls as the board they are --
+   one over its distance to the baffle softened by the front's size (`setHeardGain`), not as a
+   point under it -- and **subtracted**: the chamber's pressure rises as the cone moves in, so a
+   wall below its mode moves against the cone's front and takes from it, and above its mode adds.
+   They used to be added, and heard at the capsule's own distance, and on a 1x12 rang seven
+   decibels over the cone at their mode. It was a band-pass, which falls only 6 dB an octave
    below the mode; against a cone falling twelve, the walls rose to twenty or forty decibels
    over the cone in the bottom octave and were most of what a close microphone heard there. A back that
    is off is a **resistance across the compliance** (the cone stops being loaded) plus a
    **rear path**: the cone's own pressure, read from the ring a millisecond and a half
    later, low-passed, inverted and scaled by how open the hole is. Close-miked that is a
    decibel or two, which is what it is in a room too.
-7. **Per driver**: `1/r`, the capsule's polar response at that angle, a delay of `r/c`,
-   and a low-pass set by how far off-axis the cone is being heard (a 12" is directional
-   at 4 kHz and the cone next to the microphone is not on its axis).
+7. **Per cone, as a surface** (`ConeTap`): the Rayleigh integral over the cone, in three zones
+   (`Motor::Zones`) -- the cap, an inner ring and an outer ring, out to 30%, 70% and the whole of
+   its radius, each a flat annulus set back from the rim by its share of the cone's depth (an
+   eighth of its size). Each zone moves with its own velocity: the outer ring follows the coil to
+   the first breakup mode, the inner one to four times it, and the cap carries what they no
+   longer do, so the three add up to the whole cone's motion and the far field is the speaker's
+   curve. The motor writes the three velocities into rings of their own (scaled as its pressure
+   ring is, `rho Sd v / 2 pi`). A zone heard from the capsule is the angle theta(R) of the circle
+   at each distance R that lies on it, and the integral of theta times the acceleration over R is
+   a sum of velocity reads at the edges of `zoneBins` stretches of R, weighted by how theta
+   changes there -- on the axis, a disc is exactly two reads, at its centre's distance and its
+   rim's. That one integral is the near field (close to a cone its pressure follows the velocity
+   rather than the acceleration above a few hundred hertz, which is why a close microphone is not
+   the published curve), the beaming and a cone heard from across the baffle, with no filter or
+   1/r guessed for any of it; the capsule's polar gain is taken per zone. **It is what keeps a
+   microphone off the cap from going boomy**: the bottom is the whole surface, which a few
+   centimetres hardly change, and only the top moves. As a point source at the cone's centre it
+   was +8 to +11 dB of bottom ten centimetres off; it is now within a decibel or two, while the
+   top falls a couple of decibels at the cap's edge, seven at five centimetres and twenty at the
+   cone's edge by 4-6 kHz. The zones' weights are walked as every other tap is; they sum to zero,
+   and walked together they stay that way.
 8. **The capsule**: proximity rise, the pattern's own low cut, diaphragm resonance, the
    top-end roll-off and the body's diffraction, as a short FIR normalised to unity at DC
    so a microphone changes the sound and not the level.
@@ -655,8 +683,10 @@ and is a room rather than a recording of one.
 ### Level, and why the microphone does not change it
 
 The model is scaled so **0 dBFS at 1 kHz comes out at about −11 dBFS at 7 cm**, and the
-preamp's gain is then compensated by `1 / (0.05 · Σ |polar| / r)` — the same law the model
-itself uses for the direct sound. Without it, moving the microphone from 7 cm to 22 cm
+preamp's gain is then compensated by `1 / (0.0403 · Σ |polar| · ∫dS/R / Sd)`, the low-frequency
+level of every zone of every cone (`makeupScale`) — the same law the model itself uses for the
+direct sound. The constant was re-measured when the cone became a surface, so the default take
+kept its level (−37.34 dB on the scan the trims are measured with). Without it, moving the microphone from 7 cm to 22 cm
 would simply be ten decibels quieter and every comparison made with the control would be
 a comparison of loudness. With it, distance is a tone control, which is what it is on a
 real cabinet. A per-cabinet `levelTrimDb` (measured, in `physics/Cabinets.h`) sits on top, so
@@ -721,9 +751,14 @@ everything else is walked. With only mic 1 on, the output is bit-identical to th
 single-mic model, which keeps mic 1's output expression shape exactly (see "The hot loop").
 
 **Changing cabinet snaps the microphones back onto the cones** — mic *n* onto cone
-*n* mod the cone count (`PluginProcessor::timerCallback`, message thread, once per
-change and never on the first tick, which is what keeps a restored session from having its
-microphones moved). Switching between a preset and the built cabinet counts as a change.
+*n* mod the cone count (`PluginProcessor::followCabinetChange`, message thread, once per
+change and never on the first look, which is what keeps a restored session from having its
+microphones moved). Switching between a preset and the built cabinet counts as a change. The
+page calls it as it chooses the cabinet, so the microphones' move reaches the model with the
+cabinet and lands in the same fade; the timer calls it for a host that changes the cabinet
+itself. Left to the timer, the new cabinet played for 40 ms with the microphones where the old
+cones were, the makeup raised for a cone that was not there, and came up five decibels loud as
+they walked on ("Presets: choosing one does not jump in level").
 Inside the builder, moving a speaker that a mic which is on is over moves that mic with it
 (`setCustomLayout`). The offsets are
 centimetres from the baffle's centre, and a 1x12's centre is not a 4x12's — without the
@@ -749,7 +784,10 @@ Measured on the release build, 48 kHz, 512-sample blocks, from
 
 A later session (2026-11-25, its own neighbours only) measured one mic on a 4x12 at about
 73 µs and four mics at about 140 µs: each extra close mic costs roughly a third of the
-whole one-mic model.
+whole one-mic model. When the cone became a surface (2026-11-26: eighteen reads a cone, six a
+zone, rather than one) a run measured 98 µs and 213 µs for the same two -- against the earlier
+session's figures rather than a re-run of their own neighbours, so read it as "about a fifth
+more", no closer.
 
 A room with a pair of room microphones (`physRoomMicMode` set to Pair) costs about 30% more
 than the same room in Mono. That is measured on 2026-11-25 and it is relative only: it is a
@@ -772,8 +810,8 @@ clicking: every tap reads its delay line between two samples and ramps its gain,
 and filter towards the value the controls ask for. Twenty-four four-point Lagrange reads
 a sample, one per early reflection, were more than half of the whole model; the room's
 taps now read linearly (`Dsp::readLinear`), which is continuous but duller, and a
-reflection is already dull. The cone taps, where the top octave is the point, keep the
-four-point read. That traded 219 µs for 166 µs on a 1x12.
+reflection is already dull. That traded 219 µs for 166 µs on a 1x12. The cone's zones read
+their velocity linearly too, eighteen reads a cone, which is what the surface costs.
 
 Re-run those numbers after touching anything in `PhysicalCabinet::process`. There is
 an allocation case for the model in `tests/RealtimeTests.cpp` (zero allocations, with the

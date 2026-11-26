@@ -112,6 +112,15 @@ public:
         parameter alone changes only the box. */
     void applyCabinetPreset (int index);
 
+    /** Message thread. If the cabinet chosen is not the one last seen, puts every microphone on
+        the new cabinet's cones -- mic n on cone n, round the cones -- at once. The page calls it
+        straight after choosing a cabinet, so the microphones' move reaches the model with the
+        cabinet and lands inside the same fade; the timer calls it for a host that changed the
+        cabinet itself. Left to the timer alone, the new cabinet played for a moment with the
+        microphones where the old one's cones were, its makeup raised for the cone that was not
+        there, and then rang loud as they walked onto it. */
+    void followCabinetChange();
+
     /** The microphones' own outputs, in the order the engine hands them out
         (`PhysicalCabinet::Stems`): each a mono bus, off until the host turns it on. */
     static constexpr std::array<const char*, PhysicalCabinet::numStems> stemBusNames {

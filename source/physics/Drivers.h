@@ -15,8 +15,13 @@ namespace Physics
         `mms`, `fs` and `qts` are the whole of the low-frequency behaviour: from them the
         suspension's compliance and the losses are derived, here, rather than being three
         more numbers that can disagree with each other. `breakupHz` is where the cone
-        stops being a piston; `hfRolloffHz` is where its moving mass -- dust cap, coil,
-        former -- stops following the signal at all. */
+        stops being a piston: the first of five breakup modes the model rings on top of it
+        (`Motor`), the rest above it in the ratios a paper cone's are; `presenceDb` is how far
+        they lift the response. `hfRolloffHz` is where its moving mass -- dust cap, coil,
+        former -- stops following the signal at all, and the top falls at 24 dB an octave,
+        as a guitar speaker's published curve does past its last peak. `le` is the coil's
+        inductance at 1 kHz; the model makes it lossy (`Motor`), so it rises with frequency
+        more slowly than a pure inductance does. */
     struct DriverSpec
     {
         const char* name = "";
@@ -43,6 +48,12 @@ namespace Physics
 
         /** The speaker these numbers were taken from, for the caption and the model menus. */
         const char* inspiredBy = "";
+
+        /** How far the cone's breakup lifts the presence region over the piston's level, dB: the
+            rise a guitar speaker's response curve has from its midrange to its peak, before the
+            top falls away. Read off the published curve where there is one (CURVE), estimated
+            otherwise. It is what a close microphone on the cap hears as bite. */
+        float presenceDb = 4.0f;
 
         /** Suspension compliance, from fs and the moving mass: Cms = 1 / (Mms w0^2). */
         float compliance() const noexcept
@@ -111,25 +122,25 @@ namespace Physics
         // curve: a peak at 2-3 kHz and a cliff past 5 kHz. ESTIMATE: Mms, Qts, Le, Bl, Xmax.
         { "Vintage", 0.305f, 0.0455f,
           0.042f, 75.0f, 0.48f, 7.3f, 0.00075f, 15.8f, 0.0012f,
-          1700.0f, 3.2f, 4500.0f, 100.0f, "Vintage 30 UK" },
+          1700.0f, 3.2f, 5700.0f, 100.0f, "Vintage 30 UK", 8.0f },
 
         // Celestion G12M Greenback, 8 ohm. PUBLISHED: Fs 75 Hz, Re 6.7 ohm, 98 dB,
         // 75 Hz-5 kHz. ESTIMATE: everything else.
         { "Greenback", 0.305f, 0.0455f,
           0.038f, 75.0f, 0.52f, 6.7f, 0.00060f, 13.5f, 0.0010f,
-          1950.0f, 3.6f, 4200.0f, 98.0f, "G12M Greenback" },
+          1950.0f, 3.6f, 4800.0f, 98.0f, "G12M Greenback", 4.0f },
 
         // Celestion G12M-65 Creamback, 8 ohm. PUBLISHED: Fs 75 Hz, Re 6.7 ohm, 97 dB,
         // 75 Hz-5 kHz. ESTIMATE: everything else.
         { "Creamback", 0.305f, 0.0455f,
           0.040f, 75.0f, 0.50f, 6.7f, 0.00065f, 14.2f, 0.0011f,
-          1850.0f, 3.4f, 4600.0f, 97.0f, "G12M-65 Creamback" },
+          1850.0f, 3.4f, 5000.0f, 97.0f, "G12M-65 Creamback", 4.0f },
 
         // Celestion G12K-100, 8 ohm. PUBLISHED: Fs 85 Hz, Re 7.0 ohm, 99 dB. ESTIMATE:
         // everything else.
         { "Stage", 0.305f, 0.0460f,
           0.044f, 85.0f, 0.55f, 7.0f, 0.00070f, 16.5f, 0.0016f,
-          1600.0f, 3.0f, 5200.0f, 99.0f, "G12K-100" },
+          1600.0f, 3.0f, 5500.0f, 99.0f, "G12K-100", 3.0f },
 
         // Jensen C12N, 8 ohm. PUBLISHED, all of it: Fs 113 Hz, Re 6.05 ohm, Le 0.9 mH,
         // Qts 1.02 (Qms 7.52, Qes 1.25), Mms 29.9 g, Sd 490.9 cm2, Bl 10.46 Tm, Xmax 1 mm,
@@ -137,7 +148,7 @@ namespace Physics
         // ESTIMATE: breakup and roll-off.
         { "American", 0.305f, 0.04909f,
           0.0299f, 113.0f, 1.02f, 6.05f, 0.0009f, 10.46f, 0.0010f,
-          2100.0f, 3.8f, 5500.0f, 97.7f, "C12N" },
+          2100.0f, 3.8f, 5800.0f, 97.7f, "C12N", 5.0f },
 
         // (A sixth, "Smooth", stood here: all estimates, after no real speaker. It was taken out;
         // `legacySpeakerIndex` brings a session that chose it to the Creamback.)
@@ -148,7 +159,7 @@ namespace Physics
         // breakup bright and early -- the chime is a cone, not an amplifier.
         { "Blue", 0.305f, 0.0455f,
           0.030f, 75.0f, 0.62f, 6.4f, 0.00055f, 12.5f, 0.0008f,
-          2300.0f, 3.8f, 5200.0f, 100.0f, "Alnico Blue" },
+          2300.0f, 3.8f, 5500.0f, 100.0f, "Alnico Blue", 6.0f },
 
         // Jensen C12K, 8 ohm: the ceramic twelve in Fender's '65 Deluxe Reverb and Twin Reverb
         // reissues. PUBLISHED, all of it: Fs 115 Hz, Re 6.75 ohm, Le 0.84 mH, Qms 16.4, Qes 0.90,
@@ -156,7 +167,7 @@ namespace Physics
         // ESTIMATE: breakup and roll-off.
         { "Blackface", 0.305f, 0.04909f,
           0.0334f, 115.0f, 0.82f, 6.75f, 0.00084f, 13.7f, 0.0010f,
-          2400.0f, 3.6f, 5800.0f, 99.0f, "C12K" }
+          2400.0f, 3.6f, 6000.0f, 99.0f, "C12K", 4.0f }
     }};
 
     /** Eminence Legend B15, 8 ohm, from its datasheet (form 96180). PUBLISHED: Fs 40 Hz,
@@ -174,7 +185,7 @@ namespace Physics
     {
         "Bass 15", 0.381f, 0.085634f,
         0.074f, 40.0f, 0.45f, 6.55f, 0.00051f, 16.2f, 0.0030f,
-        1200.0f, 2.5f, 3800.0f, 102.0f, "Legend B15"
+        1200.0f, 2.5f, 4200.0f, 102.0f, "Legend B15", 8.0f
     };
 
     /** Eminence Legend B102, 8 ohm, from its datasheet (rev. 2005). PUBLISHED, all of it:
@@ -199,11 +210,11 @@ namespace Physics
     {{
         { "Bass 10", 0.254f, 0.03449f,
           0.028f, 48.0f, 0.39f, 6.89f, 0.00067f, 11.8f, 0.0030f,
-          2200.0f, 3.0f, 6000.0f, 93.0f, "Legend B102" },
+          2200.0f, 3.0f, 8000.0f, 93.0f, "Legend B102", 1.0f },
 
         { "Deep 10", 0.254f, 0.03345f,
           0.038f, 35.0f, 0.43f, 5.59f, 0.00083f, 10.0f, 0.0062f,
-          1500.0f, 2.6f, 2600.0f, 91.8f, "Legend BP102" }
+          1500.0f, 2.6f, 2800.0f, 91.8f, "Legend BP102", 1.0f }
     }};
 
     inline constexpr const DriverSpec& bass10 = tens[0];
@@ -217,7 +228,7 @@ namespace Physics
     {
         "Vintage 8", 0.203f, 0.02138f,
         0.009f, 126.0f, 1.80f, 6.73f, 0.00043f, 4.7f, 0.0010f,
-        2500.0f, 3.0f, 6000.0f, 93.0f, "C8R"
+        2500.0f, 3.0f, 6500.0f, 93.0f, "C8R", 3.0f
     };
 
     inline constexpr int numSpeakers = (int) speakers.size();

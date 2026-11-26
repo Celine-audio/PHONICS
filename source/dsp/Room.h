@@ -79,13 +79,15 @@ public:
         The room is fed the cabinet's radiated pressure, which is per metre. Before the room
         microphones existed it was fed the close capsule, seven centimetres from the cone,
         whose gain over the per-metre pressure is about 1 / 0.07 = 14.3. The constant is
-        the measured ratio instead, 14.25 (23.08 dB), taken at the defaults: a 4x12, one room
-        microphone, cardioid, room 35%, room size 0.45, pink noise, after settling. The room's
-        RMS at those settings is then the RMS it had before the change, to within a hundredth
-        of a decibel. The 0.3% between 14.25 and 14.29 is not separately derived. Changing the
-        room's physics changes this number; re-measure it against the old room, as the
-        room-level test does. */
-    static constexpr float levelCalibration = 14.25f;
+        the measured ratio instead, taken at the defaults: a 4x12, one room microphone,
+        cardioid, room 35%, room size 0.45, pink noise, after settling. The room's RMS at those
+        settings is then the RMS it had before the change, to within a hundredth of a decibel.
+        It was 14.25 (23.08 dB); when the speaker gained its breakup modes and the cone became a
+        surface, the close sound was brought back to its level and the room, fed the brighter
+        speaker, came out a decibel over its own, so it was measured again: 12.70 (22.08 dB).
+        Changing the room's physics, or what the speaker radiates, changes this number;
+        re-measure it against the old room, as the room-level test does. */
+    static constexpr float levelCalibration = 12.70f;
 
     /** Message thread: sizes the delay lines for `sampleRate`, then clears everything. */
     void prepare (double sampleRate);

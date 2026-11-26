@@ -348,8 +348,15 @@ TEST_CASE ("Physics: moving the microphone changes what it hears")
 
     // The proximity effect: up close a gradient capsule lifts the bottom octaves, and
     // the further off it is the less of the gradient survives. At 63 Hz the two should
-    // differ by several decibels.
-    REQUIRE (std::abs (a[1] - b[1]) > 2.0f);
+    // differ by several decibels -- each against its own midrange, the mean of 400 Hz to
+    // 2.5 kHz, since a single tone there sits on whichever notch the cones' paths make at
+    // that distance and the cone is a surface whose near and far edges are centimetres apart.
+    const auto mids = [] (const std::vector<float>& response)
+    {
+        return (response[5] + response[6] + response[7] + response[8] + response[9]) / 5.0f;
+    };
+
+    REQUIRE (std::abs ((a[1] - mids (a)) - (b[1] - mids (b))) > 2.0f);
 
     // And the overall level is held, because the preamp follows the microphone: moving
     // it changes what is heard rather than how loud the take is. Measured as broadband

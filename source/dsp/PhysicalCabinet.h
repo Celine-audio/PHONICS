@@ -25,7 +25,8 @@
     `input x volts`
     -> the coil's circuit, the cone, the box and the port            (Motor, one per size)
     -> per microphone, per cone: 1/r, the capsule's polar response,
-       a delay of r/c, and the beaming of a cone heard off its axis  (here: the cone taps)
+       a delay of r/c, and the beaming of a cone heard off its axis  (here: the cone taps, each
+       cone's surface as a Rayleigh integral)
     -> the box's walls, ringing                                      (CabinetWalls)
     -> the rear of the cone, when the back is off                    (here: the rear path)
     -> the capsule: proximity, low cut, resonance, body diffraction  (Capsule)
@@ -104,19 +105,37 @@ public:
 
 private:
     //==============================================================================
-    /** One cone, as a microphone hears it: a read of its motor's ring at its own delay,
-        its own 1/r and polar gain, and a one-pole for how far off its axis it is heard. */
+    /** The binning of a zone's Rayleigh integral: how many stretches of distance its arcs are
+        taken in. A stretch is a read at each end. */
+    static constexpr int zoneBins = 5;
+
+    /** One zone of a cone, as a microphone hears it: the Rayleigh integral over its surface. Every
+        piece of a flat zone moving with one velocity radiates `rho a / 2 pi r` per unit area, and
+        grouped by its distance R the zone is the arc of the circle at that distance that lies on it
+        -- an angle theta(R) -- so the pressure is `rho / 2 pi` times the integral of theta(R) times
+        the acceleration R/c ago, over R. Taken in `zoneBins` stretches of R with theta constant on
+        each, the integral of an acceleration over a stretch is the difference of two velocities: a
+        read of the zone's velocity at each edge of each stretch, weighted by the change in theta
+        there. On the cone's axis a disc is two reads, at its centre's distance and its rim's, and
+        that is exact. It is the near field -- a capsule at the cap hears the cone's pressure follow
+        its velocity rather than its acceleration above a few hundred hertz, which is why a close
+        microphone is not the speaker's published curve -- and the beaming, and a cone heard from
+        across the baffle, all from the one integral. */
+    struct ZoneTap
+    {
+        static constexpr int points = zoneBins + 1;
+
+        std::array<float, points> delaySamples {};
+        std::array<float, points> targetDelay {};
+        std::array<float, points> weight {};
+        std::array<float, points> targetWeight {};
+    };
+
+    /** One cone, as a microphone hears it: its three zones (`Motor::Zones`), each its own
+        Rayleigh integral over its own velocity. */
     struct ConeTap
     {
-        float delaySamples = 8.0f;
-        float targetDelay = 8.0f;
-        float gain = 0.0f;
-        float targetGain = 0.0f;
-        float lpCoefficient = 1.0f;
-        float targetLp = 1.0f;
-        float lpState = 0.0f;
-        float pattern = 1.0f;
-        float targetPattern = 1.0f;
+        std::array<ZoneTap, Motor::Zones::count> zones {};
 
         /** Which motor's ring this cone reads: its speaker size. */
         int motor = Physics::size12;

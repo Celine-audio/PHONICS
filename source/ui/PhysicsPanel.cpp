@@ -269,6 +269,7 @@ void PhysicsPanel::chooseCustom()
     else
         setParameter (ParamID::physCustom, 1.0f);
 
+    processorRef.followCabinetChange();
     refresh();
 }
 
