@@ -11,9 +11,8 @@
 
     - **WHAT**: the cab alone, mono -- every close microphone summed, no room -- or the cab and
       the room, stereo, the room microphones and the tail baked in.
-    - **LEVEL**: as heard, or normalised to -1 dBFS.
 
-    The file is always 48 kHz (`IrExport::rate`).
+    The file is always 48 kHz (`IrExport::rate`) and normalised to -1 dBFS.
 
     Holds no state but its choices; the owner picks the file and writes it.
 */
@@ -28,13 +27,13 @@ public:
     void paint (juce::Graphics&) override;
     void resized() override;
 
-    static constexpr int designWidth = 360, designHeight = 146;
+    static constexpr int designWidth = 360, designHeight = 124;
 
 private:
     IrExport::Options currentOptions() const;
     void close();
 
-    Ui::Segments what, level;
+    Ui::Segments what;
     juce::TextButton exportButton { juce::String::fromUTF8 ("EXPORT\xe2\x80\xa6") }, cancelButton { "CANCEL" };
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (ExportPanel)

@@ -21,7 +21,7 @@ namespace IrExport
         constexpr double shortestRoomSeconds = 0.5, longestRoomSeconds = 6.0;
     }
 
-    juce::AudioBuffer<float> render (PhysicalCabinet::Settings settings, float outputGainDb, const Options& options)
+    juce::AudioBuffer<float> render (PhysicalCabinet::Settings settings, const Options& options)
     {
         const auto stereo = options.kind == Options::Kind::roomStereo;
 
@@ -56,8 +56,8 @@ namespace IrExport
             rendered.copyFrom (1, start, right.data(), n);
         }
 
-        // The response to a unit impulse, at the level the plugin plays it.
-        rendered.applyGain (juce::Decibels::decibelsToGain (outputGainDb) / impulseHeight);
+        // The response to a unit impulse.
+        rendered.applyGain (1.0f / impulseHeight);
 
         // Where it has fallen a hundred decibels under its peak, it is over: cut there, and fade the
         // last few milliseconds so the cut is not a step a convolver plays as a click.
@@ -76,7 +76,8 @@ namespace IrExport
         const auto fade = juce::jmin (end, (int) (0.005 * rate));
         rendered.applyGainRamp (end - fade, fade, 1.0f, 0.0f);
 
-        if (options.normalise && peak > 0.0f)
+        // Its loudest sample at -1 dBFS.
+        if (peak > 0.0f)
             rendered.applyGain (juce::Decibels::decibelsToGain (-1.0f) / peak);
 
         juce::AudioBuffer<float> ir (stereo ? 2 : 1, end);

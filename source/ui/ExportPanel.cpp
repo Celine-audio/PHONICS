@@ -20,16 +20,8 @@ ExportPanel::ExportPanel()
     addAndMakeVisible (what);
 
     // A row of segments reports a click and leaves the choosing to its owner, who here is this
-    // panel: without these, a click on CAB + ROOM or NORMALISED changed nothing.
+    // panel: without it, a click on CAB + ROOM changed nothing.
     what.onSelect = [this] (int index) { what.setSelected (index); };
-    level.onSelect = [this] (int index) { level.setSelected (index); };
-
-    level.setOptions ({ "AS HEARD", "NORMALISED" });
-    level.setOptionTooltips ({ "At the level the plugin plays it", "Its loudest sample at -1 dBFS" });
-    level.setStyle (false, 8.5f);
-    level.setSelected (0);
-    level.setTitle ("Level");
-    addAndMakeVisible (level);
 
     exportButton.setTooltip ("Choose where to write the file");
     exportButton.onClick = [this]
@@ -59,7 +51,6 @@ IrExport::Options ExportPanel::currentOptions() const
 {
     IrExport::Options options;
     options.kind = what.getSelected() == 1 ? IrExport::Options::Kind::roomStereo : IrExport::Options::Kind::cabMono;
-    options.normalise = level.getSelected() == 1;
     return options;
 }
 
@@ -81,7 +72,6 @@ void ExportPanel::resized()
     };
 
     row (what);
-    row (level);
 
     auto buttons = area.removeFromBottom (Space::row + Space::cell);
     cancelButton.setBounds (buttons.removeFromLeft (96).reduced (0, Space::cell / 2));
@@ -97,8 +87,5 @@ void ExportPanel::paint (juce::Graphics& g)
     Sheet::drawHeading (g, inner.withHeight ((float) Space::sectionHeader), "EXPORT IR");
 
     const auto top = inner.getY() + (float) (Space::sectionHeader + Space::gutter);
-    const std::array<const char*, 2> labels { "WHAT", "LEVEL" };
-
-    for (int i = 0; i < 2; ++i)
-        Sheet::drawLabel (g, { inner.getX(), top + (float) (i * Space::row), labelWidth, (float) Space::row }, labels[(size_t) i]);
+    Sheet::drawLabel (g, { inner.getX(), top, labelWidth, (float) Space::row }, "WHAT");
 }

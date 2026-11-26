@@ -36,10 +36,8 @@ namespace
 TEST_CASE ("IR export: a cab IR convolved is what the plugin plays", "[export]")
 {
     const auto settings = twoMics();
-    constexpr float trimDb = -3.0f;
-
     IrExport::Options options;
-    const auto ir = IrExport::render (settings, trimDb, options);
+    const auto ir = IrExport::render (settings, options);
     REQUIRE (ir.getNumChannels() == 1);
     REQUIRE (ir.getNumSamples() > 1000);
 
@@ -58,18 +56,30 @@ TEST_CASE ("IR export: a cab IR convolved is what the plugin plays", "[export]")
     engine.setSettings (dry);
     engine.process (in.data(), left.data(), right.data(), length);
 
-    const auto trim = juce::Decibels::decibelsToGain (trimDb);
+    // The IR is normalised, so it is held to the plugin's output in shape: the one gain between the
+    // two is fitted, and what is left over is the error.
+    std::vector<double> convolved ((size_t) length, 0.0);
+
+    for (int n = 0; n < length; ++n)
+        for (int k = 0; k <= n && k < ir.getNumSamples(); ++k)
+            convolved[(size_t) n] += (double) ir.getSample (0, k) * (double) in[(size_t) (n - k)];
+
+    auto cross = 0.0, own = 0.0;
+
+    for (int n = 0; n < length; ++n)
+    {
+        cross += convolved[(size_t) n] * (double) left[(size_t) n];
+        own += convolved[(size_t) n] * convolved[(size_t) n];
+    }
+
+    const auto fitted = cross / juce::jmax (1.0e-30, own);
     auto error = 0.0, energy = 0.0;
 
     for (int n = 0; n < length; ++n)
     {
-        auto convolved = 0.0;
-
-        for (int k = 0; k <= n && k < ir.getNumSamples(); ++k)
-            convolved += (double) ir.getSample (0, k) * (double) in[(size_t) (n - k)];
-
-        const auto played = (double) left[(size_t) n] * trim;
-        error += (convolved - played) * (convolved - played);
+        const auto played = (double) left[(size_t) n];
+        const auto mismatch = convolved[(size_t) n] * fitted - played;
+        error += mismatch * mismatch;
         energy += played * played;
     }
 
@@ -83,8 +93,8 @@ TEST_CASE ("IR export: the room IR is stereo, as long as the room rings", "[expo
     IrExport::Options cab, room;
     room.kind = IrExport::Options::Kind::roomStereo;
 
-    const auto cabIr = IrExport::render (twoMics(), 0.0f, cab);
-    const auto roomIr = IrExport::render (twoMics(), 0.0f, room);
+    const auto cabIr = IrExport::render (twoMics(), cab);
+    const auto roomIr = IrExport::render (twoMics(), room);
 
     REQUIRE (roomIr.getNumChannels() == 2);
     CHECK (roomIr.getNumSamples() > cabIr.getNumSamples());
@@ -101,12 +111,11 @@ TEST_CASE ("IR export: the room IR is stereo, as long as the room rings", "[expo
     CHECK (std::abs (roomIr.getSample (0, roomIr.getNumSamples() - 1)) < 1.0e-6f);
 }
 
-TEST_CASE ("IR export: normalised is -1 dBFS, and the file is 48 kHz", "[export]")
+TEST_CASE ("IR export: always normalised to -1 dBFS, and the file is 48 kHz", "[export]")
 {
     IrExport::Options options;
-    options.normalise = true;
 
-    const auto ir = IrExport::render (twoMics(), 0.0f, options);
+    const auto ir = IrExport::render (twoMics(), options);
     CHECK (std::abs (ir.getMagnitude (0, ir.getNumSamples()) - juce::Decibels::decibelsToGain (-1.0f)) < 1.0e-4f);
     CHECK (juce::exactlyEqual (IrExport::rate, 48000.0));
 }
@@ -115,7 +124,7 @@ TEST_CASE ("IR export: the file is what was rendered", "[export]")
 {
     IrExport::Options options;
     options.kind = IrExport::Options::Kind::roomStereo;
-    const auto ir = IrExport::render (twoMics(), 0.0f, options);
+    const auto ir = IrExport::render (twoMics(), options);
 
     const auto file = juce::File::createTempFile (".wav");
     REQUIRE (IrExport::writeWav (file, ir).wasOk());
@@ -139,8 +148,8 @@ TEST_CASE ("IR export: the file is what was rendered", "[export]")
 
 TEST_CASE ("IR export: the panel's choices answer, and EXPORT hands them over", "[export][ui]")
 {
-    // The rows are segments, which report a click and leave the choosing to their owner; the panel
-    // once never chose, so CAB + ROOM and NORMALISED could be clicked and nothing changed.
+    // The row is segments, which report a click and leave the choosing to their owner; the panel
+    // once never chose, so CAB + ROOM could be clicked and nothing changed.
     ExportPanel panel;
     std::vector<Ui::Segments*> rows;
     juce::TextButton* exportButton = nullptr;
@@ -153,7 +162,7 @@ TEST_CASE ("IR export: the panel's choices answer, and EXPORT hands them over", 
             exportButton = button;
     }
 
-    REQUIRE (rows.size() == 2);
+    REQUIRE (rows.size() == 1);
     REQUIRE (exportButton != nullptr);
 
     const auto click = [] (Ui::Segments& row, int index)
@@ -169,9 +178,7 @@ TEST_CASE ("IR export: the panel's choices answer, and EXPORT hands them over", 
     };
 
     click (*rows[0], 1);
-    click (*rows[1], 1);
     CHECK (rows[0]->getSelected() == 1);
-    CHECK (rows[1]->getSelected() == 1);
 
     std::optional<IrExport::Options> handed;
     panel.onExport = [&handed] (IrExport::Options options) { handed = options; };
@@ -180,5 +187,4 @@ TEST_CASE ("IR export: the panel's choices answer, and EXPORT hands them over", 
 
     REQUIRE (handed.has_value());
     CHECK (handed->kind == IrExport::Options::Kind::roomStereo);
-    CHECK (handed->normalise);
 }

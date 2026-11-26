@@ -31,9 +31,6 @@ namespace IrExport
         };
 
         Kind kind = Kind::cabMono;
-
-        /** Scaled so its loudest sample is at -1 dBFS, rather than at the level it plays at here. */
-        bool normalise = false;
     };
 
     /** Every IR is written at 48 kHz, whatever the session runs at: one rate, so a file is the same
@@ -41,10 +38,11 @@ namespace IrExport
     inline constexpr double rate = 48000.0;
 
     /** Renders the model, built from `settings`, into an impulse response at `rate`: one channel
-        for a cab, two for the cab and the room. `outputGainDb` is the plugin's output trim, which is
-        part of what is heard. The tail is cut where it has fallen 100 dB and faded over its last
+        for a cab, two for the cab and the room, always normalised so its loudest sample is at
+        -1 dBFS: a convolver sets the level, and an IR at the level the plugin plays is too quiet to
+        be useful. The tail is cut where it has fallen 100 dB and faded over its last
         5 ms. */
-    juce::AudioBuffer<float> render (PhysicalCabinet::Settings settings, float outputGainDb, const Options&);
+    juce::AudioBuffer<float> render (PhysicalCabinet::Settings settings, const Options&);
 
     /** A name for the file: the cabinet and the kind, "PHONICS 4x12 US Trad cab.wav". */
     juce::String suggestedName (const PhysicalCabinet::Settings&, const Options&);

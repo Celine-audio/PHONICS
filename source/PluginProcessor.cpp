@@ -350,7 +350,7 @@ void PluginProcessor::applyCabinetPreset (int index)
 juce::Result PluginProcessor::exportImpulseResponse (const juce::File& file, const IrExport::Options& options) const
 {
     const auto settings = getPhysicsSettings();
-    const auto ir = IrExport::render (settings, controls.outputGainDb(), options);
+    const auto ir = IrExport::render (settings, options);
     return IrExport::writeWav (file, ir);
 }
 

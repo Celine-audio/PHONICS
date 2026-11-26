@@ -160,23 +160,23 @@ reason in its tooltip. Back in stereo, the parameter's choice returns.
 ## Exporting an IR
 
 **EXPORT IR**, in the toolbar, opens a small panel in a call-out, as AURA's export does: WHAT
-(the cab alone, mono -- every close microphone summed, no room -- or the cab and the room, stereo)
-and LEVEL (as heard, or normalised to -1 dBFS), then EXPORT… and a file chooser for a 32-bit float
-WAV, **always at 48 kHz** (`IrExport::rate`) whatever the session runs at (`ExportPanel`,
-`PluginEditor::chooseFileAndExport`). The panel's rows are `Ui::Segments`, which report a click and
-leave the choosing to their owner: the panel sets its own selection in `onSelect`, and once did
-not, so its choices could be clicked and nothing changed. EXPORT… opens the file chooser on the
-next message, after the call-out has gone. `tests/IrExportTests.cpp` clicks both rows and the button.
+(the cab alone, mono -- every close microphone summed, no room -- or the cab and the room, stereo),
+then EXPORT… and a file chooser for a 32-bit float WAV, **always at 48 kHz** (`IrExport::rate`)
+whatever the session runs at and **always normalised** to -1 dBFS, since a convolver sets the level
+(`ExportPanel`, `PluginEditor::chooseFileAndExport`). The panel's row is `Ui::Segments`, which
+reports a click and leaves the choosing to its owner: the panel sets its own selection in
+`onSelect`, and once did not, so its choice could be clicked and nothing changed. EXPORT… opens the file chooser on the
+next message, after the call-out has gone. `tests/IrExportTests.cpp` clicks the row and the button.
 
 There is no curve to write: the IR is the model's own answer to an impulse, rendered offline on a
-fresh copy built from the settings in force, with the output trim in it (the speaker drive
-holds its level, so at an impulse's quiet level it changes nothing)
-(`IrExport::render`, `PluginProcessor::exportImpulseResponse`). The impulse is small, so the
+fresh copy built from the settings in force (the output trim and the speaker drive set levels,
+which the normalising takes out) (`IrExport::render`, `PluginProcessor::exportImpulseResponse`). The impulse is small, so the
 speaker stays in its linear range -- an IR is the answer to a quiet note, and cannot carry the
 compression a loud one gets, the one thing the model has and a file does not. A cab IR is a
 quarter of a second; a room IR runs as long as the room takes to fall 60 dB and half as long
 again. Each is cut where it has fallen 100 dB and faded over its last 5 ms. `tests/IrExportTests.cpp`
-convolves a quiet signal with an exported IR and holds it to the plugin's own output within 1%.
+convolves a quiet signal with an exported IR and holds it to the plugin's own output within 1%,
+the one gain between them fitted.
 
 ## Bypass
 
