@@ -21,18 +21,8 @@ namespace IrExport
         constexpr double shortestRoomSeconds = 0.5, longestRoomSeconds = 6.0;
     }
 
-    double rateFor (const Options& options, double sessionRate) noexcept
+    juce::AudioBuffer<float> render (PhysicalCabinet::Settings settings, float outputGainDb, const Options& options)
     {
-        if (options.sampleRate > 0.0)
-            return options.sampleRate;
-
-        return sessionRate > 0.0 ? sessionRate : 48000.0;
-    }
-
-    juce::AudioBuffer<float> render (PhysicalCabinet::Settings settings, float outputGainDb,
-                                     const Options& options, double sessionRate)
-    {
-        const auto rate = rateFor (options, sessionRate);
         const auto stereo = options.kind == Options::Kind::roomStereo;
 
         // A cab IR is the close microphones and nothing else.
@@ -107,7 +97,7 @@ namespace IrExport
         return "PHONICS " + cabinet + (options.kind == Options::Kind::cabMono ? " cab" : " room") + ".wav";
     }
 
-    juce::Result writeWav (const juce::File& file, const juce::AudioBuffer<float>& buffer, double sampleRate)
+    juce::Result writeWav (const juce::File& file, const juce::AudioBuffer<float>& buffer)
     {
         if (buffer.getNumSamples() <= 0 || buffer.getNumChannels() <= 0)
             return juce::Result::fail ("The model gave no response to export.");
@@ -121,7 +111,7 @@ namespace IrExport
             return juce::Result::fail ("Could not create " + file.getFullPathName());
 
         const auto options = juce::AudioFormatWriterOptions {}
-                                 .withSampleRate (sampleRate)
+                                 .withSampleRate (rate)
                                  .withNumChannels (buffer.getNumChannels())
                                  .withBitsPerSample (32)
                                  .withSampleFormat (juce::AudioFormatWriterOptions::SampleFormat::floatingPoint);

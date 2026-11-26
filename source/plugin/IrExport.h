@@ -32,26 +32,24 @@ namespace IrExport
 
         Kind kind = Kind::cabMono;
 
-        /** The file's sample rate. Zero is the session's, which is what a convolver in the same
-            session wants; the model renders at any rate, so another can be asked for. */
-        double sampleRate = 0.0;
-
         /** Scaled so its loudest sample is at -1 dBFS, rather than at the level it plays at here. */
         bool normalise = false;
     };
 
-    /** The rate a render will use: the one asked for, the session's, or 48 kHz before there is one. */
-    double rateFor (const Options&, double sessionRate) noexcept;
+    /** Every IR is written at 48 kHz, whatever the session runs at: one rate, so a file is the same
+        file wherever it was made. The model renders at any rate, so it is built at this one. */
+    inline constexpr double rate = 48000.0;
 
-    /** Renders the model, built from `settings`, into an impulse response: one channel for a cab,
-        two for the cab and the room. `outputGainDb` is the plugin's output trim, which is part of
-        what is heard. The tail is cut where it has fallen 100 dB and faded over its last 5 ms. */
-    juce::AudioBuffer<float> render (PhysicalCabinet::Settings settings, float outputGainDb,
-                                     const Options&, double sessionRate);
+    /** Renders the model, built from `settings`, into an impulse response at `rate`: one channel
+        for a cab, two for the cab and the room. `outputGainDb` is the plugin's output trim, which is
+        part of what is heard. The tail is cut where it has fallen 100 dB and faded over its last
+        5 ms. */
+    juce::AudioBuffer<float> render (PhysicalCabinet::Settings settings, float outputGainDb, const Options&);
 
     /** A name for the file: the cabinet and the kind, "PHONICS 4x12 US Trad cab.wav". */
     juce::String suggestedName (const PhysicalCabinet::Settings&, const Options&);
 
-    /** Writes the buffer as a 32-bit float WAV. A failure says why, in words a user can act on. */
-    juce::Result writeWav (const juce::File&, const juce::AudioBuffer<float>&, double sampleRate);
+    /** Writes the buffer as a 32-bit float WAV at `rate`. A failure says why, in words a user can
+        act on. */
+    juce::Result writeWav (const juce::File&, const juce::AudioBuffer<float>&);
 }

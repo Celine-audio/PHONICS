@@ -160,9 +160,13 @@ reason in its tooltip. Back in stereo, the parameter's choice returns.
 ## Exporting an IR
 
 **EXPORT IR**, in the toolbar, opens a small panel in a call-out, as AURA's export does: WHAT
-(the cab alone, mono -- every close microphone summed, no room -- or the cab and the room, stereo),
-RATE (the session's, 44.1, 48 or 96 kHz) and LEVEL (as heard, or normalised to -1 dBFS), then
-EXPORT… and a file chooser for a 32-bit float WAV (`ExportPanel`, `PluginEditor::chooseFileAndExport`).
+(the cab alone, mono -- every close microphone summed, no room -- or the cab and the room, stereo)
+and LEVEL (as heard, or normalised to -1 dBFS), then EXPORT… and a file chooser for a 32-bit float
+WAV, **always at 48 kHz** (`IrExport::rate`) whatever the session runs at (`ExportPanel`,
+`PluginEditor::chooseFileAndExport`). The panel's rows are `Ui::Segments`, which report a click and
+leave the choosing to their owner: the panel sets its own selection in `onSelect`, and once did
+not, so its choices could be clicked and nothing changed. EXPORT… opens the file chooser on the
+next message, after the call-out has gone. `tests/IrExportTests.cpp` clicks both rows and the button.
 
 There is no curve to write: the IR is the model's own answer to an impulse, rendered offline on a
 fresh copy built from the settings in force, with the output trim in it (the speaker drive

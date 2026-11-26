@@ -132,7 +132,6 @@ public:
     juce::Result exportImpulseResponse (const juce::File& file, const IrExport::Options&) const;
 
     /** The rate an export would be written at with these options. */
-    double exportRate (const IrExport::Options& options) const { return IrExport::rateFor (options, currentSampleRate.load()); }
 
     /** Whether the main output is mono, so the room has one microphone (the page greys the pair). */
     bool isMonoOutput() const noexcept { return monoOutput.load (std::memory_order_relaxed); }

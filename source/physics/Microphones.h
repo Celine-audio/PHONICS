@@ -69,15 +69,6 @@ namespace Physics
 
         float polar = 0.5f;
 
-        /** How strongly this capsule's gradient port produced proximity lift, and where, when
-            the proximity effect was a shelf set by the distance control. It is not read any
-            more: the lift is the gradient part's near field, taken from each arc of the cone at
-            its own distance and angle (`PhysicalCabinet::rebuildMicGeometry`), and its size
-            follows from `polar` and the geometry. Kept so the table's columns keep their
-            places. */
-        float proximity = 1.0f;
-        float proximityCornerHz = 180.0f;
-
         /** The diaphragm and the body: what the sound diffracts round, and -- halfway between
             the two -- the opening that cancels itself when the capsule is heard off its axis,
             which is how an angled microphone loses its top. */
@@ -143,7 +134,7 @@ namespace Physics
         // distance (the 40 Hz bottom of the range is the proximity effect's), and a fall past
         // 12 kHz.
         { "Dynamic 1", "Dynamic", "SM57", MicOutline::grille,
-          0.5f, 1.00f, 190.0f, 0.011f, 0.016f,
+          0.5f, 0.011f, 0.016f,
           6000.0f, 3.0f, 4.5f, 95.0f, 0.7f, 11000.0f, 0.65f, 0.18f },
 
         // Ribbon, hypercardioid, and the strongest proximity effect of the gradient mics.
@@ -151,51 +142,51 @@ namespace Physics
         // null is -- a polar value of 0.745. CURVE: a soft top that is falling by ten kilohertz
         // rather than gone, which is why it is darker than a dynamic and not dull.
         { "Ribbon 1", "Ribbon", "M160", MicOutline::ribbon,
-          0.745f, 1.70f, 170.0f, 0.010f, 0.014f,
+          0.745f, 0.010f, 0.014f,
           4500.0f, 1.8f, 2.5f, 38.0f, 1.1f, 10000.0f, 0.6f, 0.14f },
 
         // Large-diaphragm condenser: flat, quiet, and a lift high enough to read as air
         // rather than as presence. The smooth one. PUBLISHED: cardioid, a one-inch capsule
         // (the 12.7 mm radius), 20 Hz-20 kHz.
         { "Condenser 1", "Condenser", "NT1", MicOutline::pill,
-          0.5f, 0.45f, 150.0f, 0.0127f, 0.019f,
+          0.5f, 0.0127f, 0.019f,
           11000.0f, 2.2f, 3.0f, 20.0f, 0.7f, 19000.0f, 0.6f, 0.22f },
 
         // PUBLISHED: cardioid, 20 Hz-20 kHz, a body 52 mm across. CURVE: flat, with a gentle
         // lift of a couple of decibels round ten kilohertz.
         { "Condenser 2", "Condenser", "TLM-102", MicOutline::taper,
-          0.5f, 0.48f, 155.0f, 0.0127f, 0.026f,
+          0.5f, 0.0127f, 0.026f,
           10000.0f, 2.4f, 2.5f, 22.0f, 0.7f, 20000.0f, 0.6f, 0.20f },
 
         // Supercardioid dynamic, side-address in real life, with the steepest presence rise of
         // the dynamics. PUBLISHED: supercardioid, whose null is at 126 degrees -- a polar value
         // of 0.63.
         { "Dynamic 2", "Dynamic", "e609", MicOutline::flat,
-          0.63f, 1.25f, 165.0f, 0.010f, 0.015f,
+          0.63f, 0.010f, 0.015f,
           5500.0f, 3.4f, 6.0f, 60.0f, 0.8f, 14000.0f, 0.7f, 0.16f },
 
         // Large-diaphragm condenser with the most extended top and the least colour
         // anywhere else.
         { "Condenser 3", "Condenser", "C414", MicOutline::bezel,
-          0.5f, 0.40f, 145.0f, 0.0127f, 0.017f,
+          0.5f, 0.0127f, 0.017f,
           9500.0f, 2.8f, 3.0f, 20.0f, 0.7f, 20000.0f, 0.6f, 0.20f },
 
         // The valve classic's transformer-coupled cousin: a big capsule, a fat body and
         // a low end that reaches further than anything else here.
         { "Condenser 4", "Condenser", "U47", MicOutline::bottle,
-          0.5f, 1.10f, 150.0f, 0.0165f, 0.023f,
+          0.5f, 0.0165f, 0.023f,
           8000.0f, 1.8f, 4.0f, 18.0f, 0.7f, 15000.0f, 0.6f, 0.24f },
 
         // The same body with a solid-state head amplifier: flatter, tighter, still large.
         { "Condenser 5", "Condenser", "FET 47", MicOutline::chunky,
-          0.5f, 0.90f, 160.0f, 0.0165f, 0.023f,
+          0.5f, 0.0165f, 0.023f,
           7000.0f, 2.0f, 3.0f, 22.0f, 0.7f, 16000.0f, 0.6f, 0.24f },
 
         // The studio workhorse: a lighter capsule, a flatter lift, a very extended top.
         // PUBLISHED: cardioid (of three patterns, the one used on a cabinet), 20 Hz-20 kHz, a
         // body 56 mm across.
         { "Condenser 6", "Condenser", "U87", MicOutline::yoke,
-          0.5f, 0.55f, 150.0f, 0.0120f, 0.028f,
+          0.5f, 0.0120f, 0.028f,
           10000.0f, 2.2f, 3.5f, 20.0f, 0.7f, 18000.0f, 0.6f, 0.21f },
 
         // The other ribbon on guitar cabinets, and the one paired with the SM57 more than
@@ -206,7 +197,7 @@ namespace Physics
         // 3 dB, so its top is down by no more than that at fifteen. Added last, so every saved
         // session's microphone indices still mean what they meant.
         { "Ribbon 2", "Ribbon", "R-121", MicOutline::longRibbon,
-          1.0f, 1.55f, 150.0f, 0.012f, 0.0125f,
+          1.0f, 0.012f, 0.0125f,
           3200.0f, 0.9f, 1.0f, 30.0f, 0.9f, 15000.0f, 0.55f, 0.12f },
 
         // The big dynamic: a deep, even low end and a top that keeps going. PUBLISHED
@@ -215,7 +206,7 @@ namespace Physics
         // CURVE: a broad, gentle presence lift round five kilohertz. ESTIMATE: the body's size
         // (Beyerdynamic publishes 320 g, not the diameter) and the proximity strength.
         { "Dynamic 3", "Dynamic", "M88", MicOutline::ballHead,
-          0.75f, 1.30f, 175.0f, 0.012f, 0.023f,
+          0.75f, 0.012f, 0.023f,
           5000.0f, 1.6f, 2.5f, 30.0f, 0.7f, 18000.0f, 0.6f, 0.18f },
 
         // The flat one hung over the grille cloth. PUBLISHED (sennheiser.com, the e 906's
@@ -225,7 +216,7 @@ namespace Physics
         // presence rise of that setting round 4.5 kHz. The "Vintage Gold" finish was not found as a
         // model of its own: these are the e 906's published figures, which a gold-plated unit shares.
         { "Dynamic 4", "Dynamic", "e906", MicOutline::sideSlab,
-          0.63f, 1.15f, 170.0f, 0.010f, 0.017f,
+          0.63f, 0.010f, 0.017f,
           4500.0f, 2.4f, 3.5f, 45.0f, 0.8f, 15000.0f, 0.7f, 0.16f }
     }};
 

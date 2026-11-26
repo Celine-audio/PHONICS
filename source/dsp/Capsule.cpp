@@ -13,22 +13,21 @@ void Capsule::reset() noexcept
 
 void Capsule::build (const Physics::MicSpec& mic, double sampleRate) noexcept
 {
-    // There is no proximity shelf here any more: the proximity effect is the gradient part's near
-    // field, taken from each arc of the cone at its own distance and angle before the capsule
-    // (`PhysicalCabinet::rebuildMicGeometry`), so it follows how close the cone really is and
-    // which way the microphone points. What is left is the capsule's own acoustic network.
+    // The proximity effect is not here: it is the gradient part's near field, taken from each arc
+    // of the cone at its own distance and angle before the capsule (`PhysicalCabinet::
+    // rebuildMicGeometry`), so it follows how close the cone really is and which way the
+    // microphone points. What is here is the capsule's own acoustic network.
     buildDiffraction (mic, sampleRate);
 
     // Shape, never state: assigning a whole biquad would zero it every time the microphone
     // changed, and a reset filter in front of a running signal is a click.
-    filters[0].setShape (Dsp::Biquad::lowShelf (mic.proximityCornerHz, 0.0f, 0.7f, sampleRate));
-    filters[1].setShape (Dsp::Biquad::highPass (mic.lowCutHz, mic.lowCutQ, sampleRate));
-    filters[2].setShape (Dsp::Biquad::peak (mic.resonanceHz, mic.resonanceDb, mic.resonanceQ, sampleRate));
-    filters[3].setShape (Dsp::Biquad::lowPass (mic.highCutHz, mic.highCutQ, sampleRate));
+    filters[0].setShape (Dsp::Biquad::highPass (mic.lowCutHz, mic.lowCutQ, sampleRate));
+    filters[1].setShape (Dsp::Biquad::peak (mic.resonanceHz, mic.resonanceDb, mic.resonanceQ, sampleRate));
+    filters[2].setShape (Dsp::Biquad::lowPass (mic.highCutHz, mic.highCutQ, sampleRate));
 
     // The cloth and the air between the cone and the capsule: a gentle top-end loss,
     // part of the cabinet rather than of the microphone, and the same one every time.
-    filters[4].setShape (Dsp::Biquad::onePoleLowPass (15000.0f, sampleRate));
+    filters[3].setShape (Dsp::Biquad::onePoleLowPass (15000.0f, sampleRate));
 
     auto response = 1.0f;
 

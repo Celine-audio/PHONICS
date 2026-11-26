@@ -7,10 +7,9 @@ using namespace Ui;
 namespace
 {
     constexpr float labelWidth = 64.0f;
-    constexpr std::array<double, 4> rates { 0.0, 44100.0, 48000.0, 96000.0 };
 }
 
-ExportPanel::ExportPanel (double sessionRate)
+ExportPanel::ExportPanel()
 {
     what.setOptions ({ "CAB " + juce::String::fromUTF8 ("\xc2\xb7") + " MONO", "CAB + ROOM " + juce::String::fromUTF8 ("\xc2\xb7") + " STEREO" });
     what.setOptionTooltips ({ "Every close microphone summed, no room: a cab IR",
@@ -20,13 +19,10 @@ ExportPanel::ExportPanel (double sessionRate)
     what.setTitle ("What to export");
     addAndMakeVisible (what);
 
-    rate.setOptions ({ "SESSION", "44.1", "48", "96" });
-    rate.setOptionTooltips ({ "The session's rate, " + juce::String (sessionRate / 1000.0, 1) + " kHz: what a convolver in this session wants",
-                              "44.1 kHz", "48 kHz", "96 kHz" });
-    rate.setStyle (false, 8.5f);
-    rate.setSelected (0);
-    rate.setTitle ("Sample rate, kHz");
-    addAndMakeVisible (rate);
+    // A row of segments reports a click and leaves the choosing to its owner, who here is this
+    // panel: without these, a click on CAB + ROOM or NORMALISED changed nothing.
+    what.onSelect = [this] (int index) { what.setSelected (index); };
+    level.onSelect = [this] (int index) { level.setSelected (index); };
 
     level.setOptions ({ "AS HEARD", "NORMALISED" });
     level.setOptionTooltips ({ "At the level the plugin plays it", "Its loudest sample at -1 dBFS" });
@@ -63,7 +59,6 @@ IrExport::Options ExportPanel::currentOptions() const
 {
     IrExport::Options options;
     options.kind = what.getSelected() == 1 ? IrExport::Options::Kind::roomStereo : IrExport::Options::Kind::cabMono;
-    options.sampleRate = rates[(size_t) juce::jlimit (0, (int) rates.size() - 1, rate.getSelected())];
     options.normalise = level.getSelected() == 1;
     return options;
 }
@@ -86,7 +81,6 @@ void ExportPanel::resized()
     };
 
     row (what);
-    row (rate);
     row (level);
 
     auto buttons = area.removeFromBottom (Space::row + Space::cell);
@@ -103,8 +97,8 @@ void ExportPanel::paint (juce::Graphics& g)
     Sheet::drawHeading (g, inner.withHeight ((float) Space::sectionHeader), "EXPORT IR");
 
     const auto top = inner.getY() + (float) (Space::sectionHeader + Space::gutter);
-    const std::array<const char*, 3> labels { "WHAT", "RATE KHZ", "LEVEL" };
+    const std::array<const char*, 2> labels { "WHAT", "LEVEL" };
 
-    for (int i = 0; i < 3; ++i)
+    for (int i = 0; i < 2; ++i)
         Sheet::drawLabel (g, { inner.getX(), top + (float) (i * Space::row), labelWidth, (float) Space::row }, labels[(size_t) i]);
 }

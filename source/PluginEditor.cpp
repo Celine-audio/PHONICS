@@ -199,9 +199,19 @@ void PluginEditor::showSettingsMenu()
 
 void PluginEditor::showExportPanel()
 {
-    auto panel = std::make_unique<ExportPanel> (processorRef.getSampleRate());
+    auto panel = std::make_unique<ExportPanel>();
     panel->setLookAndFeel (&lookAndFeel);
-    panel->onExport = [this] (IrExport::Options options) { chooseFileAndExport (options); };
+
+    // The file chooser opens on the next message, once the call-out has gone, rather than inside
+    // the click that dismisses it; and only if the window is still there to own it.
+    panel->onExport = [safe = juce::Component::SafePointer<PluginEditor> (this)] (IrExport::Options options)
+    {
+        juce::MessageManager::callAsync ([safe, options]
+        {
+            if (safe != nullptr)
+                safe->chooseFileAndExport (options);
+        });
+    };
 
     juce::CallOutBox::launchAsynchronously (std::move (panel), getLocalArea (&exportButton, exportButton.getLocalBounds()), this);
 }

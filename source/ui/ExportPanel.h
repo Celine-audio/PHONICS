@@ -11,16 +11,16 @@
 
     - **WHAT**: the cab alone, mono -- every close microphone summed, no room -- or the cab and
       the room, stereo, the room microphones and the tail baked in.
-    - **RATE**: the session's, or 44.1, 48 or 96 kHz.
     - **LEVEL**: as heard, or normalised to -1 dBFS.
+
+    The file is always 48 kHz (`IrExport::rate`).
 
     Holds no state but its choices; the owner picks the file and writes it.
 */
 class ExportPanel : public juce::Component
 {
 public:
-    /** `sessionRate` is named on the SESSION choice, so the default says what it will write. */
-    explicit ExportPanel (double sessionRate);
+    ExportPanel();
 
     /** Called with the chosen options on EXPORT…; the call-out then closes. */
     std::function<void (IrExport::Options)> onExport;
@@ -28,13 +28,13 @@ public:
     void paint (juce::Graphics&) override;
     void resized() override;
 
-    static constexpr int designWidth = 360, designHeight = 168;
+    static constexpr int designWidth = 360, designHeight = 146;
 
 private:
     IrExport::Options currentOptions() const;
     void close();
 
-    Ui::Segments what, rate, level;
+    Ui::Segments what, level;
     juce::TextButton exportButton { juce::String::fromUTF8 ("EXPORT\xe2\x80\xa6") }, cancelButton { "CANCEL" };
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (ExportPanel)

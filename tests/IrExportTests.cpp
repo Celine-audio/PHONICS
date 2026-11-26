@@ -1,10 +1,12 @@
 #include "helpers/test_helpers.h"
 
 #include <plugin/IrExport.h>
+#include <ui/ExportPanel.h>
 
 #include <catch2/catch_test_macros.hpp>
 
 #include <cmath>
+#include <optional>
 #include <vector>
 
 /*
@@ -37,7 +39,7 @@ TEST_CASE ("IR export: a cab IR convolved is what the plugin plays", "[export]")
     constexpr float trimDb = -3.0f;
 
     IrExport::Options options;
-    const auto ir = IrExport::render (settings, trimDb, options, rate);
+    const auto ir = IrExport::render (settings, trimDb, options);
     REQUIRE (ir.getNumChannels() == 1);
     REQUIRE (ir.getNumSamples() > 1000);
 
@@ -81,8 +83,8 @@ TEST_CASE ("IR export: the room IR is stereo, as long as the room rings", "[expo
     IrExport::Options cab, room;
     room.kind = IrExport::Options::Kind::roomStereo;
 
-    const auto cabIr = IrExport::render (twoMics(), 0.0f, cab, rate);
-    const auto roomIr = IrExport::render (twoMics(), 0.0f, room, rate);
+    const auto cabIr = IrExport::render (twoMics(), 0.0f, cab);
+    const auto roomIr = IrExport::render (twoMics(), 0.0f, room);
 
     REQUIRE (roomIr.getNumChannels() == 2);
     CHECK (roomIr.getNumSamples() > cabIr.getNumSamples());
@@ -99,37 +101,31 @@ TEST_CASE ("IR export: the room IR is stereo, as long as the room rings", "[expo
     CHECK (std::abs (roomIr.getSample (0, roomIr.getNumSamples() - 1)) < 1.0e-6f);
 }
 
-TEST_CASE ("IR export: normalised is -1 dBFS, and the rate is the one asked for", "[export]")
+TEST_CASE ("IR export: normalised is -1 dBFS, and the file is 48 kHz", "[export]")
 {
     IrExport::Options options;
     options.normalise = true;
-    options.sampleRate = 96000.0;
 
-    const auto ir = IrExport::render (twoMics(), 0.0f, options, rate);
+    const auto ir = IrExport::render (twoMics(), 0.0f, options);
     CHECK (std::abs (ir.getMagnitude (0, ir.getNumSamples()) - juce::Decibels::decibelsToGain (-1.0f)) < 1.0e-4f);
-    CHECK (juce::exactlyEqual (IrExport::rateFor (options, rate), 96000.0));
-
-    // At twice the rate, twice the samples for the same quarter second (less the silent tail cut).
-    IrExport::Options at48 = options;
-    at48.sampleRate = 48000.0;
-    CHECK (ir.getNumSamples() > IrExport::render (twoMics(), 0.0f, at48, rate).getNumSamples());
+    CHECK (juce::exactlyEqual (IrExport::rate, 48000.0));
 }
 
 TEST_CASE ("IR export: the file is what was rendered", "[export]")
 {
     IrExport::Options options;
     options.kind = IrExport::Options::Kind::roomStereo;
-    const auto ir = IrExport::render (twoMics(), 0.0f, options, rate);
+    const auto ir = IrExport::render (twoMics(), 0.0f, options);
 
     const auto file = juce::File::createTempFile (".wav");
-    REQUIRE (IrExport::writeWav (file, ir, rate).wasOk());
+    REQUIRE (IrExport::writeWav (file, ir).wasOk());
 
     juce::AudioFormatManager formats;
     formats.registerBasicFormats();
     const std::unique_ptr<juce::AudioFormatReader> reader (formats.createReaderFor (file));
     REQUIRE (reader != nullptr);
     CHECK (reader->numChannels == 2);
-    CHECK (juce::exactlyEqual (reader->sampleRate, rate));
+    CHECK (juce::exactlyEqual (reader->sampleRate, IrExport::rate));
     CHECK (reader->lengthInSamples == ir.getNumSamples());
 
     juce::AudioBuffer<float> back (2, ir.getNumSamples());
@@ -139,4 +135,50 @@ TEST_CASE ("IR export: the file is what was rendered", "[export]")
         REQUIRE (juce::exactlyEqual (back.getSample (1, i), ir.getSample (1, i)));
 
     file.deleteFile();
+}
+
+TEST_CASE ("IR export: the panel's choices answer, and EXPORT hands them over", "[export][ui]")
+{
+    // The rows are segments, which report a click and leave the choosing to their owner; the panel
+    // once never chose, so CAB + ROOM and NORMALISED could be clicked and nothing changed.
+    ExportPanel panel;
+    std::vector<Ui::Segments*> rows;
+    juce::TextButton* exportButton = nullptr;
+
+    for (auto* child : panel.getChildren())
+    {
+        if (auto* row = dynamic_cast<Ui::Segments*> (child))
+            rows.push_back (row);
+        else if (auto* button = dynamic_cast<juce::TextButton*> (child); button != nullptr && button->getButtonText().startsWith ("EXPORT"))
+            exportButton = button;
+    }
+
+    REQUIRE (rows.size() == 2);
+    REQUIRE (exportButton != nullptr);
+
+    const auto click = [] (Ui::Segments& row, int index)
+    {
+        const auto width = (float) row.getWidth() / 2.0f;
+        const auto at = juce::Point<float> (width * ((float) index + 0.5f), (float) row.getHeight() / 2.0f);
+        const auto now = juce::Time::getCurrentTime();
+        const juce::MouseEvent event { juce::Desktop::getInstance().getMainMouseSource(), at,
+                                       juce::ModifierKeys (juce::ModifierKeys::leftButtonModifier), 1.0f, 0.0f, 0.0f, 0.0f, 0.0f,
+                                       &row, &row, now, at, now, 1, false };
+        row.mouseDown (event);
+        row.mouseUp (event.withNewPosition (at));
+    };
+
+    click (*rows[0], 1);
+    click (*rows[1], 1);
+    CHECK (rows[0]->getSelected() == 1);
+    CHECK (rows[1]->getSelected() == 1);
+
+    std::optional<IrExport::Options> handed;
+    panel.onExport = [&handed] (IrExport::Options options) { handed = options; };
+    REQUIRE (exportButton->onClick != nullptr);
+    exportButton->onClick();
+
+    REQUIRE (handed.has_value());
+    CHECK (handed->kind == IrExport::Options::Kind::roomStereo);
+    CHECK (handed->normalise);
 }

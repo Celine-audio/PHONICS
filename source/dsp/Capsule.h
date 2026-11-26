@@ -8,9 +8,9 @@
 /**
     The microphone's capsule, after the sound has reached it.
 
-    Five sections and a short FIR: a flat section where the proximity shelf was (the proximity
-    effect is now the near field of each arc of the cone, before the capsule), the pattern's own
-    low cut, the diaphragm's resonance, its top-end roll-off,
+    Four sections and a short FIR -- the proximity effect is not here: it is the near field of each
+    arc of the cone, taken before the capsule (`PhysicalCabinet::rebuildMicGeometry`) -- the
+    pattern's own low cut, the diaphragm's resonance, its top-end roll-off,
     the cloth and the air between cone and capsule, and then the body's diffraction -- the
     sound reaching the capsule directly and again round the body, which is the ripple every
     real microphone has and no generic EQ shape has.
@@ -21,7 +21,7 @@
 class Capsule
 {
 public:
-    static constexpr int numFilters = 5;
+    static constexpr int numFilters = 4;
     static constexpr int diffractionTaps = 12;
 
     void reset() noexcept;
