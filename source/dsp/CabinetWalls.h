@@ -32,7 +32,8 @@ public:
                 float boxCompliance, double sampleRate) noexcept;
 
     /** How far the capsule is from the baffle, which is how late and how quiet the
-        walls arrive. Moves with the distance knob. */
+        walls arrive. Moves with the distance knob, and is walked to by `addTo`, as every other
+        delay in the model is: a delay line read at a stepped position is a click. */
     void setCapsuleDepth (float depthM, double sampleRate) noexcept;
 
     /** After a rebuild at silence: no ramp from the previous model's numbers. */
@@ -43,11 +44,12 @@ public:
         the size of the cabinet's front, and a capsule two centimetres off one cone hears the
         wood around it from tens of centimetres away. The panels' level (`build`) is their ratio
         to the cone at the same distance; this is the distance. */
-    void setHeardGain (float gain) noexcept { heardGain = juce::jmax (0.0f, gain); }
+    void setHeardGain (float gain) noexcept { targetHeardGain = juce::jmax (0.0f, gain); }
 
     /** One sample of the pressure on the baffle and on a side wall in (`Enclosure`); the walls'
-        share of the capsule is added to `microphone`, which is returned. */
-    inline float addTo (float microphone, float bafflePressure, float sidePressure) noexcept;
+        share of the capsule is added to `microphone`, which is returned. `ramp` walks the delay
+        and the heard gain towards what was last set (`Dsp::Ramps`). */
+    inline float addTo (float microphone, float bafflePressure, float sidePressure, float delayRamp, float gainRamp) noexcept;
 
 private:
     struct Panel
@@ -69,13 +71,16 @@ private:
     int write = 0;
 
 
-    float heardGain = 3.0f;
-    float delaySamples = 4.0f;
+    float heardGain = 3.0f, targetHeardGain = 3.0f;
+    float delaySamples = 4.0f, targetDelay = 4.0f;
 };
 
 //==============================================================================
-inline float CabinetWalls::addTo (float microphone, float bafflePressure, float sidePressure) noexcept
+inline float CabinetWalls::addTo (float microphone, float bafflePressure, float sidePressure, float delayRamp, float gainRamp) noexcept
 {
+    delaySamples += delayRamp * (targetDelay - delaySamples);
+    heardGain += gainRamp * (targetHeardGain - heardGain);
+
     baffleRing[(size_t) (write & ringMask)] = bafflePressure;
     sideRing[(size_t) (write & ringMask)] = sidePressure;
 

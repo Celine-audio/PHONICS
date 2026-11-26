@@ -41,8 +41,9 @@ namespace
     constexpr int heading = Space::sectionHeader;
 
     constexpr int titleTop = margin;
-    // The impulse response runs along the page's foot, under both halves, a margin under them; the
-    // halves stop on `pageBottom`, over it.
+    // The response and the impedance run along the page's foot, each under its half, a margin under
+    // them; the halves stop on `pageBottom`, over it.
+    static_assert (IrView::designHeight == ImpedancePanel::designHeight, "The foot's two views are one height");
     constexpr int irTop = PhysicsPanel::designHeight - margin - IrView::designHeight;
     constexpr int pageBottom = irTop - margin;
 
@@ -354,6 +355,12 @@ void PhysicsPanel::buildCabinetControls()
 
     addAndMakeVisible (technical);
     addAndMakeVisible (irView);
+
+    impedance.onParameter = [this] (const char* id, float value) { setParameter (id, value); };
+    impedance.onGesture = [this] (const char* id, bool begin) { setGesture (id, begin); };
+    impedance.onAmplifier = [this] (int index) { processorRef.applyAmplifierPreset (index); };
+    impedance.onSpeakerCurve = [this] (int index) { processorRef.applySpeakerCurve (index); };
+    addAndMakeVisible (impedance);
 }
 
 //==============================================================================
@@ -379,10 +386,9 @@ void PhysicsPanel::resized()
     ports.setBounds (columnX, portsTop, columnWidth, PortList::designHeight);
     technical.setBounds (columnX, technicalTop, columnWidth, TechnicalPanel::designHeight);
 
-    // The impulse response under both halves: the frequency response under the left, the impulse
-    // under the right, each lined up with its half.
-    irView.setBounds (leftX, irTop, PhysicsPanel::designWidth - 2 * margin, IrView::designHeight);
-    irView.setColumns (leftWidth, rightX - leftX);
+    // Along the foot: the cab's response under the left half, the speaker's impedance under the right.
+    irView.setBounds (leftX, irTop, leftWidth, IrView::designHeight);
+    impedance.setBounds (rightX, irTop, rightWidth, ImpedancePanel::designHeight);
 }
 
 //==============================================================================
@@ -415,6 +421,7 @@ void PhysicsPanel::refresh()
     technical.setState (settings, layout);
     technical.setExcursion (nextExcursion);
     irView.setState (settings);
+    impedance.setState (settings, layout);
 
     const auto& material = Physics::materials[(size_t) juce::jlimit (0, Physics::numMaterials - 1, settings.material)];
     builder.setLayout (layout, { juce::String (material.name).toUpperCase(), layout.tuningHz <= 0.0f || settings.openBack, settings.openBack,

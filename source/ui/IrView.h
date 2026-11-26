@@ -1,6 +1,8 @@
 #pragma once
 
 #include "Style.h"
+
+#include <juce_audio_basics/juce_audio_basics.h>
 #include "dsp/CabinetSettings.h"
 
 #include <juce_gui_basics/juce_gui_basics.h>
@@ -9,10 +11,9 @@
 #include <vector>
 
 /**
-    IMPULSE RESPONSE, at the page's foot: the cabinet as it stands, close microphones only, answering
-    an impulse -- the very IR EXPORT IR writes (`IrExport::render`, cab, mono) -- drawn twice: as
-    its frequency response under the left half, and as the impulse itself, its first
-    `shownSeconds`, under the right half.
+    FREQUENCY RESPONSE, at the page's foot under the left half: the cabinet as it stands, close
+    microphones only, answering an impulse -- the very IR EXPORT IR writes (`IrExport::render`, cab,
+    mono) -- drawn as its frequency response, a twelfth of an octave smoothed.
 
     It is information, so it is plain: no box, nothing to click.
 
@@ -30,21 +31,12 @@ public:
     IrView();
     ~IrView() override;
 
-    /** The view's height in the design: the heading and the two plots with their scales under them. */
+    /** The view's height in the design: the heading and the plot with its scale under it. */
     static constexpr int plotHeight = 96;
     static constexpr int designHeight = Ui::Space::sectionHeader + Ui::Space::gutter + plotHeight;
 
-    /** How much of the impulse is drawn: the cone, the box and the microphone have said nearly
-        everything by then. */
-    static constexpr double shownSeconds = 0.01;
-
     /** The response's range under its peak, decibels. */
     static constexpr float floorDb = -42.0f;
-
-    /** Where the two plots are across the view: the response from the left edge, `leftWidth`
-        wide, and the impulse from `rightLeft` to the right edge. The page lines them up with its
-        halves. */
-    void setColumns (int leftWidth, int rightLeft);
 
     /** The settings in force, from the page's poll. Asks for a render when what the cab IR depends
         on has changed, and takes up a render that has finished. Message thread. */
@@ -54,10 +46,12 @@ public:
         passed. For tests, which have no timer to wait on. */
     bool waitForRender (int timeoutMs);
 
-    /** What is drawn: the impulse at the rate it was rendered at, its peak at one, and the response
-        at `responseFrequencies()`, in decibels under its peak. Empty before the first render. */
-    const std::vector<float>& getImpulse() const noexcept { return shown.impulse; }
+    /** What is drawn: the response at `responseFrequencies()`, in decibels under its peak. Empty
+        before the first render, and with every microphone off. */
     const std::vector<float>& getResponseDb() const noexcept { return shown.responseDb; }
+
+    /** The response of `ir`'s first channel, as the view draws it. */
+    static std::vector<float> responseOf (const juce::AudioBuffer<float>& ir);
 
     /** The frequencies the response is drawn at: log-spaced from 20 Hz to 20 kHz. */
     static const std::vector<float>& responseFrequencies();
@@ -67,7 +61,7 @@ public:
 private:
     struct Result
     {
-        std::vector<float> impulse, responseDb;
+        std::vector<float> responseDb;
         bool silent = true;
         int generation = 0;
     };
@@ -83,10 +77,7 @@ private:
 
     static Result render (const CabinetSettings&, int generation);
 
-    void paintImpulse (juce::Graphics&, juce::Rectangle<float> area) const;
     void paintResponse (juce::Graphics&, juce::Rectangle<float> area) const;
-
-    int leftWidth = 0, rightLeft = 0;
 
     // Message thread.
     std::optional<CabinetSettings> requested;

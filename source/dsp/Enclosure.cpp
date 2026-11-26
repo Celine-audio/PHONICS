@@ -34,7 +34,7 @@ namespace
     constexpr float highestModeHz = 1500.0f;
 
     /** A closed box's modes ring with this Q: hard wooden walls and no lining, damped mostly by the
-        cones (ESTIMATE). The open back's hole takes a share of it in proportion to how open it is. */
+        cones (ESTIMATE). An open back's hole damps them further by what it lets out. */
     constexpr float closedModeQ = 30.0f;
 }
 
@@ -63,6 +63,7 @@ void Enclosure::reset() noexcept
 {
     springPressure = 0.0f;
     baffle = side = 0.0f;
+    hole.flow = hole.outerFlow = hole.lastFlow = hole.radiation = 0.0f;
 
     for (auto& mode : modes)
         mode.pressure = mode.auxiliary = 0.0f;
@@ -72,31 +73,33 @@ void Enclosure::reset() noexcept
         std::fill (port.forward.begin(), port.forward.end(), 0.0f);
         std::fill (port.backward.begin(), port.backward.end(), 0.0f);
         port.write = 0;
-        port.lossState = port.lastOut = port.inflow = port.radiation = 0.0f;
+        port.lossState = port.innerState = port.lastOut = port.lastFlow = port.inflow = port.radiation = 0.0f;
+        port.noiseState = 0.0f;
+        port.noiseSeed = 0x9e3779b9u + (juce::uint32) (&port - ports.data());
         port.delay = port.targetDelay;
     }
 }
 
 void Enclosure::build (const Physics::CabinetLayout& layout, const Physics::MaterialSpec& material,
                        const std::array<const Physics::DriverSpec*, numSizes>& driverOfSize,
-                       const Physics::DriverSpec& reference, bool backOff, double sampleRate) noexcept
+                       bool backOff, double sampleRate) noexcept
 {
-    derive (layout, material, driverOfSize, reference, backOff, sampleRate, true);
+    derive (layout, material, driverOfSize, backOff, sampleRate, true);
     reset();
 }
 
 void Enclosure::retune (const Physics::CabinetLayout& layout, const Physics::MaterialSpec& material,
                         const std::array<const Physics::DriverSpec*, numSizes>& driverOfSize,
-                        const Physics::DriverSpec& reference, bool backOff, double sampleRate) noexcept
+                        bool backOff, double sampleRate) noexcept
 {
     // The same modes, moved: the air carries on, and a changed frequency is a changed spring under
     // a moving mass, not a restart. Which modes there are is chosen again at the next build.
-    derive (layout, material, driverOfSize, reference, backOff, sampleRate, false);
+    derive (layout, material, driverOfSize, backOff, sampleRate, false);
 }
 
 void Enclosure::derive (const Physics::CabinetLayout& layout, const Physics::MaterialSpec& material,
                         const std::array<const Physics::DriverSpec*, numSizes>& driverOfSize,
-                        const Physics::DriverSpec& reference, bool backOff, double sampleRate, bool chooseModes) noexcept
+                        bool backOff, double sampleRate, bool chooseModes) noexcept
 {
     rate = (float) sampleRate;
     dt = 1.0f / rate;
@@ -113,18 +116,6 @@ void Enclosure::derive (const Physics::CabinetLayout& layout, const Physics::Mat
         cones += conesOfSize[(size_t) s];
     }
 
-    // An open back is a resistance across the spring: its corner is where the hole's impedance meets
-    // the box's, judged at the box's resonance with the speaker in it, as the motor had it.
-    leak = 0.0f;
-
-    if (backOff)
-    {
-        const auto perCone = volume / (float) juce::jmax (1, cones);
-        const auto vas = reference.compliance() * rhoC2 * reference.sd * reference.sd;
-        const auto boxedHz = reference.fs * std::sqrt (1.0f + vas / juce::jmax (1.0e-3f, perCone));
-        leak = juce::jlimit (0.0f, 1.0f, layout.openBack) * Dsp::twoPi * boxedHz * compliance;
-    }
-
     // The inside: the outside less a board each side.
     const auto board = juce::jmax (0.006f, material.thicknessM);
     const auto width = juce::jmax (0.08f, layout.widthM - 2.0f * board);
@@ -133,15 +124,15 @@ void Enclosure::derive (const Physics::CabinetLayout& layout, const Physics::Mat
 
     struct Candidate { int l, m, n; float hz; };
 
-    // With the back off the box is a tube closed at the baffle and open at the back: along its depth
-    // the pressure has a node at the hole, and the modes go in odd quarter-waves, (n + 1/2) half-waves,
-    // rather than whole ones -- the hollow, honky middle an open-back combo has.
-    const auto open = backOff;
-    const auto depthWaves = [open] (int n) { return open ? (float) n + 0.5f : (float) n; };
-
+    // The box's own standing waves are a closed box's, the back a wall, whether or not part of it is
+    // missing: the hole is not a change of the box's shape but an opening in it, which draws on the
+    // modes where it is as a port does -- the pressure at the back is let out, so the modes along the
+    // depth are pulled down towards the quarter-waves of a box with no back, and damped by what the
+    // hole radiates, in proportion to how much of the back it is. Building them as quarter-waves
+    // outright, as this did, was a box with no back at any openness, with the spring kept as well.
     const auto frequencyOf = [&] (int l, int m, int n)
     {
-        const auto kx = (float) l / width, ky = (float) m / height, kz = depthWaves (n) / depth;
+        const auto kx = (float) l / width, ky = (float) m / height, kz = (float) n / depth;
         return 0.5f * Physics::speedOfSound * std::sqrt (kx * kx + ky * ky + kz * kz);
     };
 
@@ -157,7 +148,7 @@ void Enclosure::derive (const Physics::CabinetLayout& layout, const Physics::Mat
                 {
                     const auto hz = frequencyOf (l, m, n);
 
-                    if ((open || l + m + n > 0) && hz < highestModeHz)
+                    if (l + m + n > 0 && hz < highestModeHz)
                         candidates[(size_t) found++] = { l, m, n, hz };
                 }
 
@@ -169,21 +160,42 @@ void Enclosure::derive (const Physics::CabinetLayout& layout, const Physics::Mat
         for (int i = 0; i < modeCount; ++i)
         {
             const auto& mode = modes[(size_t) i];
-            candidates[(size_t) i] = { mode.l, mode.m, mode.n, frequencyOf (mode.l, mode.m, mode.n) };
+            // Held where the integrator is stable and the build would have kept it: a box shrunk to
+            // a third while it plays would otherwise take its modes to 4.5 kHz.
+            candidates[(size_t) i] = { mode.l, mode.m, mode.n,
+                                       juce::jmin (frequencyOf (mode.l, mode.m, mode.n), juce::jmin (2.0f * highestModeHz, 0.15f * rate)) };
         }
     }
 
-    // The hole lets the open box's modes out as it rings them: their Q falls the more of the back is
-    // open (ESTIMATE).
-    const auto openness = backOff ? juce::jlimit (0.0f, 1.0f, layout.openBack) : 0.0f;
-    const auto modeQ = closedModeQ / (1.0f + 3.0f * openness);
+    // The openings the box breathes through: its ports, or with the back off the hole and nothing
+    // else (a port is the air in a tube against the air the box holds, and with the back off the
+    // hole is most of what lets it out). Each is an area, the air in it that moves as one, and where
+    // its inner mouth is; the hole is wide, so the modes are averaged over its face.
+    struct Opening { float area = 0.0f, effective = 0.0f, x = 0.0f, y = 0.0f, inside = 0.0f, radius = 0.0f; };
+    std::array<Opening, maxPorts> openings {};
+    portCount = backOff ? 1 : juce::jlimit (0, maxPorts, layout.portCount);
+
+    holeOpen = backOff;
+    const auto opening = Physics::openBackHole (layout.widthM, layout.heightM, layout.openBack, material.thicknessM);
+
+    if (backOff)
+        openings[0] = { opening.areaM2, opening.innerLengthM + opening.outerLengthM, 0.0f, 0.0f, depth, opening.radiusM };
+    else
+    {
+        for (int p = 0; p < portCount; ++p)
+        {
+            const auto& port = layout.ports[(size_t) p];
+            openings[(size_t) p] = { port.areaM2(), Physics::portEffectiveLength (port), port.x, port.y,
+                                     juce::jlimit (0.0f, depth, port.rear ? depth - port.lengthM : port.lengthM), 0.0f };
+        }
+    }
 
     // Where each cone's back is: on the baffle's plane, a little inside it.
     const auto coneShape = [&] (const Candidate& c, float x, float y, float z, float radius)
     {
         const auto kx = juce::MathConstants<float>::pi * (float) c.l / width;
         const auto ky = juce::MathConstants<float>::pi * (float) c.m / height;
-        const auto kz = juce::MathConstants<float>::pi * depthWaves (c.n) / depth;
+        const auto kz = juce::MathConstants<float>::pi * (float) c.n / depth;
         const auto across = std::sqrt (kx * kx + ky * ky);
         return std::cos (kx * (x + 0.5f * width)) * std::cos (ky * (y + 0.5f * height)) * std::cos (kz * z)
              * discAverage (across, radius);
@@ -200,9 +212,9 @@ void Enclosure::derive (const Physics::CabinetLayout& layout, const Physics::Mat
         mode.hz = c.hz;
         const auto omega = Dsp::twoPi * c.hz;
         mode.omegaSquared = omega * omega;
-        mode.damping = omega / modeQ;
+        mode.damping = omega / closedModeQ;
 
-        const auto norm = (c.l > 0 ? 0.5f : 1.0f) * (c.m > 0 ? 0.5f : 1.0f) * ((open || c.n > 0) ? 0.5f : 1.0f);
+        const auto norm = (c.l > 0 ? 0.5f : 1.0f) * (c.m > 0 ? 0.5f : 1.0f) * (c.n > 0 ? 0.5f : 1.0f);
         mode.coupling = rhoC2 / (volume * norm);
 
         mode.shapeOnSize = {};
@@ -227,42 +239,33 @@ void Enclosure::derive (const Physics::CabinetLayout& layout, const Physics::Mat
                 mode.meanOnSize[(size_t) s] = mode.shapeOnSize[(size_t) s] / (float) conesOfSize[(size_t) s];
 
         // The baffle (z = 0) averages to nothing but for the modes along the depth; a side (x = 0)
-        // to nothing but for those with no half-wave up it, by the mean of their shape along the
-        // depth -- all of it for a closed box's (0 index), and (-1)^n / ((n + 1/2) pi) for an open
-        // one's quarter-waves.
-        const auto alongDepth = open ? ((c.n % 2 == 0 ? 1.0f : -1.0f) / (juce::MathConstants<float>::pi * depthWaves (c.n)))
-                                     : (c.n == 0 ? 1.0f : 0.0f);
+        // to nothing but for those with no half-wave up it or along it.
         mode.onBaffle = (c.l == 0 && c.m == 0) ? 1.0f : 0.0f;
-        mode.onSide = c.m == 0 ? alongDepth : 0.0f;
+        mode.onSide = (c.m == 0 && c.n == 0) ? 1.0f : 0.0f;
 
         for (int p = 0; p < maxPorts; ++p)
         {
-            mode.shapeAtPort[(size_t) p] = 0.0f;
-
-            if (p >= layout.portCount)
-                continue;
-
-            const auto& port = layout.ports[(size_t) p];
-            const auto inside = juce::jlimit (0.0f, depth, port.rear ? depth - port.lengthM : port.lengthM);
-            mode.shapeAtPort[(size_t) p] = coneShape (c, port.x, port.y, inside, 0.0f);
+            const auto& at = openings[(size_t) p];
+            mode.shapeAtPort[(size_t) p] = p < portCount ? coneShape (c, at.x, at.y, at.inside, at.radius) : 0.0f;
         }
     }
 
-    // The ports, as tubes: their delay is their effective length, the tube and its end corrections.
-    portCount = backOff ? 0 : juce::jlimit (0, maxPorts, layout.portCount);
+    // The chuff's noise: a rush, its top let go above a couple of kilohertz.
+    chuffLowPass = Dsp::onePoleCoefficient (2500.0f, sampleRate);
+
+    // The openings, as tubes: their delay is their effective length, the tube and its end corrections.
 
     for (int p = 0; p < maxPorts; ++p)
     {
         auto& port = ports[(size_t) p];
 
-        if (p >= portCount)
+        if (p >= portCount || backOff)
         {
             port.area = 0.0f;
             continue;
         }
 
-        const auto& geometry = layout.ports[(size_t) p];
-        port.area = geometry.areaM2();
+        port.area = openings[(size_t) p].area;
 
         // The air just inside the inner mouth that moves with the port is in its end correction
         // (`portEffectiveLength`), and the modes, below their frequencies, are a mass on the mouth
@@ -271,10 +274,10 @@ void Enclosure::derive (const Physics::CabinetLayout& layout, const Physics::Mat
         //
         // Every port moves its air at the Helmholtz tuning, each in proportion to its conductance, so
         // the mass a port's mouth feels is the modes' share from all of them, not its own alone.
-        const auto conductanceOf = [&layout] (int q)
+        const auto conductanceOf = [&openings] (int q)
         {
-            const auto& other = layout.ports[(size_t) q];
-            return other.areaM2() / juce::jmax (0.005f, Physics::portEffectiveLength (other));
+            const auto& other = openings[(size_t) q];
+            return other.area / juce::jmax (0.005f, other.effective);
         };
 
         auto modalMass = 0.0f;
@@ -290,18 +293,40 @@ void Enclosure::derive (const Physics::CabinetLayout& layout, const Physics::Mat
                        / modes[(size_t) m].omegaSquared;
         }
 
-        const auto effective = Physics::portEffectiveLength (geometry);
+        const auto effective = openings[(size_t) p].effective;
         const auto length = juce::jmax (0.5f * effective, effective - modalMass * port.area / Physics::airDensity);
 
+        // The mouths' corners: ka of 0.7 for the flanged outer one, of one for the inner one in the box.
         const auto mouth = std::sqrt (port.area / juce::MathConstants<float>::pi);
-        port.endLowPass = Dsp::onePoleCoefficient (juce::jlimit (300.0f, 20000.0f, Physics::speedOfSound / (Dsp::twoPi * mouth)), sampleRate);
+        const auto kaOneHz = Physics::speedOfSound / (Dsp::twoPi * mouth);
+        port.endLowPass = Dsp::onePoleCoefficient (juce::jlimit (300.0f, 20000.0f, 0.7071f * kaOneHz), sampleRate);
+        port.innerLowPass = Dsp::onePoleCoefficient (juce::jlimit (300.0f, 20000.0f, kaOneHz), sampleRate);
 
         // The tube's delay each way is its length, less what the line adds of its own: a sample (a
-        // read is of what was written before this one) and half the open end's low-pass's delay,
-        // (1 - a) / a samples, which the reflected wave also crosses. Left in, the tube was a sixth
+        // read is of what was written before this one) and half of each mouth's low-pass's delay,
+        // (1 - a) / a samples, which a round trip crosses once each. Left in, the tube was a sixth
         // longer than it is, and a longer tube is more air to move: the tuning came out 10% low.
-        const auto endDelay = (1.0f - port.endLowPass) / juce::jmax (1.0e-3f, port.endLowPass);
+        const auto delayOf = [] (float a) { return (1.0f - a) / juce::jmax (1.0e-3f, a); };
+        const auto endDelay = delayOf (port.endLowPass) + delayOf (port.innerLowPass);
         port.targetDelay = juce::jlimit (1.0f, (float) ringMask - 4.0f,
                                          length / Physics::speedOfSound * rate - 1.0f - 0.5f * endDelay);
+    }
+
+    // The hole, when the back is off. The modes are a mass at its inner mouth too, below their
+    // frequencies, as they are at a port's: their share comes off the inner air, which is that same
+    // air, so the hole's resonance against the spring is where its geometry puts it.
+    if (backOff)
+    {
+        auto modalMass = 0.0f;
+
+        for (int m = 0; m < modeCount; ++m)
+            modalMass += modes[(size_t) m].coupling * modes[(size_t) m].shapeAtPort[0] * modes[(size_t) m].shapeAtPort[0]
+                       / modes[(size_t) m].omegaSquared;
+
+        const auto inner = juce::jmax (juce::jmax (0.006f, material.thicknessM),
+                                       opening.innerLengthM - modalMass * opening.areaM2 / Physics::airDensity);
+        hole.mass = Physics::airDensity * inner / opening.areaM2;
+        hole.resistance = Physics::airDensity * Physics::speedOfSound / opening.areaM2;
+        hole.outerRate = dt * Physics::speedOfSound / juce::jmax (1.0e-3f, opening.outerLengthM);
     }
 }

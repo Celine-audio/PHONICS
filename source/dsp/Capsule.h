@@ -32,9 +32,6 @@ public:
     /** After a rebuild at silence: the makeup lands rather than ramps. */
     void snap() noexcept { makeupGain = makeupTarget; }
 
-    /** How much of a diffuse field this capsule picks up, for the room's tail. */
-    float diffuseFactor() const noexcept { return diffuse; }
-
     /** One sample through the capsule. `ramp` is the per-sample coefficient the makeup
         gain walks to its target at. */
     inline float process (float x, float ramp) noexcept;
@@ -50,7 +47,6 @@ private:
 
     float makeupGain = 1.0f;
     float makeupTarget = 1.0f;
-    float diffuse = 1.0f;
 };
 
 //==============================================================================

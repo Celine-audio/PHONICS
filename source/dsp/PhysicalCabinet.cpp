@@ -25,15 +25,18 @@ namespace
         calibrated at. Everything else -- trim, drive, room -- is relative to it. */
     constexpr float referenceDistanceM = 0.07f;
 
-    /** The preamp's makeup: the level a capsule seven centimetres from a cone is brought to, as a
-        share of what it hears across the cone's whole surface. Calibrated so the default take is
-        the level it was before the cone was a surface. */
     /** How much of what reaches a microphone's face it sends back, once the face is large against
         the wave, with the cone and the baffle sending it back again: a hard disc and a paper cone
         behind grille cloth, short of all of it (ESTIMATE). */
     constexpr float echoReflection = 0.6f;
 
+    /** The preamp's makeup: the level a capsule seven centimetres from a cone is brought to, as a
+        share of what it hears across the cone's whole surface. Calibrated so the default take is
+        the level it was before the cone was a surface. */
     constexpr float makeupScale = 0.0480f;
+
+    /** How fast the excursion meter's peak falls away: about what it did at 512-sample blocks. */
+    constexpr float excursionFallSeconds = 0.054f;
 
     int clampMicModel (int model) noexcept
     {
@@ -50,22 +53,26 @@ void PhysicalCabinet::CloseMic::reset() noexcept
         {
             zone.weight = {};
             zone.nearWeight = {};
+            zone.oddWeight = {};
+            zone.oddNearWeight = {};
             zone.lpState = 0.0f;
         }
 
         for (auto& edge : tap.edges)
             edge.gain = 0.0f;
+
+        tap.individual.reset();
     }
 
     for (auto& port : portTaps)
     {
         port.gain = 0.0f;
+        port.lpState = 0.0f;
         port.delaySamples = juce::jmax (3.0f, port.delaySamples);
     }
 
     walls.reset();
     echo.reset();
-    rear.lpState = 0.0f;
     capsule.reset();
 }
 
@@ -81,7 +88,6 @@ void PhysicalCabinet::CloseMic::landOnTargets() noexcept
     walls.snap();
     echo.gain = echo.targetGain;
     echo.delaySamples = echo.targetDelay;
-    rear.gain = rear.targetGain;
 
     // The cones too: a rebuilt model fading in while its taps still swept from the old
     // cabinet's delays to the new one's was a pitch glide underneath the fade.
@@ -91,6 +97,8 @@ void PhysicalCabinet::CloseMic::landOnTargets() noexcept
         {
             zone.weight = zone.targetWeight;
             zone.nearWeight = zone.targetNearWeight;
+            zone.oddWeight = zone.targetOddWeight;
+            zone.oddNearWeight = zone.targetOddNearWeight;
             zone.delaySamples = zone.targetDelay;
             zone.lpCoefficient = zone.targetLp;
         }
@@ -105,6 +113,7 @@ void PhysicalCabinet::CloseMic::landOnTargets() noexcept
     for (auto& port : portTaps)
     {
         port.gain = port.targetGain;
+        port.lpCoefficient = port.targetLp;
         port.delaySamples = juce::jmax (3.0f, port.targetDelay);
     }
 }
@@ -165,6 +174,7 @@ void PhysicalCabinet::resetModel() noexcept
     portWrite = 0;
     enclosure.reset();
     baffleStepState = 0.0f;
+    rearStepState = 0.0f;
 
     inputHighPass.reset();
 
@@ -281,6 +291,12 @@ void PhysicalCabinet::settle() noexcept
     auto next = current;
 
     next.driveDb = approach (current.driveDb, target.driveDb);
+    next.ampImpedance = approach (current.ampImpedance, target.ampImpedance);
+    next.ampResonance = approach (current.ampResonance, target.ampResonance);
+    next.ampPresence = approach (current.ampPresence, target.ampPresence);
+    next.speakerResonance = approach (current.speakerResonance, target.speakerResonance);
+    next.speakerPeak = approach (current.speakerPeak, target.speakerPeak);
+    next.speakerCoil = approach (current.speakerCoil, target.speakerCoil);
     next.roomMix = approach (current.roomMix, target.roomMix);
     next.roomSize = approach (current.roomSize, target.roomSize);
     next.roomDamping = approach (current.roomDamping, target.roomDamping);
@@ -411,7 +427,18 @@ void PhysicalCabinet::settle() noexcept
                         || roomMicMoved (0)
                         || roomMicMoved (1);
 
+    const auto amplifierMoved = ! (next.amplifierShape() == current.amplifierShape());
+    const auto speakerMoved = ! (next.speakerShape() == current.speakerShape());
+
     current = next;
+
+    if (amplifierMoved)
+        for (auto& motor : motors)
+            motor.setAmplifier (current.amplifierShape());
+
+    if (speakerMoved)
+        for (auto& motor : motors)
+            motor.setSpeakerShape (current.speakerShape());
 
     // A cabinet walked: everything it reaches is re-derived, the microphones' geometry and the room
     // with it, so the per-microphone and room rebuilds below have nothing left to do for it.
@@ -487,7 +514,7 @@ void PhysicalCabinet::retuneLayout() noexcept
     layout = current.effectiveLayout();
 
     const auto& material = Physics::materials[(size_t) juce::jlimit (0, Physics::numMaterials - 1, current.material)];
-    enclosure.retune (layout, material, driversPresent(), *motors[(size_t) referenceMotor].spec(), current.openBack, sampleRate);
+    enclosure.retune (layout, material, driversPresent(), current.openBack, sampleRate);
 
     for (int i = 0; i < CabinetSettings::maxMics; ++i)
     {
@@ -545,16 +572,30 @@ void PhysicalCabinet::rebuildMotors() noexcept
             referenceMotor = s;
         }
 
+        motor.setAmplifier (current.amplifierShape());
+        motor.setSpeakerShape (current.speakerShape());
         motor.build (Physics::driverForSize (s, current.speaker, current.speaker10), cones, sampleRate);
     }
 
-    // The air inside, which every motor pushes into and is pushed back by, and the ports it
-    // breathes through. Ports only work in a closed box: with the back off there are none to hear.
+    // The air inside, which every motor pushes into and is pushed back by, and the openings it
+    // breathes through: the ports, or with the back off the hole, and nothing else.
     const auto& material = Physics::materials[(size_t) juce::jlimit (0, Physics::numMaterials - 1, current.material)];
-    enclosure.build (layout, material, driversPresent(), *motors[(size_t) referenceMotor].spec(), current.openBack, sampleRate);
+    enclosure.build (layout, material, driversPresent(), current.openBack, sampleRate);
     activePorts = enclosure.activePorts();
 
     inputHighPass = Dsp::Biquad::highPass (7.0f, 0.7f, sampleRate);
+}
+
+bool PhysicalCabinet::radiatesFromBack() const noexcept
+{
+    if (current.openBack)
+        return activePorts > 0;
+
+    for (int p = 0; p < activePorts; ++p)
+        if (layout.ports[(size_t) p].rear)
+            return true;
+
+    return false;
 }
 
 std::array<const Physics::DriverSpec*, Physics::numSizes> PhysicalCabinet::driversPresent() const noexcept
@@ -576,6 +617,35 @@ void PhysicalCabinet::rebuildMic (int slot) noexcept
 
     const auto& material = Physics::materials[(size_t) juce::jlimit (0, Physics::numMaterials - 1, current.material)];
     mic.walls.build (material, layout, enclosure.compliancePerCone(), sampleRate);
+
+    // Each speaker's own differences, about the mean of its size's (`Physics::coneSpread`).
+    for (int s = 0; s < Physics::numSizes; ++s)
+    {
+        const auto cones = layout.conesOfSize (s);
+        auto meanLevel = 0.0f, meanBreakup = 0.0f;
+
+        for (int d = 0; d < activeCones; ++d)
+            if (layout.drivers[(size_t) d].size == s)
+            {
+                meanLevel += Physics::coneSpread[(size_t) d].sensitivityDb / (float) cones;
+                meanBreakup += Physics::coneSpread[(size_t) d].breakupDb / (float) cones;
+            }
+
+        for (int d = 0; d < activeCones; ++d)
+        {
+            if (layout.drivers[(size_t) d].size != s)
+                continue;
+
+            auto& tap = mic.taps[(size_t) d];
+            const auto& spread = Physics::coneSpread[(size_t) d];
+            const auto& spec = *motors[(size_t) s].spec();
+            const auto several = cones > 1;
+
+            tap.sensitivity = several ? std::pow (10.0f, (spread.sensitivityDb - meanLevel) / 20.0f) : 1.0f;
+            tap.individual.setShape (Dsp::Biquad::peak (juce::jmin (spec.breakupHz * spread.breakupRatio, 0.4f * (float) sampleRate),
+                                                        several ? spread.breakupDb - meanBreakup : 0.0f, 1.4f, sampleRate));
+        }
+    }
 
     rebuildMicCapsule (slot);
     rebuildMicGeometry (slot);
@@ -615,6 +685,37 @@ void PhysicalCabinet::rebuildRoom() noexcept
                          + layout.slantDegrees * (float) slanted / (float) juce::jmax (1, layout.count);
     shape.cabWidthM = layout.widthM;
     shape.cabDepthM = layout.depthM;
+    shape.cabSourceHeightM = layout.soundHeightM();
+    shape.cabHeightM = layout.heightM;
+    shape.frontRadiusM = std::sqrt (motors[(size_t) referenceMotor].spec()->sd / juce::MathConstants<float>::pi);
+
+    // The back, as the room hears it: the hole, from the middle of the back, or the back ports
+    // together, from the middle of their mouths.
+    shape.rearOpen = radiatesFromBack();
+
+    if (current.openBack)
+    {
+        const auto& material = Physics::materials[(size_t) juce::jlimit (0, Physics::numMaterials - 1, current.material)];
+        shape.rearHeightM = 0.5f * layout.heightM;
+        shape.rearRadiusM = Physics::openBackHole (layout.widthM, layout.heightM, layout.openBack, material.thicknessM).radiusM;
+    }
+    else if (shape.rearOpen)
+    {
+        auto area = 0.0f, up = 0.0f;
+        auto rear = 0;
+
+        for (int p = 0; p < activePorts; ++p)
+            if (const auto& port = layout.ports[(size_t) p]; port.rear)
+            {
+                area += port.areaM2();
+                up += port.y;
+                ++rear;
+            }
+
+        shape.rearHeightM = 0.5f * layout.heightM + up / (float) juce::jmax (1, rear);
+        shape.rearRadiusM = std::sqrt (area / juce::MathConstants<float>::pi);
+    }
+
     shape.pair = current.roomMicMode != 0;
     shape.micPolar = Physics::roomMicPolar (current.roomMicPattern);
     shape.micFractions = current.roomMics;
@@ -665,26 +766,6 @@ void PhysicalCabinet::rebuildMicGeometry (int slot) noexcept
     const auto board = 0.4f * std::sqrt (layout.widthM * layout.heightM);
     mic.walls.setHeardGain (1.0f / std::sqrt (depth * depth + board * board));
 
-    // The back of the cone, when the back is off, has to come round the box to reach a
-    // capsule in front of it: back through the chamber, out of the hole, round the side
-    // and forward to the cloth. That is a path of half a metre on a 4x12, a millisecond
-    // and a half, and it arrives out of phase with the front -- which is why an open
-    // cabinet is thinner in the bottom and why the difference is not a level change.
-    const auto openness = juce::jlimit (0.0f, 1.0f, layout.openBack);
-    const auto rearPath = layout.depthM + 0.5f * layout.widthM + depth;
-
-    mic.rear.delaySamples = juce::jlimit (1.0f, (float) motors[0].ringSize() * 0.5f,
-                                          rearPath / Physics::speedOfSound * (float) sampleRate);
-
-    // 1/r, like every other path in this model, times how open the hole is, times what
-    // the capsule's back is worth: a cardioid rejects what arrives from behind it, and
-    // an omnidirectional condenser does not.
-    mic.rear.targetGain = current.openBack
-                        ? (1.0f / juce::jmax (0.05f, rearPath)) * openness * (1.0f - 0.6f * polar)
-                        : 0.0f;
-
-    mic.rear.lpCoefficient = Dsp::onePoleCoefficient (1200.0f, sampleRate);
-
     auto totalGain = 0.0f;
     const auto toSamples = (float) sampleRate / Physics::speedOfSound;
 
@@ -698,6 +779,8 @@ void PhysicalCabinet::rebuildMicGeometry (int slot) noexcept
             {
                 zone.targetWeight = {};
                 zone.targetNearWeight = {};
+                zone.targetOddWeight = {};
+                zone.targetOddNearWeight = {};
             }
 
             for (auto& edge : tap.edges)
@@ -744,6 +827,12 @@ void PhysicalCabinet::rebuildMicGeometry (int slot) noexcept
         // SM57 a few decibels down at 6 to 10 kHz at 45 degrees, as Shure's polar plots have it).
         const auto diaphragm = juce::jmax (0.002f, 0.5f * (mic.spec->capsuleRadiusM + juce::jmax (mic.spec->capsuleRadiusM, mic.spec->bodyRadiusM)));
 
+        // Where round the cone the capsule's foot is, against the way this speaker's modes that go
+        // round it lie (`Physics::coneSpread`): one over the flank they peak on, minus one over the
+        // other, nothing on the line between.
+        const auto orientation = juce::degreesToRadians (Physics::coneSpread[(size_t) d].nodalDegrees);
+        const auto facing = inPlane > 1.0e-5f ? (across * std::cos (orientation) + up * std::sin (orientation)) / inPlane : 0.0f;
+
         for (size_t z = 0; z < (size_t) Motor::Zones::count; ++z)
         {
             auto& zone = tap.zones[z];
@@ -763,7 +852,7 @@ void PhysicalCabinet::rebuildMicGeometry (int slot) noexcept
                 its angle theta, and the mean cosine of the angle the capsule hears it at. The arc runs
                 from psi1 to psi2 either side of the line from the cone's centre through the foot, so
                 the two halves' sideways parts cancel and the mean is closed-form. */
-            struct Arc { float angle, cosine; };
+            struct Arc { float angle, cosine, odd; };
 
             const auto arcAt = [&] (float distance)
             {
@@ -774,7 +863,7 @@ void PhysicalCabinet::rebuildMicGeometry (int slot) noexcept
                 if (inPlane < 1.0e-5f || q < 1.0e-6f)
                 {
                     const auto on = q >= inner && q <= outer;
-                    return Arc { on ? Dsp::twoPi : 0.0f, -height * axisOut / r };
+                    return Arc { on ? Dsp::twoPi : 0.0f, -height * axisOut / r, 0.0f };
                 }
 
                 const auto lo = juce::jlimit (-1.0f, 1.0f, (inner * inner - inPlane * inPlane - q2) / (2.0f * inPlane * q));
@@ -783,16 +872,26 @@ void PhysicalCabinet::rebuildMicGeometry (int slot) noexcept
                 const auto span = psi2 - psi1;
 
                 if (span <= 0.0f)
-                    return Arc { 0.0f, 0.0f };
+                    return Arc { 0.0f, 0.0f, 0.0f };
+
+                // The arc weighed by cos(alpha), alpha its point's angle round the cone from the foot's
+                // direction: (inPlane + q cos psi) / its radius, by Simpson over the arc, both halves.
+                const auto roundTheCone = [&] (float psi)
+                {
+                    const auto c = std::cos (psi);
+                    const auto radiusThere = std::sqrt (juce::jmax (1.0e-10f, inPlane * inPlane + q2 + 2.0f * inPlane * q * c));
+                    return (inPlane + q * c) / radiusThere;
+                };
+                const auto odd = 2.0f * span / 6.0f * (roundTheCone (psi1) + 4.0f * roundTheCone (0.5f * (psi1 + psi2)) + roundTheCone (psi2));
 
                 const auto meanCosPsi = span > 1.0e-4f ? (std::sin (psi2) - std::sin (psi1)) / span : std::cos (psi1);
-                return Arc { 2.0f * span, juce::jlimit (-1.0f, 1.0f, (q * axisTowards * meanCosPsi - height * axisOut) / r) };
+                return Arc { 2.0f * span, juce::jlimit (-1.0f, 1.0f, (q * axisTowards * meanCosPsi - height * axisOut) / r), odd };
             };
 
             // Each stretch of R: theta, as the mean of three looks inside it, the cosine there, and the
             // stretch's middle distance. The pressure the capsule takes from it is theta times its
             // pattern; the gradient's near field is theta times g cos over R.
-            std::array<float, zoneBins> pressureArc {}, nearArc {};
+            std::array<float, zoneBins> pressureArc {}, nearArc {}, oddArc {}, oddNearArc {};
             auto lowFrequencyGain = 0.0f, sideways = 0.0f, weightSum = 0.0f;
 
             for (size_t k = 0; k < (size_t) zoneBins; ++k)
@@ -805,6 +904,8 @@ void PhysicalCabinet::rebuildMicGeometry (int slot) noexcept
 
                 pressureArc[k] = theta * pattern;
                 nearArc[k] = theta * gradient * mid.cosine * Physics::speedOfSound / juce::jmax (1.0e-3f, middle);
+                oddArc[k] = facing * mid.odd * pattern;
+                oddNearArc[k] = facing * mid.odd * gradient * mid.cosine * Physics::speedOfSound / juce::jmax (1.0e-3f, middle);
 
                 const auto share = theta * step;
                 lowFrequencyGain += share * std::abs (pattern);
@@ -831,6 +932,8 @@ void PhysicalCabinet::rebuildMicGeometry (int slot) noexcept
 
                 zone.targetWeight[k] = (pressureAfter - pressureBefore) * scale;
                 zone.targetNearWeight[k] = (nearAfter - nearBefore) * scale;
+                zone.targetOddWeight[k] = ((k < (size_t) zoneBins ? oddArc[k] : 0.0f) - (k > 0 ? oddArc[k - 1] : 0.0f)) * scale;
+                zone.targetOddNearWeight[k] = ((k < (size_t) zoneBins ? oddNearArc[k] : 0.0f) - (k > 0 ? oddNearArc[k - 1] : 0.0f)) * scale;
                 zone.targetDelay[k] = juce::jmax (1.0f, (shortest + (float) k * step) * toSamples);
             }
 
@@ -884,11 +987,14 @@ void PhysicalCabinet::rebuildMicGeometry (int slot) noexcept
     // -- a microphone pulled back off a 4x12 hears four cones instead of one.
     mic.levelCompensation = juce::jlimit (0.08f, 14.0f, 1.0f / juce::jmax (1.0e-4f, totalGain * makeupScale));
 
-    // The ports. Each is its own tube in the enclosure, radiating what leaves its mouth, heard from
-    // there: a front port at its place on the baffle, set back by the slant if it is on it; a back
-    // one round the box, as the rear of the cone is, and with the capsule's back towards it. Not in
-    // the level compensation: the port is the bottom octave, and a preamp is not turned down for a
-    // bass note.
+    // The ports, or with the back off the hole. Each is its own tube in the enclosure, radiating what
+    // leaves its mouth, heard from there: a front port at its place on the baffle, set back by the
+    // slant if it is on it; a back one, and the hole, round the box -- back out of the opening,
+    // round the side and forward to the cloth, half a metre on a 4x12 -- with the capsule's back
+    // towards it. What leaves the hole is the back of the cones, inverted against their front and
+    // late: why an open cabinet is thinner in the bottom, and the difference is not a level change.
+    // Not in the level compensation: the port is the bottom octave, and a preamp is not turned down
+    // for a bass note.
     for (int i = 0; i < Physics::maxLayoutPorts; ++i)
     {
         auto& tap = mic.portTaps[(size_t) i];
@@ -902,13 +1008,39 @@ void PhysicalCabinet::rebuildMicGeometry (int slot) noexcept
         const auto& port = layout.ports[(size_t) i];
         constexpr auto share = 1.0f;
 
-        if (port.rear)
+        if (current.openBack || port.rear)
         {
-            const auto path = layout.depthM + 0.5f * layout.widthM + depth;
-            tap.targetGain = share / juce::jmax (0.05f, path) * (1.0f - 0.6f * polar);
-            tap.targetDelay = juce::jmax (3.0f, path / Physics::speedOfSound * (float) sampleRate);
+            // In the box's own frame (`Physics::BoxPoint`): the opening a centimetre behind the back,
+            // the capsule `depth` in front of the baffle, and the box between them on the floor.
+            const auto halfD = 0.5f * layout.depthM, halfH = 0.5f * layout.heightM;
+            const auto openingX = current.openBack ? 0.0f : port.x;
+            const auto openingY = current.openBack ? 0.0f : port.y;
+            const Physics::BoxPoint from { openingX, -halfD - 0.01f, halfH + openingY };
+            const Physics::BoxPoint to { offset.x, halfD + depth, halfH + offset.y };
+            const auto path = Physics::pathRoundBox (from, to, { layout.widthM, layout.depthM, layout.heightM });
+
+            // The capsule's pattern towards the edge the sound comes round, in the baffle's frame.
+            const auto& edge = path.arrivesFrom;
+            const auto ex = edge.x - offset.x, ey = (edge.z - halfH) - offset.y, ez = (edge.y - halfD) - depth;
+            const auto toEdge = juce::jmax (1.0e-3f, std::sqrt (ex * ex + ey * ey + ez * ez));
+            const auto cosIncidence = juce::jlimit (-1.0f, 1.0f, (ex * axisX + ey * axisY + ez * axisZ) / toEdge);
+
+            tap.targetGain = share / juce::jmax (0.05f, path.length) * ((1.0f - polar) + polar * cosIncidence);
+            tap.targetDelay = juce::jmax (3.0f, path.length * toSamples);
+
+            // What comes round is the bottom: the box's shadow for the detour, and the opening's beam,
+            // which faces away from the capsule.
+            const auto radius = current.openBack
+                              ? Physics::openBackHole (layout.widthM, layout.heightM, layout.openBack,
+                                                       Physics::materials[(size_t) juce::jlimit (0, Physics::numMaterials - 1, current.material)].thicknessM).radiusM
+                              : std::sqrt (port.areaM2() / juce::MathConstants<float>::pi);
+            const auto corner = Physics::seriesCornerHz (Physics::beamCornerHz (radius, -1.0f), Physics::diffractionCornerHz (path.detour()));
+            tap.targetLp = Dsp::onePoleCoefficient (Dsp::clampFrequency (corner, sampleRate), sampleRate);
+            tap.filtered = true;
             continue;
         }
+
+        tap.filtered = false;
 
         const auto dx = offset.x - port.x;
         const auto dy = offset.y - port.y;
@@ -934,6 +1066,8 @@ float PhysicalCabinet::readCones (CloseMic& mic, const Dsp::Ramps& ramps) noexce
         auto& tap = mic.taps[(size_t) d];
         const auto& motor = motors[(size_t) tap.motor];
 
+        auto cone = 0.0f;
+
         for (int z = 0; z < Motor::Zones::count; ++z)
         {
             auto& zone = tap.zones[(size_t) z];
@@ -944,15 +1078,20 @@ float PhysicalCabinet::readCones (CloseMic& mic, const Dsp::Ramps& ramps) noexce
                 zone.delaySamples[k] += ramps.delay * (zone.targetDelay[k] - zone.delaySamples[k]);
                 zone.weight[k] += ramps.gain * (zone.targetWeight[k] - zone.weight[k]);
                 zone.nearWeight[k] += ramps.gain * (zone.targetNearWeight[k] - zone.nearWeight[k]);
+                zone.oddWeight[k] += ramps.gain * (zone.targetOddWeight[k] - zone.oddWeight[k]);
+                zone.oddNearWeight[k] += ramps.gain * (zone.targetOddNearWeight[k] - zone.oddNearWeight[k]);
 
                 const auto read = motor.readZone (z, zone.delaySamples[k]);
-                heard += read.velocity * zone.weight[k] + read.displacement * zone.nearWeight[k];
+                heard += read.velocity * zone.weight[k] + read.displacement * zone.nearWeight[k]
+                       + read.oddVelocity * zone.oddWeight[k] + read.oddDisplacement * zone.oddNearWeight[k];
             }
 
             zone.lpCoefficient += ramps.gain * (zone.targetLp - zone.lpCoefficient);
             zone.lpState += zone.lpCoefficient * (heard - zone.lpState);
-            sum += zone.lpState;
+            cone += zone.lpState;
         }
+
+        sum += tap.individual.process (cone) * tap.sensitivity;
 
         for (auto& edge : tap.edges)
         {
@@ -977,7 +1116,16 @@ float PhysicalCabinet::readPorts (CloseMic& mic, const Dsp::Ramps& ramps) noexce
         tap.delaySamples += ramps.delay * (tap.targetDelay - tap.delaySamples);
         tap.gain += ramps.gain * (tap.targetGain - tap.gain);
 
-        sum += Dsp::readLinear (portRings[(size_t) i].data(), newest, portMask, juce::jmax (3.0f, tap.delaySamples)) * tap.gain;
+        auto heard = Dsp::readLinear (portRings[(size_t) i].data(), newest, portMask, juce::jmax (3.0f, tap.delaySamples));
+
+        if (tap.filtered)
+        {
+            tap.lpCoefficient += ramps.gain * (tap.targetLp - tap.lpCoefficient);
+            tap.lpState += tap.lpCoefficient * (heard - tap.lpState);
+            heard = tap.lpState;
+        }
+
+        sum += heard * tap.gain;
     }
 
     return sum;
@@ -987,28 +1135,11 @@ float PhysicalCabinet::capture (CloseMic& mic, float bafflePressure, float sideP
 {
     auto microphone = readCones (mic, ramps);
 
-    // A sealed box has no ports, and its sum is left exactly as it was.
+    // A sealed box has no ports, and its sum is left exactly as it was. An open one has its hole here.
     if (activePorts > 0)
         microphone += readPorts (mic, ramps);
 
-    microphone = mic.walls.addTo (microphone, bafflePressure, sidePressure);
-
-    //----------------------------------------------------------------------
-    // The back of the cone, when the back is off: the same signal, read a whole delay
-    // later from the same rings, after the chamber and the hole have taken the top off.
-    mic.rear.gain += ramps.gain * (mic.rear.targetGain - mic.rear.gain);
-
-    if (mic.rear.gain > 1.0e-6f)
-    {
-        auto signal = 0.0f;
-
-        for (const auto& motor : motors)
-            if (motor.cones() > 0)
-                signal += motor.readRear (mic.rear.delaySamples) * ((float) motor.cones() / (float) totalCones);
-
-        mic.rear.lpState += mic.rear.lpCoefficient * (signal - mic.rear.lpState);
-        microphone -= mic.rear.lpState * mic.rear.gain;
-    }
+    microphone = mic.walls.addTo (microphone, bafflePressure, sidePressure, ramps.delay, ramps.gain);
 
     microphone = mic.echo.process (microphone, ramps.gain);
 
@@ -1093,7 +1224,12 @@ void PhysicalCabinet::process (const float* input, float* left, float* right, in
         const auto bafflePressure = enclosure.bafflePressure();
         const auto sidePressure = enclosure.sidePressure();
 
-        // The ports' air, each into its ring; the room hears them with the cones.
+        // The ports' air, each into its ring. The room hears a front port with the cones, from the
+        // front; a back one and an open back's hole from the back, a source of its own that the room
+        // places behind the box, so the back of the cones meets their front as late as the way round
+        // the box makes it from wherever the room is listening (`Room`).
+        auto radiatedBack = 0.0f;
+
         if (activePorts > 0)
         {
             auto ports = 0.0f;
@@ -1102,11 +1238,16 @@ void PhysicalCabinet::process (const float* input, float* left, float* right, in
             {
                 const auto out = enclosure.portRadiation (p);
                 portRings[(size_t) p][(size_t) portWrite] = out;
-                ports += out;
+
+                if (current.openBack || layout.ports[(size_t) p].rear)
+                    radiatedBack += out;
+                else
+                    ports += out;
             }
 
             portWrite = (portWrite + 1) & portMask;
             radiated += ports / (float) totalCones;
+            radiatedBack /= (float) totalCones;
         }
 
         //----------------------------------------------------------------------
@@ -1149,8 +1290,10 @@ void PhysicalCabinet::process (const float* input, float* left, float* right, in
         // away: the baffle step, (s + w/2) / (s + w), on what it is fed.
         baffleStepState += baffleStepCoefficient * (radiated - baffleStepState);
         const auto heardFarOff = radiated - 0.5f * baffleStepState;
+        rearStepState += baffleStepCoefficient * (radiatedBack - rearStepState);
+        const auto backFarOff = radiatedBack - 0.5f * rearStepState;
 
-        const auto late = room.process (heardFarOff * fadeCurve, ramps);
+        const auto late = room.process (heardFarOff * fadeCurve, backFarOff * fadeCurve, ramps);
 
         // The drive is the speaker's, not a volume: the output is divided by the same gain the coil
         // was fed with, so a quiet note comes out at the level it would at no drive and only what
@@ -1221,6 +1364,9 @@ void PhysicalCabinet::process (const float* input, float* left, float* right, in
         }
     }
 
+    // The meter's peak falls away over a time of its own rather than a share a block, so it reads
+    // the same at any buffer size the host chooses.
     const auto previous = excursion.load (std::memory_order_relaxed);
-    excursion.store (juce::jmax (peak, previous * 0.82f), std::memory_order_relaxed);
+    const auto fall = std::exp (-(float) numSamples / (excursionFallSeconds * (float) sampleRate));
+    excursion.store (juce::jmax (peak, previous * fall), std::memory_order_relaxed);
 }

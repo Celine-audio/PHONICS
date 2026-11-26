@@ -35,7 +35,6 @@ void Capsule::build (const Physics::MicSpec& mic, double sampleRate) noexcept
         response *= filter.magnitudeAt (1000.0f, sampleRate);
 
     makeupTarget = 1.0f / juce::jmax (1.0e-3f, response);
-    diffuse = mic.diffuseSensitivity();
 }
 
 void Capsule::buildDiffraction (const Physics::MicSpec& mic, double sampleRate) noexcept

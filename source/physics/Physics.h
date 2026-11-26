@@ -1,9 +1,11 @@
 #pragma once
 
 #include "Alignment.h"
+#include "Amplifiers.h"
 #include "CabinetLayout.h"
 #include "Cabinets.h"
 #include "Constants.h"
+#include "Diffraction.h"
 #include "Drivers.h"
 #include "Materials.h"
 #include "Microphones.h"

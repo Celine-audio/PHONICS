@@ -4,6 +4,7 @@
 #include "DspMath.h"
 #include "physics/Cabinets.h"
 #include "physics/Constants.h"
+#include "physics/Diffraction.h"
 #include "physics/Microphones.h"
 #include "physics/Rooms.h"
 
@@ -18,14 +19,28 @@
     its floor a metre or two from the cabinet, each aimed at the cabinet's centre. They
     hear the cabinet, not the close microphone: the model feeds the room the pressure the
     cabinet radiates, so a room microphone moved across the floor is a different room
-    rather than the same signal with a delay on it. Each room microphone hears
+    rather than the same signal with a delay on it.
 
-    - its **direct sound**, which is the cabinet's radiation toward it, with its own delay,
-      its own pattern against its aim and the top end the cabinet's beaming takes off it;
+    **The cabinet is two sources, its front and its back.** The front is the cones and the front
+    ports, leaving from the middle of the baffle; the back is what leaves through an open back or a
+    back port, leaving from the middle of the back panel. Each has its own place, its own facing (the
+    back's is the front's turned round) and its own aperture -- a cone's radius for the front, the
+    hole's or the ports' for the back -- and each is heard along paths of its own. The box between
+    them is an obstacle (`Physics::pathRoundBox`): a sound that has to go round it to reach a
+    microphone, or to leave towards a wall, takes the way round its sides or over its top, arrives
+    that much later and from the edge it came round, and keeps only what is long against the detour
+    (`Physics::diffractionCornerHz`). So behind a cabinet the front is late and dark, and the back,
+    when there is one, is early and plain -- an open back's dipole is the geometry, not a delay.
+
+    Each room microphone hears, from each source,
+
+    - its **direct sound**: the source's radiation toward it, with its own delay, the
+      microphone's pattern against its aim from the way the sound arrives, and the top the
+      source's beam (`Physics::beamCornerHz`), the box's shadow and the air take off it;
     - up to twenty-four **image-source early reflections** inside 120 ms, each with the
-      wall's absorption, the extra path length, the cabinet's directivity on the way out and
-      the room microphone's polar response on the way in, so a cardioid with a wall behind
-      it is not an omnidirectional microphone with a wall behind it;
+      wall's absorption, the extra path length, the source's beam and the box's shadow on the
+      way out and on the way in, and the room microphone's polar response on the way in, so a
+      cardioid with a wall behind it is not an omnidirectional microphone with a wall behind it;
 
     and the room then has one shared **diffuse tail**: eight delay lines in a Hadamard
     feedback matrix, their lengths ramped rather than jumped when the size changes, damping
@@ -53,6 +68,21 @@ public:
         float cabTiltDegrees = 0.0f;
         float cabWidthM = 0.78f;
         float cabDepthM = 0.36f;
+
+        /** How high the cabinet's sound leaves from (`CabinetLayout::soundHeightM`). */
+        float cabSourceHeightM = 0.38f;
+
+        /** How tall the cabinet is: the box sounds go round or over. */
+        float cabHeightM = 0.76f;
+
+        /** The radius the front beams with: one cone's (`DriverSpec::sd`). */
+        float frontRadiusM = 0.12f;
+
+        /** Whether anything leaves through the back -- an open back or a back port -- and if so
+            from how high, and the radius it beams with: the hole's, or the back ports' together. */
+        bool rearOpen = false;
+        float rearHeightM = 0.38f;
+        float rearRadiusM = 0.2f;
 
         /** Whether the second room microphone is in use. Both are always built. */
         bool pair = false;
@@ -87,10 +117,15 @@ public:
         speaker, came out a decibel over its own, so it was measured again: 12.70 (22.08 dB).
         When the cabinet gained its interior, its richer breakup and the baffle step on what the
         room is fed -- half the bottom gone, as a cabinet heard from across a room has it -- it came
-        out 2.36 dB under, and was measured again: 16.66 (24.43 dB). Changing the room's physics,
+        out 2.36 dB under, and was measured again: 16.66 (24.43 dB). When the room's paths fell as one
+        over their own length (`referenceDistanceM`) and the sound left from the middle of the cones
+        rather than a fixed height, it came out 0.2 dB under: 17.06 (24.64 dB). When the cabinet became a
+        front and a back with the box between them, each beaming by its radius, the reflections losing
+        their top to the absorbers and the tail fed the cabinet's power rather than its sound on its
+        axis, it came out 0.55 dB under: 18.17 (25.19 dB). Changing the room's physics,
         or what the speaker radiates, changes this number; re-measure it against the old room, as
         the room-level test does. */
-    static constexpr float levelCalibration = 16.66f;
+    static constexpr float levelCalibration = 18.17f;
 
     /** Message thread: sizes the delay lines for `sampleRate`, then clears everything. */
     void prepare (double sampleRate);
@@ -109,8 +144,9 @@ public:
     /** After a rebuild at silence: every gain, delay and filter lands on its target. */
     void snap() noexcept;
 
-    /** One sample of the pressure the cabinet radiated, already faded with the model. */
-    inline Output process (float input, const Dsp::Ramps& ramps) noexcept;
+    /** One sample of the pressure the cabinet radiated from its front and from its back, already
+        faded with the model. The back is ignored unless the shape has one (`Shape::rearOpen`). */
+    inline Output process (float front, float rear, const Dsp::Ramps& ramps) noexcept;
 
     float reverbSeconds() const noexcept { return reverb.load (std::memory_order_relaxed); }
 
@@ -121,9 +157,10 @@ public:
     /** How far room microphone A stands from the cabinet's source, metres. */
     float roomMicrophoneDistance() const noexcept { return micDistance.load (std::memory_order_relaxed); }
 
-    /** How high the cabinet's sound leaves from, metres off the floor: about where the middle
-        of a cabinet standing on the floor is. */
-    static constexpr float sourceHeightM = 0.38f;
+    /** The distance the room's paths are heard against, metres: about where room microphone A
+        stands at the defaults, where `levelCalibration` was measured. A path this long is heard at
+        the cabinet's own level; one twice as long, six decibels under it. */
+    static constexpr float referenceDistanceM = 2.0f;
 
     /** A room microphone's height, metres. The same number `Physics::roomMicHeightM` holds. */
     static constexpr float roomMicHeightM = Physics::roomMicHeightM;
@@ -144,8 +181,8 @@ public:
         Point3 axis;
     };
 
-    /** Where the cabinet's sound leaves from in `room`: over the cabinet's centre, at
-        `sourceHeightM`. The picture draws the cabinet's position from the same numbers. */
+    /** Where the cabinet's sound leaves from in `room`: over the cabinet's centre, at the middle
+        of its cones (`RoomSpec::sourceHeightM`). The picture draws the cabinet's position from the same numbers. */
     static Point3 sourcePosition (const Physics::RoomSpec& room) noexcept;
 
     /** Where a room microphone stands in `room` (the room with the cabinet placed in it),
@@ -186,12 +223,39 @@ private:
         float dcInput = 0.0f;
     };
 
-    /** One room microphone's sound from the cabinet: the direct sound, then the reflections
-        that are built for it. */
-    struct RoomMic
+    /** One room microphone's sound from one of the cabinet's sources: the direct sound, then the
+        reflections that are built for it. */
+    struct Paths
     {
         EarlyTap direct;
         std::array<EarlyTap, numTaps> taps {};
+    };
+
+    /** One room microphone: what it hears of the front, and of the back. */
+    struct RoomMic
+    {
+        Paths front, rear;
+    };
+
+    /** One of the cabinet's two sources, as the room is built from it. */
+    struct Source
+    {
+        Point3 position;
+        float facingX = 0.0f, facingY = 1.0f, facingZ = 0.0f;
+        float radiusM = 0.12f;
+    };
+
+    /** The room with the cabinet in it, as `buildPaths` reads it: the room, the box in its own
+        frame (`Physics::BoxObstacle`) and the frame's place and turn. */
+    struct Scene
+    {
+        Physics::RoomSpec room;
+        Physics::BoxObstacle box;
+        float centreX = 0.0f, centreY = 0.0f;
+        float rightX = 1.0f, rightY = 0.0f, forwardX = 0.0f, forwardY = 1.0f;
+
+        Physics::BoxPoint local (float x, float y, float z) const noexcept;
+        Point3 world (const Physics::BoxPoint&) const noexcept;
     };
 
     /** What `buildMic` reports back for the readouts. */
@@ -202,12 +266,12 @@ private:
         float distance = 0.0f;
     };
 
-    MicBuild buildMic (RoomMic&, const Physics::RoomSpec&, Physics::RoomPoint fractions, const Shape&,
-                       float alpha) noexcept;
+    MicBuild buildPaths (Paths&, const Scene&, const Source&, const RoomMicrophone&, float polar, float alpha) noexcept;
     void buildTail (const Physics::RoomSpec&, float damping, float reverbSeconds) noexcept;
 
     /** One room microphone's sound for one sample: direct and early reflections. */
     inline float readMic (RoomMic&, const Dsp::Ramps&) noexcept;
+    inline float readPaths (Paths&, const std::vector<float>& from, const Dsp::Ramps&) noexcept;
 
     /** Lands a microphone's taps on their targets and clears their filters, for a microphone
         that is coming into use. */
@@ -220,9 +284,25 @@ private:
     float dcPole = 0.999f;
 
     /** What the cabinet radiated, for the taps to read behind. */
-    std::vector<float> ring;
+    std::vector<float> ring, rearRing;
     int ringMask = 0;
     int ringWrite = 0;
+
+    /** Whether the back is heard at all: only when something leaves through it. It changes only
+        with what the cabinet is made of, which is a fade to silence and a rebuild. */
+    bool rearOpen = false;
+
+    /** How late the tail hears the back against the front, samples (`build`). */
+    float tailRearDelay = 1.0f;
+
+    /** What a wall's absorbers leave of a reflection's top, hertz: the tail's own damping corner,
+        once per reflection. */
+    float wallCornerHz = 11000.0f;
+
+    /** The tail is fed each source's power, not its sound on its axis: a one-pole each at the
+        corner its beam narrows from (`build`), and its state. */
+    float tailFrontLp = 1.0f, tailRearLp = 1.0f;
+    float tailFrontState = 0.0f, tailRearState = 0.0f;
 
     std::array<RoomMic, 2> mics {};
 
@@ -260,30 +340,40 @@ private:
 //==============================================================================
 inline float Room::readMic (RoomMic& mic, const Dsp::Ramps& ramps) noexcept
 {
+    auto sum = readPaths (mic.front, ring, ramps);
+
+    if (rearOpen)
+        sum += readPaths (mic.rear, rearRing, ramps);
+
+    return sum;
+}
+
+inline float Room::readPaths (Paths& paths, const std::vector<float>& from, const Dsp::Ramps& ramps) noexcept
+{
     // Every tap is read, not only the active ones: the count changes as the room is resized,
     // and a tap dropped out of the loop would take its share of the output with it in one
     // sample. An inactive tap has a target gain of zero and fades out.
-    const auto tap = [this, &ramps] (EarlyTap& t)
+    const auto tap = [this, &ramps, &from] (EarlyTap& t)
     {
         t.gain += ramps.gain * (t.targetGain - t.gain);
         t.delaySamples += ramps.delay * (t.targetDelay - t.delaySamples);
         t.lpCoefficient += ramps.gain * (t.targetLp - t.lpCoefficient);
 
-        const auto delayed = Dsp::readLinear (ring.data(), ringWrite, ringMask, juce::jmax (1.0f, t.delaySamples));
+        const auto delayed = Dsp::readLinear (from.data(), ringWrite, ringMask, juce::jmax (1.0f, t.delaySamples));
 
         t.lpState += t.lpCoefficient * (delayed - t.lpState);
         return t.gain * t.lpState;
     };
 
-    auto sum = tap (mic.direct);
+    auto sum = tap (paths.direct);
 
-    for (auto& t : mic.taps)
+    for (auto& t : paths.taps)
         sum += tap (t);
 
     return sum;
 }
 
-inline Room::Output Room::process (float input, const Dsp::Ramps& ramps) noexcept
+inline Room::Output Room::process (float front, float rear, const Dsp::Ramps& ramps) noexcept
 {
     constexpr auto norm = 0.35355339f;   // 1 / sqrt 8, after the Hadamard
 
@@ -291,7 +381,8 @@ inline Room::Output Room::process (float input, const Dsp::Ramps& ramps) noexcep
 
     // Written once; every read is behind the write pointer and the tail is fed from the
     // same sample.
-    ring[(size_t) (ringWrite & ringMask)] = input;
+    ring[(size_t) (ringWrite & ringMask)] = front;
+    rearRing[(size_t) (ringWrite & ringMask)] = rearOpen ? rear : 0.0f;
 
     // The first room microphone is always in use.
     const auto earlyA = readMic (mics[0], ramps);
@@ -321,7 +412,14 @@ inline Room::Output Room::process (float input, const Dsp::Ramps& ramps) noexcep
         earlyB = readMic (mics[1], ramps);
     }
 
-    const auto feed = input * lateGain;
+    // The tail is the whole room, fed by everything the cabinet puts into it, front and back: the
+    // back a little late, as `build` says why.
+    tailFrontState += tailFrontLp * (front - tailFrontState);
+
+    if (rearOpen)
+        tailRearState += tailRearLp * (Dsp::readLinear (rearRing.data(), ringWrite, ringMask, tailRearDelay) - tailRearState);
+
+    const auto feed = (rearOpen ? tailFrontState + tailRearState : tailFrontState) * lateGain;
 
     for (int i = 0; i < numLines; ++i)
     {

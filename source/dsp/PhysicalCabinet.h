@@ -29,7 +29,7 @@
        a delay of r/c, and the beaming of a cone heard off its axis  (here: the cone taps, each
        cone's surface as a Rayleigh integral)
     -> the box's walls, ringing                                      (CabinetWalls)
-    -> the rear of the cone, when the back is off                    (here: the rear path)
+    -> the ports, or the open back's hole, heard round the box       (here: the port taps)
     -> the capsule: proximity, low cut, resonance, body diffraction  (Capsule)
     -> the room: one or two room microphones on its floor, each
        hearing the cabinet's radiated pressure directly and by its
@@ -139,6 +139,15 @@ private:
         std::array<float, points> nearWeight {};
         std::array<float, points> targetNearWeight {};
 
+        /** The same two, on the modes that go round the cone (`Motor::Zones::azimuthalShape`): each
+            arc weighed by `cos(phi)` round the cone from this speaker's own orientation, so they
+            cancel on the cap and over the cone as a whole, and a capsule over one flank hears that
+            flank. */
+        std::array<float, points> oddWeight {};
+        std::array<float, points> targetOddWeight {};
+        std::array<float, points> oddNearWeight {};
+        std::array<float, points> targetOddNearWeight {};
+
         /** The diaphragm heard off its axis: a one-pole whose corner falls as the zone is heard
             from further to the side, where a diaphragm the size it is starts to cancel itself. */
         float lpCoefficient = 1.0f;
@@ -167,28 +176,29 @@ private:
 
         /** Which motor's ring this cone reads: its speaker size. */
         int motor = Physics::size12;
-    };
 
-    /** The back of the cone, when the back is off: round the box, arriving late and
-        inverted, read from the same rings as the front. */
-    struct RearPath
-    {
-        float delaySamples = 64.0f;
-        float gain = 0.0f;
-        float targetGain = 0.0f;
-        float lpCoefficient = 0.5f;
-        float lpState = 0.0f;
+        /** This speaker's own differences from the others of its size (`Physics::coneSpread`): its
+            sensitivity, and a peak or a dip in its presence region, on what its cone is heard to
+            radiate. Flat, and a gain of one, for a size with one cone. */
+        Dsp::Biquad individual;
+        float sensitivity = 1.0f;
     };
 
     /** One port, as a microphone hears it: a read of the ports' ring at its own delay, its
         share of the ports' air, its own 1/r and the capsule's polar response towards it. A port
-        in the back is heard round the box, as the rear of the cone is. */
+        in the back, and an open back's hole, is heard round the box (`Physics::pathRoundBox`):
+        later by the way round, from the edge it comes round, and through a low-pass for the box's
+        shadow and the opening's beam (`filtered`). */
     struct PortTap
     {
         float delaySamples = 8.0f;
         float targetDelay = 8.0f;
         float gain = 0.0f;
         float targetGain = 0.0f;
+        float lpCoefficient = 1.0f;
+        float targetLp = 1.0f;
+        float lpState = 0.0f;
+        bool filtered = false;
     };
 
     /** As many as the biggest cabinet in the table: an 8x10 is eight cones. */
@@ -248,7 +258,6 @@ private:
 
         std::array<ConeTap, maxCones> taps {};
         std::array<PortTap, Physics::maxLayoutPorts> portTaps {};
-        RearPath rear;
         CabinetWalls walls;
         MicEcho echo;
         Capsule capsule;
@@ -268,8 +277,8 @@ private:
             starts from its targets and cleared states, not from wherever it was left. */
         bool active = false;
 
-        /** Clears the running state of every part: the filters, the walls, the rear path
-            and the cones' filters. The coefficients and the targets are kept. */
+        /** Clears the running state of every part: the filters, the walls and the
+            cones' filters. The coefficients and the targets are kept. */
         void reset() noexcept;
 
         /** Lands every walked value on its target, so nothing ramps from an old model. The
@@ -277,7 +286,7 @@ private:
             on and whose level must keep following the model while it was off. */
         void snap() noexcept;
 
-        /** Lands the capsule, the walls, the rear path and the cones on their targets. */
+        /** Lands the capsule, the walls and the cones on their targets. */
         void landOnTargets() noexcept;
     };
 
@@ -332,8 +341,8 @@ private:
     /** The ports of one microphone, read out of the ports' ring. */
     float readPorts (CloseMic&, const Dsp::Ramps&) noexcept;
 
-    /** One microphone's capsule output for one sample: its cones, the walls, the rear of
-        the cone, and the capsule. The chamber pressure is what every microphone hears
+    /** One microphone's capsule output for one sample: its cones, the ports or the
+        hole, the walls, and the capsule. The chamber pressure is what every microphone hears
         from the same box. */
     float capture (CloseMic&, float bafflePressure, float sidePressure, const Dsp::Ramps&) noexcept;
 
@@ -386,11 +395,14 @@ private:
     float baffleStepCoefficient = 0.0f;
     float baffleStepState = 0.0f;
 
+    /** The same on what leaves through the back, which is a panel of the same width. */
+    float rearStepState = 0.0f;
+
+    /** Whether anything leaves through the back: an open back, or a port in it. */
+    bool radiatesFromBack() const noexcept;
+
     std::array<Motor, Physics::numSizes> motors {};
 
-    /** The air the ports push out, all of it, at a metre: every motor's share summed by its
-        cones. One ring for every port, because every port carries the same air in proportion
-        to its conductance; each microphone reads it at each port's own distance. */
     /** The air inside the cabinet and its ports (`Enclosure`), shared by every motor. */
     Enclosure enclosure;
 
@@ -398,6 +410,7 @@ private:
     std::array<std::vector<float>, Physics::maxLayoutPorts> portRings;
     int portMask = 0;
     int portWrite = 0;
+
     int activePorts = 0;
 
     /** The motor the output is normalised against: the size with the most cones. */

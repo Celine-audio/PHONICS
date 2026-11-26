@@ -107,6 +107,15 @@ public:
         moved from there, so a preset is where you start, not a lock. */
     void applyPlacementPreset (int index);
 
+    /** Message thread. Sets the amplifier's three output-impedance controls to the amp `index`
+        names in `Physics::amplifiers`, as gestures. They can be moved from there; the page then
+        calls it CUSTOM. */
+    void applyAmplifierPreset (int index);
+
+    /** Message thread. Sets the speaker's three impedance-shape controls to the curve `index`
+        names in `Physics::speakerCurves`, as gestures; moved from there, the page calls it CUSTOM. */
+    void applySpeakerCurve (int index);
+
     /** Chooses a cabinet preset as the page does: the box, and with it what the cabinet it is drawn
         from comes with -- its speakers' model, its board and its back. A host moving the cabinet
         parameter alone changes only the box. */

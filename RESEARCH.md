@@ -288,10 +288,14 @@ faster than theirs, which was left, since it is what a cab IR carries least.
 The air inside a box is the textbook rectangular room, scaled down (Kinsler et al., *Fundamentals of
 Acoustics*, the rigid-walled rectangular cavity: modes `cos(l pi x / W) cos(m pi y / H) cos(n pi z / D)`
 at `c/2 sqrt((l/W)^2 + (m/H)^2 + (n/D)^2)`, driven by volume sources through their shapes; Morse and
-Ingard, *Theoretical Acoustics*, for the modal expansion of a source in a cavity). A box open at the
-back is closed at one end of its depth and open at the other, and its depth goes in odd quarter-waves.
+Ingard, *Theoretical Acoustics*, for the modal expansion of a source in a cavity). A box with part of
+its back open is that cavity with a hole in it: the hole's air a mass with Ingard's end corrections,
+its mouth a radiating piston (Beranek, *Acoustics*, the radiation impedance of a piston; Ingard, "On
+the theory and design of acoustic resonators", JASA 25(6), 1953, for an orifice's corrections),
+a Helmholtz resonator against the box's spring that draws on the modes where it is. Its depth goes
+towards quarter-waves only as the hole becomes the whole back.
 A cone's back drives a mode by the mode's shape averaged over its face, `2 J1(ka) / ka` for a plane
-wave across a disc. The modes' Q (30 closed, less as the back opens) is an estimate for hard, unlined
+wave across a disc. The modes' Q (30, the open back's hole damping them further by what it radiates) is an estimate for hard, unlined
 wooden boxes; lined hi-fi boxes are far lower.
 
 A port is a tube, the Helmholtz resonator's neck as a transmission line (Beranek, *Acoustics*, the
@@ -318,7 +322,87 @@ are estimates from each speaker's breakup and roll-off.
 Measured against Fractal's DynaCab IRs as the response at 1/24 octave over its own third-octave average
 (RMS, 150 Hz to 6 kHz, the fine run of peaks and dips a real close-miked IR has): the IRs measure 1.6
 to 1.8 dB; the model measured 0.3 to 0.6 before the cabinet's inside was modelled and 1.1 to 1.3
-after, the open-back Class A as rough as the closed 4x12 once its depth was a quarter-wave.
+after, the open-back Class A as rough as the closed 4x12 once its depth was a quarter-wave (measured then;
+the open back is a hole in a closed box's modes now, and has not been measured against them since).
+
+### The motor, the amplifier, the ports and the room, second pass
+
+From the two review handoffs (2026-11-26). What each rests on:
+
+- **Reciprocity.** The force factor that turns current into force is the one that turns velocity
+  into back-EMF; a non-linear `Bl(x)` is one curve used both ways (Klippel, "Tutorial: Loudspeaker
+  Nonlinearities -- Causes, Parameters, Symptoms", JAES 54(10), 2006). The model took the back-EMF
+  from the linear Bl and has been corrected.
+- **The curves' shapes.** Klippel's measured `Bl(x)`, `Kms(x)` and `Le(x)` of woofers are seldom
+  symmetric: Bl's top sits off the rest position, the suspension stiffens faster one way, and an
+  overhung coil without a shorting ring has an inductance that rises going into the iron and falls
+  coming out. The reluctance force is `i^2/2 dL/dx` (same tutorial). None of the speakers here has
+  published curves, so the leans are ESTIMATES of the usual sizes.
+- **Two-stage heating.** The voice coil warms over seconds and the magnet structure over minutes
+  (Klippel, "Nonlinear Modeling of the Heat Transfer in Loudspeakers", JAES 52(1/2), 2004; Button,
+  "Heat dissipation and power compression in loudspeakers", JAES 40(1/2), 1992). The 40 K and four
+  minutes are ESTIMATES.
+- **Output impedance.** A valve power amp with little or no feedback has an output impedance of the
+  order of the speaker's nominal or more (damping factors of 0.3 to 2 against a solid-state amp's
+  50 or more), so the voltage across the coil follows the speaker's impedance curve: the resonance
+  and the inductive top come up. Standard amplifier and loudspeaker texts (e.g. Small, "Direct-
+  Radiator Loudspeaker System Analysis", JAES 20(5), 1972, for the source resistance in the
+  driver's Q) give the mechanism.
+- **Port mouths.** The reflection of an open pipe's end falls as `1 - (ka)^2 / 2` unflanged and
+  `1 - (ka)^2` flanged at low `ka` (Levine and Schwinger, "On the radiation of sound from an
+  unflanged circular pipe", Phys. Rev. 73(4), 1948; Kinsler et al. for the flanged piston). The
+  viscous and thermal losses at a tube's wall are `alpha = 2.95e-5 sqrt(f) / a` nepers a metre in
+  air (Kirchhoff's result, in Beranek): for a 10 cm, 30 cm port at 500 Hz, under 1% a pass, so the
+  mouths are the losses that matter.
+- **Port compression and chuffing.** Air leaving a port fast separates at the mouth's edge as a
+  jet, a resistance growing with the air's speed, and turns turbulent and noisy past about 10 m/s;
+  ports are designed to stay under 10 to 17 m/s (Roozen, Vael, Nieuwland, Hirschberg, "Reduction of
+  bass-reflex port nonlinearities by optimizing the port geometry", AES Convention 104, 1998;
+  Vanderkooy, "Nonlinearities in loudspeaker ports", AES Convention 104, 1998). The K of 1.5, the
+  onset and the noise's share are ESTIMATES.
+- **A cone's azimuthal modes.** A free-edged disc's modes come in nodal circles and nodal diameters
+  (`J_m(beta r) cos(m phi)`); a real paper cone, never perfectly even, rings its first `m = 1` modes
+  between its radial ones (Kinsler et al. for the disc; Frankort, "Vibration patterns and radiation
+  behavior of loudspeaker cones", JAES 26(9), 1978, for cones). They radiate nothing on the axis
+  and nothing far off in sum, and a capsule over one flank hears that flank. Their frequencies and
+  size are ESTIMATES.
+- **The room microphone's distance.** A direct sound falls as one over its path and a diffuse
+  field fills the room evenly (Kuttruff, *Room Acoustics*); the room microphones now hear both so.
+
+### The speaker's impedance shape
+
+The SPEAKER controls (2026-11-26) scale three textbook terms of the lumped model -- the suspension's
+stiffness, its mechanical resistance and the coil's inductance (Thiele, Small; the L2R2 coil as
+Leach's lossy inductance has it) -- rather than drawing a curve. Their four presets were fitted
+against the load curves of the Axe-Fx III cab block (firmware 33P02; `speaker_impedance/`, its README
+says how they were read out) for a Class-A 2x12, a Rectifier 4x12 straight and slanted, and an SV 8x10:
+the resonance's place and height and the rise of the top, three numbers a cabinet. Those curves are
+themselves a model ("the HF rise is the firmware's model, not measured driver data", in their
+README), so the fits are ESTIMATES of what such a cabinet's speaker is like, not measurements.
+
+### The cabinet's front and back in the room
+
+The room hears the cabinet as two sources with the box between them, not one point with a directivity
+curve (`Room`, `physics/Diffraction.h`). What each piece rests on:
+
+- **The beam.** A baffled piston of radius a is 3 dB down off its axis where `k a sin(theta)` is
+  about 1.6 (Beranek, *Acoustics*, the piston's directivity `2 J1(x) / x`); one one-pole at that
+  corner stands in for it. Behind its own plane a piston has no beam to speak of: what it loses there
+  is the box's shadow.
+- **The shadow.** A path the box blocks takes the shortest way round it -- the taut string round a
+  convex obstacle, over its top or round its sides, never under the floor it stands on -- and keeps
+  what is long against the detour: a one-pole at `c / 2 detour`, the half-wavelength of Fresnel's
+  first zone. An ESTIMATE in its constant; the edge itself (Vanderkooy's discrete edge source, the
+  close microphones' `EdgeTap`) is not modelled for the room.
+- **The power.** A baffled piston's directivity index is 2 at the bottom and `(k a)^2` far above it,
+  so its power against its on-axis pressure is a one-pole at `k a = sqrt 2`; the reverberant field is
+  fed by the power (Kuttruff, *Room Acoustics*), so the tail is fed through it. The front's half-space
+  at the bottom is the baffle step on what the room is fed (Olson).
+- **The dipole.** An open back's front and back in opposition, `s` apart, radiate `(k s)^2 / 3` of a
+  monopole's power at the bottom (averaged over the sphere); the tail hears the back `s / (c sqrt 3)`
+  after the front, which gives the same. `s` is the way round the box, its depth and half its width.
+- **The absorbers.** Porous absorbers take the top of a reflection first; each reflection is given the
+  tail's own damping corner once per wall it meets.
 
 ## Open Questions
 

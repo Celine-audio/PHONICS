@@ -97,7 +97,7 @@ Physics::RoomSpec Stage::placed() const
 {
     return Physics::placeCabinet (Physics::roomFor (settings.roomSize),
                                   { settings.cabX, settings.cabY, settings.cabAngleDegrees, settings.cabTiltDegrees },
-                                  layout.widthM, layout.depthM);
+                                  layout.widthM, layout.depthM, layout.soundHeightM());
 }
 
 juce::Rectangle<float> Stage::viewArea() const

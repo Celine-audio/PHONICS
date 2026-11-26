@@ -171,9 +171,12 @@ namespace Physics
         // Celestion Blue -- the Alnico Blue, "T.530", fitted as standard to the Vox AC30 -- 8 ohm.
         // PUBLISHED: Fs 75 Hz, Re 6.4 ohm, 100 dB, 75 Hz-5 kHz, 15 W. ESTIMATE: Mms, Qts, Le, Bl,
         // Xmax, chosen for what a 15 W alnico twelve is: a light cone, a small excursion, and a
-        // breakup bright and early -- the chime is a cone, not an amplifier.
+        // breakup bright and early -- the chime is a cone, not an amplifier. Qts 0.50 makes its Qms
+        // 3.6, a paper cone's, and an AC30's open-back peak the 45 ohms or so such a cabinet shows;
+        // it was 0.62, over the 0.58 its own Mms, Bl and Re give for Qes, which no speaker can be
+        // (its suspension's losses came out below nothing, floored, and its peak at a kilohm).
         { "Blue", 0.305f, 0.0455f,
-          0.030f, 75.0f, 0.62f, 6.4f, 0.00055f, 12.5f, 0.0008f,
+          0.030f, 75.0f, 0.50f, 6.4f, 0.00055f, 12.5f, 0.0008f,
           2300.0f, 3.8f, 5500.0f, 100.0f, "Alnico Blue", 6.0f, 15.0f },
 
         // Jensen C12K, 8 ohm: the ceramic twelve in Fender's '65 Deluxe Reverb and Twin Reverb
@@ -203,11 +206,6 @@ namespace Physics
         1200.0f, 2.5f, 4200.0f, 102.0f, "Legend B15", 8.0f, 300.0f
     };
 
-    /** Eminence Legend B102, 8 ohm, from its datasheet (rev. 2005). PUBLISHED, all of it:
-        Fs 48 Hz, Re 6.89 ohm, Le 0.67 mH, Qts 0.39 (Qms 5.31, Qes 0.42), Mms 28 g,
-        Sd 344.9 cm2, Bl 11.8 Tm, Xmax 3.0 mm, 93 dB, 44 Hz-4 kHz. Its whizzer cone carries
-        the top past the usable range the sheet quotes: the curve dips at 2.5 kHz and holds
-        to about 8 kHz before it falls, which is where the breakup and roll-off are read. */
     /** The ten-inch bass speakers: a cabinet of tens takes whichever is chosen (`physSpeaker10`).
 
         Eminence Legend B102, 8 ohm, from its datasheet (rev. 2005). PUBLISHED, all of it:
@@ -232,7 +230,6 @@ namespace Physics
           1500.0f, 2.6f, 2800.0f, 91.8f, "Legend BP102", 1.0f, 200.0f }
     }};
 
-    inline constexpr const DriverSpec& bass10 = tens[0];
     inline constexpr int numTens = (int) tens.size();
 
     /** Jensen C8R, 8 ohm, from jensentone.com. PUBLISHED, all of it: Fs 126 Hz, Re 6.73 ohm,
@@ -308,4 +305,40 @@ namespace Physics
 
         return 0;
     }
+
+    //==============================================================================
+    /** No two speakers off a line are the same. Four Vintage 30s in a 4x12 differ by a few percent
+        in their sensitivity and in where and how hard their cones break up -- which is why an
+        engineer goes looking for the best speaker in a cabinet, and why a cabinet of four has
+        narrower, messier dips than one speaker four times over. Each place in a cabinet has its
+        speaker's own differences, taken from its driver's figures:
+
+        - `sensitivityDb`: its level against the others';
+        - `breakupDb` at `breakupRatio` of the driver's first breakup mode: where its cone's paper,
+          glue and surround make its presence region a little hotter or a little duller;
+        - `nodalDegrees`: which way across the cone its modes that go round it sit (`Motor`), since a
+          real cone is never perfectly even and they settle where it is least so.
+
+        ESTIMATES, of the spread a guitar speaker's production has: half a decibel of sensitivity,
+        a decibel and a half in the presence region. A size with one cone in the cabinet takes none
+        of it -- that one speaker is the published curve -- and a size with several has the spread
+        taken about its own mean, so the cabinet as a whole is still that curve. */
+    struct ConeSpread
+    {
+        float sensitivityDb = 0.0f;
+        float breakupDb = 0.0f;
+        float breakupRatio = 1.5f;
+        float nodalDegrees = 0.0f;
+    };
+
+    inline constexpr std::array<ConeSpread, 8> coneSpread {{
+        {  0.3f,  1.2f, 1.60f,  20.0f },
+        { -0.4f, -0.9f, 2.10f, 110.0f },
+        {  0.1f, -0.4f, 1.30f,  65.0f },
+        { -0.2f,  1.0f, 2.60f, 160.0f },
+        {  0.4f, -1.3f, 1.80f,  35.0f },
+        { -0.1f,  0.6f, 1.45f, 135.0f },
+        { -0.3f,  0.3f, 2.30f,  80.0f },
+        {  0.2f, -0.5f, 1.70f,   5.0f }
+    }};
 } // namespace Physics

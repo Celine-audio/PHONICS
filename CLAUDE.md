@@ -81,6 +81,7 @@ to override; the option is cached, so a build folder keeps the answer it was fir
 | The box's walls ringing | `source/dsp/CabinetWalls` |
 | The capsule's filters and body diffraction | `source/dsp/Capsule` |
 | Early reflections and the diffuse tail | `source/dsp/Room` |
+| The way round the cabinet: the shortest path past the box, its shadow, a radiator's beam | `source/physics/Diffraction.h` |
 | What the controls decide, as one value | `source/dsp/CabinetSettings.h` — and which changes are structural |
 | Filters, delay reads, shared arithmetic | `source/dsp/Biquad`, `source/dsp/DelayRead.h`, `source/dsp/DspMath.h` |
 | What that chain is made of | `source/physics/` — one header per subject; `Physics.h` includes them all |
@@ -105,7 +106,9 @@ to override; the option is cached, so a build folder keeps the answer it was fir
 | The speakers as a sheet: size, model, position, add and remove | `source/ui/DriverList` |
 | The ports as a sheet: shape, size, length, position, panel, add and remove | `source/ui/PortList` |
 | TECHNICAL: the figures the cabinet comes out to, and the excursion meter | `source/ui/TechnicalPanel` |
-| The cab IR at the page's foot: its frequency response and the impulse, rendered on a thread of its own | `source/ui/IrView` |
+| The cab IR's frequency response at the page's foot, rendered on a thread of its own | `source/ui/IrView` |
+| The speaker's impedance and the amp's controls at the page's foot | `source/ui/ImpedancePanel`, the shared axis in `source/ui/FrequencyPlot.h` |
+| The amps, their output impedance, the speaker's impedance shape and its curve presets, and a speaker's impedance in its box | `source/physics/Amplifiers.h` |
 | Where each driver's and microphone's numbers come from | `source/physics/Drivers.h`, `source/physics/Microphones.h`, `RESEARCH.md` ("Data sources") |
 | Small controls, fonts, the page's spacing (`Ui::Space`) | `source/ui/Controls`, `source/ui/Style` |
 | The window | `source/PluginEditor` — toolbar and a canvas scaled as a whole; layout and wiring only |
@@ -207,18 +210,25 @@ profiler with extra steps, and the reason to have it is gone.
 
 `source/dsp/PhysicalCabinet.cpp`, in the order the samples go through it:
 
-1. **The coil's circuit** — `Le` and `Re` against the back-EMF the moving coil
-   generates, so impedance rises with frequency and the drive the cone sees depends on
-   how fast it is already moving. The inductance is **lossy** (an L2R2 model: a third of
-   `Le` plain, the rest shunted by the eddy currents in the pole), so the impedance rises
-   more slowly than a pure inductance's and the top is not choked off by the coil. The
-   inductance moves with the coil (`Motor::leSlope`, a fifth per xmax, up going in), which also
-   pulls the coil inward by the reluctance force, and the resistance follows the coil's
-   temperature -- see "The speaker drive".
+1. **The coil's circuit** — the amplifier's output impedance, `Re` and `Le` against the back-EMF
+   the moving coil generates, so impedance rises with frequency and the drive the cone sees depends
+   on how fast it is already moving (see "The amplifier"). The inductance is **lossy** (an L2R2
+   model: a third of `Le` plain, the rest shunted by the eddy currents in the pole), so the
+   impedance rises more slowly than a pure inductance's and the top is not choked off by the coil.
+   The inductance moves with the coil, `Le (1 + 0.22 u - 0.08 u^2)` with `u` the travel in xmax
+   (`Motor::leSlope`, `leCurve`: up going into the iron, down coming out of the gap either way),
+   and pulls the coil towards where it is higher by the reluctance force, `i^2/2 dL/dx`. The
+   resistance follows the coil's temperature -- see "The speaker drive".
 2. **The mechanical system** — force `Bl·i` against moving mass, suspension compliance and
    the pressure of the air behind the cone (`Enclosure::pressureOn`, item 4). **`Bl(x)` and `Kms(x)` are curves rather than numbers**
-   (`physics/Drivers.h`), which is what makes a loud low note compress and a quiet one not:
-   the coil leaves the gap and the suspension stiffens as the cone travels.
+   (`Motor.h`), which is what makes a loud low note compress and a quiet one not: the coil leaves
+   the gap and the suspension stiffens as the cone travels. Both lean: Bl's top is a tenth of xmax
+   off the rest position (`blOffset`) and the suspension stiffens faster one way (`kmsLean`), which
+   is the second harmonic and the drift a loud speaker has (ESTIMATES, Klippel's usual shapes). **The
+   force factor is one number both ways**: the back-EMF is `Bl(x)·v`, so a coil leaving the gap loses
+   its push and its electrical damping together, the reciprocity the lumped model rests on. It used
+   to take the back-EMF from the linear Bl, which kept the damping while losing the force, and
+   compressed too early and too hard.
 3. **Cone acceleration**, which is what radiates pressure: `p = ρ0·Sd·a / 2πr`. Velocity
    and displacement are integrated out of it for the excursion meter and the stiffness
    curve, and nothing else needs them.
@@ -229,7 +239,9 @@ profiler with extra steps, and the reason to have it is gone.
      spring, which is what tunes a sealed box -- the compliance, `V / (rho c^2)`. Above it the box
      rings: the sound off the back of each cone crosses the box, reflects off the walls and comes
      back to push on the cones. The interior is the box's rigid-walled modes over its inside
-     dimensions (the board's thickness off each side), the lowest twelve under 1.5 kHz, each an
+     dimensions (the board's thickness off each side), the lowest 32 under 1.5 kHz (which reach about
+     1 kHz on a 4x12, 830 Hz on an 8x10 and 1.45 kHz on a 1x12; it was twelve, which stopped at
+     550 to 950 Hz and left one band of boxiness rather than a box's colour), each an
      oscillator driven by everything that moves air into the box, weighted by its shape where it
      does: each cone's back averaged over the cone's face (`2 J1(ka) / ka`), each port's inner
      mouth. The pressure they make at a size's cones is the force on its back, so the cones feel
@@ -240,7 +252,7 @@ profiler with extra steps, and the reason to have it is gone.
      cones: an estimate). A retune keeps the same modes and moves them -- a mode swapped for
      another while it rang was a crackle when a dimension was dragged; a build chooses them afresh.
    - **The ports are tubes**: a waveguide each, the tube's length and its end corrections, open at
-     the outer mouth (its top let out as a radiator's is, ka of one) and driven by the interior's
+     the outer mouth and driven by the interior's
      pressure at the inner one -- a front port's a tube's length behind the baffle, a back one's in
      front of the back panel. At the bottom that is the air in the tube against the box's spring,
      the Helmholtz tuning; **the tuning is never a number of its own**, it is what the ports'
@@ -249,12 +261,41 @@ profiler with extra steps, and the reason to have it is gone.
      own sample and half its open end's low-pass delay, and the modes' share of the air just inside
      the mouth, which is already in the end correction. Higher up a port is a pipe with its own
      half-wave resonances, and a ported box leaks some of its midrange -- the box's modes included --
-     out of it. Each port radiates from its own mouth into a ring of its own (`portRings`), and each
-     microphone hears a front port at its own distance and angle and a back one round the box.
-   - **An open back** is a leak across the spring, as it always was, and makes the depth a tube
-     closed at the baffle and open at the back: its modes go in odd quarter-waves (an AC30's lowest
-     at 356 Hz -- the hollow middle an open-back combo has), damped by the hole in proportion to
-     how open it is. **With the back off, the ports do nothing**: a port is the air in the tube
+     out of it. **Both mouths lose their top**: the outer one is flanged by its panel and lets out
+     what is above ka of 0.7 (`|R| = 1 - (ka)^2`), the inner one stands in the box and lets its top
+     into it above ka of one; a 30 cm port's half-wave rings with a Q of 11, where the outer mouth
+     alone left it at 24 (a lossless tube's would be a hundred). The tube's walls lose next to
+     nothing (`2.95e-5 sqrt(f) / a` nepers a metre: under 1% a pass), so they are left out. **A port
+     pushed hard compresses and chuffs**: air leaving the mouth fast comes away as a jet, a
+     resistance of `K rho |v| / 2` (K 1.5, `Enclosure::jetLossPerSpeed`), which takes `K|v|/2c` off
+     what the mouth reflects -- the port gives less at its tuning, where its air is fastest -- and
+     past 10 m/s the jet turns turbulent and adds a rush of noise in proportion to the flow and to
+     how far past it is (`chuffOnsetSpeed`, `chuffShare`). All ESTIMATES. A quiet note, and so an
+     exported IR, never reaches either. Each port radiates from its own mouth into a ring of its own (`portRings`), and each
+     microphone hears a front port at its own distance and angle and a back one round the box
+     (`Physics::pathRoundBox`, below).
+   - **An open back is a hole the cone breathes through** (`Physics::openBackHole`, `Enclosure::Hole`):
+     the share of the back that is open, its air a mass (the board and Ingard's end correction
+     inside, shrinking to nothing as the hole becomes the whole back) and its mouth radiating (the
+     outside air's mass, 0.71 of its radius, across the plane wave's resistance `rho c / A`, which
+     below ka of one is a piston's `(ka)^2 / 2` of it), solved implicitly every sample -- too short
+     and wide to be a tube. Against the box's spring it is a Helmholtz resonance of its own, about
+     190 Hz on an AC30, 125 Hz on a 4x12 with its back 40% off: **below it the hole shorts the
+     spring and the cone is nearly free**, so an open combo's resonance is its speaker's (an AC30's
+     at 70 Hz, where the known curve has it, with no fitting); at it the hole's air holds the cone
+     back as a port's does; above it the box loads the cone as a closed one. The box's modes are a
+     closed box's, and the hole draws on them where it is, as a port does, pulling the depth's
+     down and damping them by what it radiates. What leaves it is the back of the cones, a source of
+     its own at the middle of the back panel. A close microphone hears it round the box, by the
+     shorter of the ways round its sides and over its top (`Physics::pathRoundBox`), from the edge
+     it comes round and through a low-pass for the box's shadow and the hole's beam; the room hears
+     it as the cabinet's back (see "The room is a room microphone"), so an open back is a dipole
+     there, nulled at the sides and loudest behind. Close up it gives 4.3 dB more at 50 Hz and
+     1.8 less at 125 Hz; in the room, in front, 3 dB less at 50 Hz ("the material is audible and
+     the open back is not a switch"). It was a resistance across the spring,
+     which kept most of the spring, and quarter-wave modes as though the whole back were gone, the
+     spring kept as well: open and closed differed by a decibel. **With the back off, the ports do
+     nothing**: a port is the air in the tube
      against the air the box holds, and an open box holds none. The page greys the port sheet and
      keeps the ports for when the back goes on again; a test holds an open box with ports and
      without them to the same output, sample for sample.
@@ -275,7 +316,17 @@ profiler with extra steps, and the reason to have it is gone.
    J0 with its nodal circles, averaged over the cap and the two rings, with its area-weighted mean
    taken out -- so summed over the cone it is nothing, and the far field, the published curve, is
    untouched, while close up one ring moves out as the next moves in. Half of it is added on top
-   of the zones' share of the mode (`modeSpread`, an estimate).
+   of the zones' share of the mode (`modeSpread`, an estimate). **Three more go round the cone**
+   (`Motor::numAzimuthal`, at 1.15, 1.75 and 2.45 times the first breakup): one nodal diameter,
+   `cos(phi)` across it, one flank moving out as the other moves in -- modes a perfectly even cone
+   would not ring and a real one does. Their size grows from the cap to the rim
+   (`Zones::azimuthalShape`), and which way each speaker's lie is its own
+   (`Physics::coneSpread::nodalDegrees`). Summed over the cone they are nothing in any direction,
+   so the published curve and the room never hear them; a capsule over one flank hears that
+   flank's, and on the cap or on the line they turn about it hears none. Two capsules on opposite
+   flanks of a Vintage 30, 8.5 cm off the cap, differ by up to 5 dB in a sixth of an octave of the
+   presence region ("a capsule over one flank of a cone hears that flank's modes"). The level is
+   an ESTIMATE.
 6. **The box's walls**, ringing. The interior's pressure pushes on the baffle (the spring and the
    modes along the depth) and on the side (the spring and those with no half-wave up it), and each wall is a plate with its own fundamental — the clamped-plate formula in
    `MaterialSpec::firstModeHz`, from the material's E, density and thickness against this
@@ -290,11 +341,8 @@ profiler with extra steps, and the reason to have it is gone.
    They used to be added, and heard at the capsule's own distance, and on a 1x12 rang seven
    decibels over the cone at their mode. It was a band-pass, which falls only 6 dB an octave
    below the mode; against a cone falling twelve, the walls rose to twenty or forty decibels
-   over the cone in the bottom octave and were most of what a close microphone heard there. A back that
-   is off is a **resistance across the compliance** (the cone stops being loaded) plus a
-   **rear path**: the cone's own pressure, read from the ring a millisecond and a half
-   later, low-passed, inverted and scaled by how open the hole is. Close-miked that is a
-   decibel or two, which is what it is in a room too.
+   over the cone in the bottom octave and were most of what a close microphone heard there. With
+   the back off, the walls hear the pressure the hole leaves in the box (item 4).
 7. **Per cone, as a surface** (`ConeTap`): the Rayleigh integral over the cone, in three zones
    (`Motor::Zones`) -- the cap, an inner ring and an outer ring, out to 30%, 70% and the whole of
    its radius, each a flat annulus set back from the rim by its share of the cone's depth (an
@@ -303,8 +351,9 @@ profiler with extra steps, and the reason to have it is gone.
    one to four times it, the cap carrying what they no longer do (the coil drives the cone at its
    centre, and above breakup the motion dies away in the paper before it reaches the rim), plus
    each mode's radial shape (item 5). Area for area the three add up to the whole cone, so the
-   far field is the speaker's curve. The motor writes each zone's velocity and its integral, a
-   pair a sample, into a ring of its own (scaled as its pressure ring is, `rho Sd v / 2 pi`). A
+   far field is the speaker's curve. The motor writes each zone's velocity and its integral, and the
+   same of the modes that go round the cone at the zone's share of them (item 5), four floats a
+   sample, into a ring of its own (scaled as its pressure ring is, `rho Sd v / 2 pi`). A
    zone heard from the capsule is the angle theta(R) of the circle at each distance R that lies on
    it, and the integral of theta times the acceleration over R is a sum of velocity reads at the
    edges of `zoneBins` stretches of R, weighted by how theta changes there -- on the axis, a disc
@@ -326,7 +375,18 @@ profiler with extra steps, and the reason to have it is gone.
      `sqrt(h^2 + a^2)` away would, which is what the mic sheet's PROX figure reads;
    - the **diaphragm heard off its axis**: a one-pole per zone at `c / (2 pi a sin theta)`, the
      opening `a` halfway between the capsule's radius and the body's (an estimate), so an SM57
-     turned 45 degrees is a couple of decibels darker at 6 to 10 kHz, as Shure's polar plots have it.
+     turned 45 degrees is a couple of decibels darker at 6 to 10 kHz, as Shure's polar plots have it;
+   - the **modes that go round the cone**, by each arc's `cos(phi)` round the cone from the
+     speaker's own orientation (Simpson over the arc, both halves): their own pressure and near-field
+     weights, on the ring's second pair.
+
+   **No two speakers are the same** (`Physics::coneSpread`, one entry per place in the cabinet):
+   each has its sensitivity (half a decibel of spread), a peak or a dip of a decibel or so in its
+   presence region at its own share of the breakup, and its modes round the cone lying its own way.
+   Heard per cone, after its zones (`ConeTap::individual`, `sensitivity`), taken about its size's
+   mean so the cabinet as a whole is still the published curve, and not at all for a size with one
+   cone -- that speaker *is* the curve. It is why a 4x12's cones are not four copies, and why an
+   engineer goes looking for the best one (ESTIMATES).
 
    **It is what keeps a microphone off the cap from going boomy, and an angled one honest.** The
    bottom is the whole surface, which a few centimetres hardly change, and only the top moves: as a
@@ -412,14 +472,28 @@ row 22, section header 18. Nothing on the page places itself with a spacing lite
 own, so a margin on the left half is the margin on the right, and an inspector's padding is
 the page's padding. A spacing that is not in that list is added to it first.
 
-**Under both halves, the cabinet's impulse response** (`IrView`): the cab IR that EXPORT IR writes
-(`IrExport::render`, close microphones only, no room), drawn as its frequency response under the
-left half (a twelfth of an octave smoothed, 20 Hz to 20 kHz, 42 dB under its peak) and as the
-impulse, its first 10 ms, under the right. It is rendered on a thread of its own whenever what it
-depends on changes -- the room's controls are taken out of the comparison, so moving the room
-renders nothing -- and a drag faster than it renders is drawn at the last settings it finished.
-It is information, so it is plain: no box, nothing to click. Every microphone off draws NO
-MICROPHONE ON. `PhysicsPageTests` holds it to the exported IR sample for sample.
+**Along the page's foot, the cab's response and the speaker's impedance**, each under its half,
+both 122 px tall on one frequency axis (`FrequencyPlot.h`).
+
+- **FREQUENCY RESPONSE** (`IrView`, under the left half): the cab IR that EXPORT IR writes
+  (`IrExport::render`, close microphones only, no room), a twelfth of an octave smoothed, 20 Hz to
+  20 kHz, 42 dB under its peak. It is rendered on a thread of its own whenever what it depends on
+  changes -- the room's controls are taken out of the comparison, so moving the room renders
+  nothing -- and a drag faster than it renders is drawn at the last settings it finished. Plain, as
+  information is. Every microphone off draws NO MICROPHONE ON. `PhysicsPageTests` holds it to the
+  exported IR's response exactly. (It also drew the impulse, under the right half, until the
+  impedance took that place.)
+- **SPEAKER IMPEDANCE** (`ImpedancePanel`, under the right half): on the left, one speaker's
+  impedance in ohms as the model has it in this box (`Physics::speakerImpedance`: Re, the lossy coil,
+  and the motional part with the box's air, the ports or the open back behind the cone), its
+  resonance in the box the peak; dashed over it, the amplifier's output impedance
+  (`Physics::amplifierImpedance`), so where the two are alike -- where the amp lets the speaker's
+  curve through -- can be seen. A line of plain text names the speaker's nominal impedance and the
+  peak. On the right, two columns of controls, named SPEAKER and AMP in the heading's band.
+  SPEAKER is the curve's own shape (`Physics::SpeakerShape`, see "The speaker's shape"): CURVE (a menu
+  of `Physics::speakerCurves`, or CUSTOM once moved), FREQ, PEAK and COIL. AMP is the amp: MODEL (a
+  menu of `Physics::amplifiers`, or CUSTOM), Z OUT, RESONANCE and PRESENCE (see "The amplifier"). The
+  curve is computed on the message thread from the tables, not by running the model.
 
 The left half is a stage over an inspector, both 752 wide: the inspector is 148 px, the
 height of the mic sheet and of ROOM PARAMETERS, and the stage takes the rest (470 px). The right half takes the left half as its model.
@@ -430,8 +504,8 @@ preset is, just before it). Under the title, from the stage's top to the page's 
 
 - **ENCLOSURE** (`EnclosurePanel`): SIZE as W, H and D, three equal fields with their names in the
   heading over them; FRONT, STRAIGHT or SLANTED and its angle; BACK, CLOSED or OPEN and how much
-  of it is open (`CabinetLayout::openBack`, an AC30's is half -- it is the leak the model takes
-  and the hole the stage draws); PANELS, a menu of the boards (wood and thickness).
+  of it is open (`CabinetLayout::openBack`, an AC30's is half -- it is the hole the model breathes
+  through and the hole the stage draws); PANELS, a menu of the boards (wood and thickness).
 - **DRIVERS** (`DriverList`): eight slots, a row per speaker with its SPEAKER (size and model as
   one field, `12" VINTAGE`, its menu every speaker grouped under its size), X and Y as fields and
   a × to take it out, then "+ ADD SPEAKER" in the first free slot and the rest drawn
@@ -701,7 +775,9 @@ microphones**, chosen by `physRoomMicMode` (0 Mono, 1 Pair).
 
 - **Placement.** Each stands on the floor at 1.2 m (`Physics::roomMicHeightM`), kept 0.3 m
   (`roomMicMarginM`) inside the walls, and aimed at the cabinet's source, which is the point
-  over the cabinet's centre at 0.38 m (`Room::sourcePosition`). Its place is a pair of
+  over the cabinet's centre at the middle of its cones (`CabinetLayout::soundHeightM`,
+  `Room::sourcePosition`): 0.38 m on a 4x12, twice that on an 8x10. It was a fixed 0.38 m, which
+  had every reflection and the microphones' aim wrong for a tall bass cabinet. Its place is a pair of
   fractions of the usable floor, so it stays in the room whatever size the room control makes
   it: `physRoomMicX` and `physRoomMicY` for microphone A, `physRoomMic2X` and `physRoomMic2Y`
   for B. `Physics::roomMicPosition` turns the fractions into metres and `roomMicFractions` is
@@ -710,16 +786,39 @@ microphones**, chosen by `physRoomMicMode` (0 Mono, 1 Pair).
 - **Pattern.** `physRoomMicPattern` is Omni, Cardioid or Figure-8 (`Physics::roomMicPolar`),
   shared by both microphones. The pattern is judged against each microphone's own aim, not
   against the room's axes.
-- **What each hears.** Its **direct sound**: the cabinet's radiation toward it, with its own
-  delay, its own pattern against its aim and the top end that the cabinet's beaming takes off.
+- **The cabinet is two sources and an obstacle.** The **front** is the cones and the front ports,
+  leaving a centimetre off the middle of the baffle at the cones' height; the **back** is what
+  leaves through an open back or a back port, off the middle of the back panel -- the hole's centre,
+  or the back ports' (`Room::Shape::rearOpen`, fed separately: `Room::process (front, back)`). Each
+  beams by its own radius (`Physics::beamCornerHz`: a piston 3 dB down where `k a sin(theta)` is 1.6
+  -- a cone's for the front, the hole's or the back ports' for the back, which faces the other way),
+  and the box between them is in the way: a path the box blocks goes the shorter way round its sides
+  or over its top, as a string pulled taut (`Physics::pathRoundBox`, `physics/Diffraction.h`), is
+  that much later and quieter, arrives from the edge it came round, and keeps only what is long
+  against the detour (`Physics::diffractionCornerHz`, a one-pole at `c / 2 detour`). Each path's
+  three corners, the air's, the beam's and the shadow's, are one one-pole (`seriesCornerHz`). So
+  behind a closed 4x12 the room is about 9 dB darker, top against bottom, than in front ("behind the
+  cabinet, it is heard dark"), and an open back's dipole comes out of the geometry: where the two
+  ways are alike, at the side, the bottom cancels by 11 dB; in front the back is half a metre late
+  and takes little; behind, the back is the nearer and comes first ("an open back is a dipole").
+  It was one point, with a cabinet directivity of 0.35 of the level and 0.3 of the top behind, and
+  the back heard by the room a fixed 1.5 ms after the front from every direction.
+- **What each hears.** From each source, its **direct sound**: the source's radiation toward it,
+  with its own delay, its own pattern against its aim from where the sound arrives, and the top the
+  beam, the box and the air take off,
+  **falling as one over its distance** against `Room::referenceDistanceM` (2 m, where microphone A
+  stands at the defaults), as every reflection does over its own path: a room microphone moved
+  from one metre to four hears 11 dB less of the cabinet and its first reflections, and the same
+  tail, which fills the room. It used to hear the direct sound at one level wherever it stood, the
+  reflections only judged against it, so its distance was a blend control rather than a distance.
   Then up to **24 image-source early reflections** inside 120 ms -- each image in its own tap
   for good, never re-sorted, so two reflections passing each other as something moves do not
   swap taps (they did, and every swap was a zip and a tick) -- each with the wall's
-  absorption, the extra path length, the pattern at that angle (so a cardioid in a corner is
-  not an omni in a corner) and the **cabinet's own directivity**. The direction each ray left
-  the cabinet in is folded back from its image. A ray that left straight towards the back
-  arrives at 0.35 of the level and 0.3 of the top end of one that left towards the front
-  (the constants are in `directivityToward`). That is what turning the cabinet to a wall changes.
+  absorption -- the top first: each wall a one-pole at the tail's own damping corner,
+  `16000 - 12500 damping` -- the extra path length, the pattern at that angle (so a cardioid in a
+  corner is not an omni in a corner), the source's beam in the direction the ray left (folded back
+  from its image), and the box, if it is in the way of the ray leaving or of the ray coming back to
+  the microphone. That is what turning the cabinet to a wall changes.
 - **Mono and Pair.** Mono is microphone A in both channels. A pair is A in the left and B in
   the right, and the two share one diffuse tail. B is always built, and walks in and out as a
   fade, so switching between one and a pair is never a rebuild or a click. Its taps are not
@@ -730,9 +829,14 @@ microphones**, chosen by `physRoomMicMode` (0 Mono, 1 Pair).
   follows the pattern's diffuse sensitivity (`Physics::diffuseSensitivityOf`), so a cardioid
   takes in less of a diffuse field than an omni. Its reverberation time is Sabine's, from the
   room's volume and the absorption the damping control implies, which is what makes the readout
-  in the panel the truth rather than a label.
+  in the panel the truth rather than a label. **It is fed the cabinet's power, not its front**: what
+  a source sends into the whole room is its sound on its axis less what its beam keeps from the
+  rest, a one-pole at `k a` of the square root of two (a 12" cone's at 640 Hz), which is why the
+  room behind a guitar cabinet is dark. The back is fed to it `s / (c sqrt 3)` after the front, `s`
+  the way round the box, which is the power a dipole that far apart puts into a room, averaged
+  over every direction.
 - **Level.** The room's share is the ROOM knob (`physRoomMix`). Its level against the close
-  sound is `Room::levelCalibration`, 16.66 (24.43 dB: re-measured as the cabinet changed, see
+  sound is `Room::levelCalibration`, 18.17 (25.19 dB: re-measured as the cabinet changed, see
   `Room.h`), which began as the measured ratio between the
   cabinet's radiated pressure per metre and the close capsule's gain at 7 cm. On paper that
   gain is 1 / 0.07 = 14.3. The constant is measured, not derived, and it was taken at the
@@ -767,23 +871,89 @@ therefore comes out at one level at every setting (held to 0.2 dB by "Speaker dr
 comes out at the same level at any drive"), and what changes is what the speaker does with the
 extra current:
 
-- **The cone runs out of travel**: Klippel's `Bl(x)` and `Kms(x)`, as before -- the bottom
-  compresses and flubs.
-- **The coil's inductance moves with it** (`leSlope`), and pulls it inward (the reluctance
-  force): the even harmonics and the creep a hard-driven speaker has.
+- **The cone runs out of travel**: Klippel's `Bl(x)` and `Kms(x)`, both leaning one way -- the
+  bottom compresses and flubs, with the second harmonic and the drift a real one has. The back-EMF
+  falls with Bl, so the coil loses its damping as it loses its push.
+- **The coil's inductance moves with it** (`leSlope`, `leCurve`), and pulls it towards where it is
+  higher (the reluctance force): the even harmonics and the creep a hard-driven speaker has.
 - **The cone runs out of flex**: the breakup modes' acceleration is soft-limited at what the coil
   gives the cone at its rated power (`breakupLimit`) -- the upper-mid grit of a cooked paper cone.
-- **The coil heats**: the power left in its resistance holds it at 150 K over the magnet at its
-  rated power, over five seconds, held under 250 K; copper's 0.39% a kelvin raises its
-  resistance, and the same voltage drives less current -- the sag of a cranked cabinet.
+- **The coil heats, and the magnet after it**: the power left in its resistance holds the coil at
+  150 K over the magnet at its rated power, over five seconds, held under 250 K, and the magnet and
+  its plates at 40 K over the room, over four minutes (`magnetKelvinAtRating`, `magnetSeconds`; a
+  double, since a step a sample on a pole that long is under a float's resolution). Copper's 0.39%
+  a kelvin raises the resistance by both, and the same voltage drives less current -- the sag of a
+  cranked cabinet, and the slow come-back after a loud set.
 
 All four are scaled by the speaker's `ratedPowerW`, so a 15 W Blue is cooked at a drive a 100 W
 G12K takes cleanly. The top of the range is high because a mix's level is not an amplifier's:
 -18 dBFS of guitar at nought is a watt or two in a coil, and a 60 W twelve reaches its rating
-around +24. Measured at +30 with -18 dBFS of noise, a Vintage 30 sags about 1.2 dB over eight
-seconds and a Blue about 2; a -6 dBFS tone at 1 kHz goes from 0.2% distortion at nought to 6-10%.
+around +24. Measured at +30 with -18 dBFS of noise, a Vintage 30 sags about 1.6 dB over eight
+seconds and a Blue about 2.3; a -6 dBFS tone at 1 kHz is 0.24% distortion at nought, 0.9% at +12
+and 3.6% at +24.
 The heating, the inductance and the limits are ESTIMATES, the usual figures for a guitar speaker,
 and say so where they are set (`Motor::build`, `Motor.h`).
+
+### The amplifier
+
+**The amplifier is its output impedance** (`Physics::AmplifierShape`, set at the page's foot under
+SPEAKER IMPEDANCE), three shares of the speaker's nominal impedance, each a parameter:
+**Z OUT** (`physAmpImpedance`, 0 to 300%), flat; **RESONANCE** (`physAmpResonance`, 0 to 200%),
+added below 120 Hz, as an amp's resonance control takes its feedback away at the bottom; and
+**PRESENCE** (`physAmpPresence`, 0 to 200%), added above 2.5 kHz, as a presence control does at the
+top. All default to 0. The coil is fed through it (`Motor::setAmplifier`): the flat part, and this
+sample's share of the low-passed and the high-passed current, are in series with the coil in the
+circuit's implicit solve, and what the two filters carry from the last sample is on the source's
+side, so any setting is stable. The current follows the speaker's own impedance curve. **The
+source rises with the impedance, band by band**: a resonance or presence control takes the amp's
+feedback away in its band, which raises its gain there as much as its output impedance, so the
+source is `(Re + Zout(f)) / Re` of the input at every frequency. Into a resistor of the speaker's
+`Re` the amp is then flat whatever the controls say, and only where the speaker's impedance rises
+over it does their shape come through: RESONANCE at 150% over Z OUT 50% lifts a 4x12's 100 Hz by
+3.2 dB, PRESENCE at 150% its 5 kHz by 1.6 dB, the midrange within a quarter of a decibel ("resonance
+raises the bottom and presence the top, and neither the middle"). Raising the impedance alone, the
+first try, did the opposite: more impedance in a band is less current there.
+**AMP** chooses one of the amps a cabinet is most often heard on (`Physics::amplifiers`: OFF,
+which is solid state; US CLEAN, a Twin; US TWEED, a 5E3; US HI-GAIN, a Rectifier with its
+resonance up; UK CLASSIC, a Super Lead with its presence up; UK CLASS A, an AC30), which sets the
+three (`PluginProcessor::applyAmplifierPreset`); moved by hand it reads CUSTOM. Their figures are
+ESTIMATES: nobody publishes a damping factor, and each is what its circuit implies. At 0 it is a solid-state amp with plenty of feedback, a perfect
+voltage source, which is what the model always was; about 100% is a valve amp with a little
+feedback, and 300% a pentode with none (an AC30, a Plexi). The source is raised by
+`(Re + Zout) / Re`, so a note in the midrange, where the speaker's impedance is about its
+resistance, keeps its level: it is not a second drive. What it changes is where the impedance is
+not `Re` -- the speaker's resonance in its box, and the top, where the coil's inductance rises:
+against solid state, a valve amp at 100% gives a 4x12 of Vintage 30s 4.9 dB more at 100 Hz and
+3.2 dB more at 5 kHz, the midrange within half a decibel ("a valve amp's output impedance lets the
+speaker's own curve through"). The resonance's extra current is extra excursion, so a valve amp's
+low end also compresses and sags sooner with the drive, as a real one's does. The nominal
+impedance is the 4, 8 or 16 ohms `Re` implies (`Physics::nominalOhms`). Several speakers wired to
+one amp share it in proportion, so each coil sees the same share of its own impedance. Walked, not
+a rebuild: the motion carries on.
+
+### The speaker's shape
+
+**The impedance curve's shape is three of the speaker's own figures, scaled** (`Physics::SpeakerShape`,
+the SPEAKER column at the page's foot), each a ratio of its table's, 100% the speaker as published:
+**FREQ** (`physSpeakerResonance`, 50 to 200%) is the suspension's stiffness, as the resonance it
+gives -- the stiffness goes as its square; a new speaker's is high, a played-in one's lower. **PEAK**
+(`physSpeakerPeak`, 25 to 400%) is how tall the resonance stands, as the inverse of the suspension's
+own losses. **COIL** (`physSpeakerCoil`, 25 to 400%) scales the lossy inductance, all three of its
+parts, so its corner stays at a kilohertz and the top rises earlier or later. The motor runs on the
+same three (`Motor::setSpeakerShape`, walked like the amplifier, kept across a build), so the sound
+moves with the curve: FREQ at 150% takes 4.6 dB from a 4x12's 70 Hz through a valve amp and nothing
+from its 600 Hz; COIL at 250% takes 4.5 dB from its 6 kHz ("Speaker shape: the sound moves with the
+impedance curve"). At the defaults every motor constant is the table's, bit for bit, so no trim moved.
+
+**CURVE chooses a fit** (`Physics::speakerCurves`): STOCK, and UK COMBO, US TRAD, US TRAD SLANT and US
+SV -- the three ratios that bring this model's impedance, in that cabinet with its own speakers,
+closest to the curve that cabinet is known to have (the Axe-Fx III cab block's load curves for a
+Class-A 2x12, a Recto 4x12 straight and slanted and an SV 8x10, in `speaker_impedance/`, fitted on
+the log of the ohms from 20 Hz to 10 kHz, the bottom octaves weighted double). Three numbers
+each, not a curve: what the page draws and the model plays is still the speaker in its box. The
+fits and what they reach are written beside the table. The UK Combo's needs no move of the
+resonance at all: the open back's hole puts it at 70 Hz on its own. Changing a slider makes the menu
+read CUSTOM; choosing a cabinet does not choose a curve.
 
 ### Level, and why the microphone does not change it
 
@@ -900,6 +1070,13 @@ two integrals) took them to 130 µs and 282 µs, again in the same session. The 
 (twelve modes and the ports' tubes), eight breakup modes with the surround and the cap, the baffle's
 edges (four reads a cone) and the echo between microphone and cone took them to 162 µs and 318 µs.
 
+The handoffs' round (2026-11-26, the same session before and after): the box's modes from twelve
+to 32, the modes that go round the cone (a second pair of weights on every zone read), each cone's
+own filter, the amplifier, the motor's leaning curves and the magnet's heat, and the ports' losses
+took one mic on a 4x12 from 156 µs to 195 µs and four mics from 313 µs to 434 µs; the 1x12 from
+136 to 161 µs, the 8x10 from 193 to 264 µs -- a quarter to two-fifths more, the most where the
+cones and the modes are most. Four close mics on a 4x12 are still about 4% of a core.
+
 A room with a pair of room microphones (`physRoomMicMode` set to Pair) costs about 30% more
 than the same room in Mono. That is measured on 2026-11-25 and it is relative only: it is a
 ratio between two runs in one session, not a figure to hold a later build to.
@@ -940,10 +1117,21 @@ level moves its trim: subtract the printed offset and round to a tenth.
 
 ### What is not modelled
 
-The power amplifier's saturation and output impedance, a port's chuffing (its losses rising with
-the air's speed), the cones' coupling through the air in front of them, a cone's modes that go
-round it rather than outwards, the slant's effect on the box's standing waves (the modes are a
-straight box's), and the box's standing waves above 1.5 kHz. Each is real; each is a study of its own; leaving them out is a decision
+The power amplifier's saturation; the cones' coupling through the air in front of them (their
+mutual radiation mass and resistance); **each cone's own share of the box's antisymmetric modes**
+-- one motor drives every cone of a size, so the box's pressure on them is averaged over them, and
+a mode with one sign on the left pair of a 4x12 and the other on the right rings the baffle and
+the ports but cannot rock the cones against each other (it would take a motor per cone, or a
+per-cone correction to the shared motion); each speaker's own resonance and stiffness (the spread
+in `Physics::coneSpread` is in what each cone is heard to radiate, not in its motion, for the same
+reason); the slant's effect on the box's standing waves (the modes are a straight box's); the box's
+standing waves above its 32nd, and any lining; the panels past their first mode, the top and the
+back, and the wood driven through the frame by the motor rather than through the air; the floor
+the cabinet stands on, which the room's image sources reflect but nothing couples to; the box as an
+obstacle leaning back with the tilt (it shades as though upright), and in the way of a reflection
+anywhere but its first leg and its last; the grille
+cloth's own reflection; and the tube's own wall losses, worked out and found under 1% a pass.
+Each is real; each is a study of its own; leaving them out is a decision
 rather than an oversight, and it is written down here so the next person does not think
 they were forgotten. (The cabinet's own wood resonances were in this list until the panels were
 added; the two walls are modelled now, the rest of the box is not.)

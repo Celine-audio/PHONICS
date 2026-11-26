@@ -1,5 +1,6 @@
 #pragma once
 
+#include "physics/Amplifiers.h"
 #include "physics/CabinetLayout.h"
 #include "physics/Rooms.h"
 
@@ -71,6 +72,24 @@ struct CabinetSettings
 
     float driveDb = 0.0f;
 
+    /** The amplifier's output impedance, as shares of the speaker's nominal impedance: the
+        midband's, and what is added at the bottom and the top (`Physics::AmplifierShape`,
+        `Motor::setAmplifier`). Continuous: walked, the motion carrying on. */
+    float ampImpedance = 0.0f;
+    float ampResonance = 0.0f;
+    float ampPresence = 0.0f;
+
+    Physics::AmplifierShape amplifierShape() const noexcept { return { ampImpedance, ampResonance, ampPresence }; }
+
+    /** The speaker's impedance shape, as ratios of its table's own (`Physics::SpeakerShape`,
+        `Motor::setSpeakerShape`): its resonance, how tall the resonance stands, its coil's
+        inductance. Every speaker in the box takes the same. Continuous: walked. */
+    float speakerResonance = 1.0f;
+    float speakerPeak = 1.0f;
+    float speakerCoil = 1.0f;
+
+    Physics::SpeakerShape speakerShape() const noexcept { return { speakerResonance, speakerPeak, speakerCoil }; }
+
     /** Which twelve-inch speaker is in the box, for the cabinets that take one. */
     int speaker = 0;
 
@@ -131,7 +150,7 @@ struct CabinetSettings
 
         return Physics::placeCabinet (Physics::roomFor (roomSize),
                                       { cabX, cabY, cabAngleDegrees, cabTiltDegrees },
-                                      cabinetLayout.widthM, cabinetLayout.depthM);
+                                      cabinetLayout.widthM, cabinetLayout.depthM, cabinetLayout.soundHeightM());
     }
 
     /** A microphone's position on the baffle, metres from its centre, held to the
@@ -191,6 +210,12 @@ struct CabinetSettings
             && cabinet == other.cabinet
             && mics == other.mics
             && exactlyEqual (driveDb, other.driveDb)
+            && exactlyEqual (ampImpedance, other.ampImpedance)
+            && exactlyEqual (ampResonance, other.ampResonance)
+            && exactlyEqual (ampPresence, other.ampPresence)
+            && exactlyEqual (speakerResonance, other.speakerResonance)
+            && exactlyEqual (speakerPeak, other.speakerPeak)
+            && exactlyEqual (speakerCoil, other.speakerCoil)
             && speaker == other.speaker
             && speaker10 == other.speaker10
             && material == other.material

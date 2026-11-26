@@ -5,6 +5,7 @@
 #include "Controls.h"
 #include "DriverList.h"
 #include "EnclosurePanel.h"
+#include "ImpedancePanel.h"
 #include "IrView.h"
 #include "MicSheet.h"
 #include "PortList.h"
@@ -33,9 +34,10 @@
     (`EnclosurePanel`); DRIVERS, every speaker as a row (`DriverList`); PORTS, every port as a row
     (`PortList`); and TECHNICAL, the figures it all comes out to (`TechnicalPanel`).
 
-    **Under both, the cabinet's impulse response** (`IrView`): the cab IR EXPORT IR would write,
-    drawn as its frequency response under the left half and the impulse under the right, rendered
-    again whenever what it depends on changes.
+    **Along the foot, the cab IR and the speaker's impedance.** Under the left half, the frequency
+    response of the cab IR EXPORT IR would write (`IrView`), rendered again whenever what it depends
+    on changes; under the right, the speaker's impedance with the amp driving it, and the amp's
+    controls (`ImpedancePanel`).
 
     **What is drawn is the model.** The cones are where the layout puts them, the room is
     `Physics::roomFor`, and every readout -- RT60, the reflections, the room microphone's distance,
@@ -73,8 +75,9 @@ public:
 
     void refresh();
 
-    /** The impulse response at the page's foot, for a test to wait on its render. */
+    /** The response and the impedance at the page's foot, for the tests. */
     IrView& getIrView() noexcept { return irView; }
+    ImpedancePanel& getImpedancePanel() noexcept { return impedance; }
 
     void lookAndFeelChanged() override { repaint(); }
 
@@ -120,8 +123,9 @@ private:
     PortList ports;
     TechnicalPanel technical;
 
-    // Under both halves.
+    // Along the foot: the cab's response under the left half, the speaker's impedance under the right.
     IrView irView;
+    ImpedancePanel impedance;
 
     // What refresh() last saw, so a timer tick that changes nothing paints nothing.
     PhysicalCabinet::Settings settings;

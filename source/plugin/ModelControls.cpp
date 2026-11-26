@@ -23,6 +23,12 @@ ModelControls::ModelControls (juce::AudioProcessorValueTreeState& apvts)
       back (raw (apvts, ParamID::physBack)),
       material (raw (apvts, ParamID::physMaterial)),
       drive (raw (apvts, ParamID::physDrive)),
+      ampImpedance (raw (apvts, ParamID::physAmpImpedance)),
+      ampResonance (raw (apvts, ParamID::physAmpResonance)),
+      ampPresence (raw (apvts, ParamID::physAmpPresence)),
+      speakerResonance (raw (apvts, ParamID::physSpeakerResonance)),
+      speakerPeak (raw (apvts, ParamID::physSpeakerPeak)),
+      speakerCoil (raw (apvts, ParamID::physSpeakerCoil)),
       roomMix (raw (apvts, ParamID::physRoomMix)),
       roomSize (raw (apvts, ParamID::physRoomSize)),
       roomDamping (raw (apvts, ParamID::physRoomDamping)),
@@ -82,6 +88,12 @@ CabinetSettings ModelControls::read() const noexcept
     }
 
     settings.driveDb = drive->load();
+    settings.ampImpedance = ampImpedance->load();
+    settings.ampResonance = ampResonance->load();
+    settings.ampPresence = ampPresence->load();
+    settings.speakerResonance = speakerResonance->load();
+    settings.speakerPeak = speakerPeak->load();
+    settings.speakerCoil = speakerCoil->load();
     settings.roomMix = roomMix->load();
     settings.roomSize = roomSize->load();
     settings.roomDamping = roomDamping->load();

@@ -328,6 +328,24 @@ void PluginProcessor::applyPlacementPreset (int index)
     setParameterAsGesture (apvts, ParamID::physCabAngle, preset.angleDegrees);
 }
 
+void PluginProcessor::applyAmplifierPreset (int index)
+{
+    const auto& shape = Physics::amplifiers[(size_t) juce::jlimit (0, Physics::numAmplifiers - 1, index)].shape;
+
+    setParameterAsGesture (apvts, ParamID::physAmpImpedance, shape.impedance);
+    setParameterAsGesture (apvts, ParamID::physAmpResonance, shape.resonance);
+    setParameterAsGesture (apvts, ParamID::physAmpPresence, shape.presence);
+}
+
+void PluginProcessor::applySpeakerCurve (int index)
+{
+    const auto& shape = Physics::speakerCurves[(size_t) juce::jlimit (0, Physics::numSpeakerCurves - 1, index)].shape;
+
+    setParameterAsGesture (apvts, ParamID::physSpeakerResonance, shape.resonance);
+    setParameterAsGesture (apvts, ParamID::physSpeakerPeak, shape.peak);
+    setParameterAsGesture (apvts, ParamID::physSpeakerCoil, shape.coil);
+}
+
 void PluginProcessor::applyCabinetPreset (int index)
 {
     const auto chosen = juce::jlimit (0, Physics::numCabinets - 1, index);

@@ -581,43 +581,43 @@ TEST_CASE ("Physics: the material is audible and the open back is not a switch")
     REQUIRE (biggest > 0.4f);
     REQUIRE (biggest < 8.0f);
 
-    // An open back is two things at once -- the box stops loading the cone, and the rear
-    // of the cone arrives at the capsule out of phase -- so what it must not be is a
-    // single number either. The low end moves, and the middle moves differently.
-    auto closed = settings;
-    closed.material = 0;
-    closed.openBack = false;
-
-    auto open = closed;
-    open.openBack = true;
-
-    // Where it is worth hearing, which is not the 4x12: a combo is nearly all hole, and
-    // that is the cabinet whose back people actually take off.
-    auto combo = settingsFor (0, 0);
+    // An open back is a hole the cone breathes through, and what it changes depends on where it is
+    // heard from. Close up, below the hole's own resonance the box no longer loads the cone, which
+    // is nearly free -- an AC30's resonance is its speaker's, not the closed box's -- so the cone
+    // gives more of the bottom octave; at the hole's resonance the hole's air holds the cone back,
+    // as a port's does, and gives less. In the room, the back of the cones comes out of the hole and
+    // meets their front late by the way round the box and inverted, and the bottom thins: a dipole.
+    auto combo = settingsFor (Physics::Preset::ukCombo, 0);
+    combo.material = Physics::cabinets[(size_t) Physics::Preset::ukCombo].material;
+    combo.speaker = Physics::modelIndexOf (*Physics::cabinets[(size_t) Physics::Preset::ukCombo].driver);
+    combo.mics[0].offsetXCm = Physics::cabinets[(size_t) Physics::Preset::ukCombo].positions[0].x * 100.0f;
     combo.openBack = false;
     const auto closedCombo = combo;
     combo.openBack = true;
 
-    // Below the speaker's resonance, where the box's air is what the cone is working against.
-    const auto closedLow = levelAt (closedCombo, 60.0f);
-    const auto openLow = levelAt (combo, 60.0f);
-    const auto closedMid = levelAt (closedCombo, 500.0f);
-    const auto openMid = levelAt (combo, 500.0f);
+    const auto change = [&] (float hz, bool roomOnly)
+    {
+        auto a = combo, b = closedCombo;
 
-    WARN ("open combo: 60 Hz " << 20.0f * std::log10 (openLow / closedLow) << " dB, 500 Hz "
-          << 20.0f * std::log10 (openMid / closedMid) << " dB");
+        if (roomOnly)
+        {
+            a.mics[0].enabled = b.mics[0].enabled = false;
+            a.roomMix = b.roomMix = 1.0f;
+        }
 
-    // The box stops loading the cone, and the chamber stops holding the pressure the walls ring
-    // with, so the bottom goes thin -- that is the sound of an open back, and the number is a
-    // decibel or so rather than a switch between two samples (-1.2 dB at 60 Hz, measured). A
-    // close microphone hears the front of the cone; the rear of it is most of a metre away
-    // round the box, so what comes back is a fraction of a decibel of dipole -- enough to make
-    // the bottom and the lower middle move differently, and not enough to be a second sound.
-    // Both halves of that are asserted: it must thin, and it must not move like a switch.
-    REQUIRE (20.0f * std::log10 (openLow / closedLow) < -0.3f);
-    REQUIRE (20.0f * std::log10 (openLow / closedLow) > -3.0f);
-    REQUIRE (std::abs (20.0f * std::log10 (openLow / closedLow)
-                       - 20.0f * std::log10 (openMid / closedMid)) > 0.1f);
+        const auto relative = [&] (float f) { return 20.0f * std::log10 (levelAt (a, f) / levelAt (b, f)); };
+        return relative (hz) - relative (1000.0f);
+    };
+
+    const auto closeLow = change (50.0f, false);
+    const auto closeHole = change (125.0f, false);
+    const auto roomLow = change (50.0f, true);
+
+    WARN ("open combo against closed: close up " << closeLow << " dB at 50 Hz, " << closeHole << " at 125 Hz; in the room "
+          << roomLow << " dB at 50 Hz");
+    REQUIRE (closeLow > 2.0f);
+    REQUIRE (closeHole < -1.0f);
+    REQUIRE (roomLow < -3.0f);
 
     // And the rear of the cone arrives round the box, late and inverted, so what is left
     // of the front is a different sum: the impulse response is not the closed one.

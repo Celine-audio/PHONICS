@@ -4,6 +4,7 @@
 #include <PluginProcessor.h>
 #include <plugin/IrExport.h>
 #include <ui/Controls.h>
+#include <ui/ImpedancePanel.h>
 #include <ui/IrView.h>
 #include <ui/MicCatalog.h>
 #include <ui/MicSheet.h>
@@ -13,6 +14,7 @@
 #include <ui/Stage.h>
 
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/matchers/catch_matchers_floating_point.hpp>
 
 #include <vector>
 
@@ -739,52 +741,93 @@ TEST_CASE ("The breadcrumb and the stage's own requests move between the room an
 }
 
 //==============================================================================
-TEST_CASE ("The impulse response at the page's foot is the cab IR, and follows the cabinet", "[ui]")
+TEST_CASE ("The response at the page's foot is the cab IR's, and follows the cabinet", "[ui]")
 {
     Page page;
     auto& view = page.physicsPanel()->getIrView();
     REQUIRE (view.waitForRender (20000));
 
-    // It is the IR EXPORT IR writes, cab only, peak at one.
+    // It is the response of the IR EXPORT IR writes, cab only, its peak at nought.
     const auto exported = IrExport::render (page.plugin.getPhysicsSettings(), IrExport::Options {});
-    const auto peak = exported.getMagnitude (0, 0, exported.getNumSamples());
-    const auto& impulse = view.getImpulse();
-
-    REQUIRE (impulse.size() == (size_t) std::ceil (IrView::shownSeconds * IrExport::rate));
-
-    auto shownPeak = 0.0f, largestDifference = 0.0f;
-
-    for (size_t i = 0; i < impulse.size(); ++i)
-    {
-        shownPeak = juce::jmax (shownPeak, std::abs (impulse[i]));
-        largestDifference = juce::jmax (largestDifference, std::abs (impulse[i] - exported.getSample (0, (int) i) / peak));
-    }
-
-    REQUIRE (shownPeak > 0.999f);
-    REQUIRE (largestDifference < 1.0e-6f);
-
     const auto& response = view.getResponseDb();
+
     REQUIRE (response.size() == IrView::responseFrequencies().size());
+    REQUIRE (response == IrView::responseOf (exported));
     REQUIRE (*std::max_element (response.begin(), response.end()) == 0.0f);
 
     // The room is not in it: moving the room changes nothing drawn.
-    const auto before = impulse;
+    const auto before = response;
     setParameter (page.plugin.getAPVTS(), ParamID::physRoomMix, 90.0f);
     page.pump();
     REQUIRE (view.waitForRender (20000));
-    REQUIRE (view.getImpulse() == before);
+    REQUIRE (view.getResponseDb() == before);
 
     // A microphone moved out is a different IR.
     setParameter (page.plugin.getAPVTS(), ParamID::physDistance, 20.0f);
     page.pump();
     REQUIRE (view.waitForRender (20000));
-    REQUIRE (view.getImpulse() != before);
+    REQUIRE (view.getResponseDb() != before);
 
     // With every microphone off there is nothing to draw.
     setParameter (page.plugin.getAPVTS(), ParamID::physMicOn1, 0.0f);
     page.pump();
     REQUIRE (view.waitForRender (20000));
-    REQUIRE (view.getImpulse().empty());
+    REQUIRE (view.getResponseDb().empty());
 
     savePicture (page.render(), "phonics-page-silent-ir.png");
+}
+
+TEST_CASE ("The speaker's impedance at the page's foot, and the amp that drives it", "[ui]")
+{
+    Page page;
+    auto& panel = page.physicsPanel()->getImpedancePanel();
+    page.pump();
+
+    // The speaker's curve: its resonance in the box is its peak, well over its nominal impedance,
+    // and the midrange's floor is about its coil's resistance.
+    const auto& ohms = panel.getSpeakerOhms();
+    const auto& f = ImpedancePanel::frequencies();
+    REQUIRE (ohms.size() == f.size());
+
+    auto floor = 1000.0f;
+
+    for (size_t i = 0; i < f.size(); ++i)
+        if (f[i] > 200.0f && f[i] < 1000.0f)
+            floor = juce::jmin (floor, ohms[i]);
+
+    const auto peak = *std::max_element (ohms.begin(), ohms.end());
+    INFO ("resonance at " << panel.getPeakHz() << " Hz, " << peak << " ohms; the midrange's floor " << floor << " ohms");
+    CHECK (panel.getPeakHz() > 60.0f);
+    CHECK (panel.getPeakHz() < 200.0f);
+    CHECK (peak > 2.0f * panel.getNominalOhms());
+    CHECK (floor > 0.6f * panel.getNominalOhms());
+    CHECK (floor < 1.2f * panel.getNominalOhms());
+
+    // Choosing an amp sets the three controls, and the amp's curve follows: an AC30's output
+    // impedance is twice the speaker's in the midband.
+    page.plugin.applyAmplifierPreset (5);
+    page.pump();
+
+    const auto settings = page.plugin.getPhysicsSettings();
+    CHECK (Physics::amplifierIndexOf (settings.amplifierShape()) == 5);
+    const auto middle = (size_t) std::distance (f.begin(), std::lower_bound (f.begin(), f.end(), 600.0f));
+    CHECK_THAT (panel.getAmplifierOhms()[middle] / panel.getNominalOhms(), Catch::Matchers::WithinAbs (2.0, 0.25));
+
+    savePicture (page.render(), "phonics-page-impedance.png");
+
+    // Choosing a speaker curve sets the speaker's three controls, and the curve moves with them: the
+    // slant's resonance stands higher and lower than the stock speaker's (here in the straight box the page opens on).
+    const auto stockHz = panel.getPeakHz();
+    const auto stockPeak = *std::max_element (panel.getSpeakerOhms().begin(), panel.getSpeakerOhms().end());
+
+    page.plugin.applySpeakerCurve (3);
+    page.pump();
+
+    CHECK (Physics::speakerCurveIndexOf (page.plugin.getPhysicsSettings().speakerShape()) == 3);
+    const auto slantPeak = *std::max_element (panel.getSpeakerOhms().begin(), panel.getSpeakerOhms().end());
+    INFO ("stock " << stockHz << " Hz, " << stockPeak << " ohms; slant " << panel.getPeakHz() << " Hz, " << slantPeak << " ohms");
+    CHECK (panel.getPeakHz() > 1.2f * stockHz);
+    CHECK (slantPeak < 0.85f * stockPeak);
+
+    savePicture (page.render(), "phonics-page-impedance-curve.png");
 }

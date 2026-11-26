@@ -21,11 +21,14 @@ void CabinetWalls::snap() noexcept
 {
     for (auto& panel : panels)
         panel.gain = panel.targetGain;
+
+    delaySamples = targetDelay;
+    heardGain = targetHeardGain;
 }
 
 void CabinetWalls::setCapsuleDepth (float depthM, double sampleRate) noexcept
 {
-    delaySamples = juce::jlimit (1.0f, (float) ringSize - 3.0f,
+    targetDelay = juce::jlimit (1.0f, (float) ringSize - 3.0f,
                                  depthM / Physics::speedOfSound * (float) sampleRate);
 }
 

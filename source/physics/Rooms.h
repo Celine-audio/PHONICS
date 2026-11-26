@@ -33,6 +33,10 @@ namespace Physics
             does, so its footprint on the floor is the same and only its aim changes. */
         float tiltDegrees = 0.0f;
 
+        /** How high the cabinet's sound leaves from, metres off the floor
+            (`CabinetLayout::soundHeightM`). */
+        float sourceHeightM = 0.38f;
+
         float surfaceArea() const noexcept { return 2.0f * (width * depth + width * height + depth * height); }
         float volume() const noexcept { return width * depth * height; }
     };
@@ -114,8 +118,10 @@ namespace Physics
         corner through it. A room too small for the footprint centres it on that axis
         rather than placing it outside the walls. */
     inline RoomSpec placeCabinet (RoomSpec room, CabPlacement placement,
-                                  float cabinetWidthM, float cabinetDepthM) noexcept
+                                  float cabinetWidthM, float cabinetDepthM, float sourceHeightM = 0.38f) noexcept
     {
+        room.sourceHeightM = juce::jmax (0.05f, sourceHeightM);
+
         const auto bounds = placementBounds (room, cabinetWidthM, cabinetDepthM, placement.angleDegrees);
 
         room.positionX = bounds.maxX > bounds.minX

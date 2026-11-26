@@ -7,7 +7,7 @@ void Motor::prepare (int size)
     ring.assign ((size_t) size, 0.0f);
 
     for (auto& zone : zoneRings)
-        zone.assign ((size_t) size * 2, 0.0f);
+        zone.assign ((size_t) size * zoneFrame, 0.0f);
 
     ringMask = size - 1;
     write = 0;
@@ -25,6 +25,12 @@ void Motor::reset() noexcept
     for (auto& mode : modes)
         mode.reset();
 
+    for (auto& mode : azimuthalModes)
+        mode.reset();
+
+    for (auto& section : azimuthalMassFilter)
+        section.reset();
+
     surroundFilter.reset();
     capFilter.reset();
 
@@ -40,13 +46,63 @@ void Motor::reset() noexcept
     write = 0;
 }
 
+void Motor::setAmplifier (const Physics::AmplifierShape& shape) noexcept
+{
+    amplifier = shape;
+
+    auto& c = constants;
+    const auto re = juce::jmax (0.5f, c.coldResistance);
+    const auto nominal = Physics::nominalOhms (re);
+    const auto middle = juce::jmax (0.0f, shape.impedance) * nominal;
+    const auto low = juce::jmax (0.0f, shape.resonance) * nominal;
+    const auto high = juce::jmax (0.0f, shape.presence) * nominal;
+
+    // The low-passed current: a one-pole, `y += a (i - y)`, so this sample's current carries `a` of
+    // the resonance's part and the last state `1 - a`. The high-passed one is the current less its
+    // own low-pass at the presence corner: `(1 - b) (i - y)`.
+    c.resonanceCoefficient = Dsp::onePoleCoefficient (Physics::resonanceCornerHz, rate);
+    c.presenceCoefficient = Dsp::onePoleCoefficient (Physics::presenceCornerHz, rate);
+    c.resonanceFeed = low * (1.0f - c.resonanceCoefficient);
+    c.presenceFeed = high * (1.0f - c.presenceCoefficient);
+    c.sourceResistance = middle + low * c.resonanceCoefficient + high * (1.0f - c.presenceCoefficient);
+    c.sourceGain = (re + middle) / re;
+    c.resonanceGain = low / re;
+    c.presenceGain = high / re;
+}
+
+void Motor::setSpeakerShape (const Physics::SpeakerShape& shape) noexcept
+{
+    speakerShape = shape;
+
+    if (driverSpec == nullptr)
+        return;
+
+    const auto& spec = *driverSpec;
+    auto& c = constants;
+
+    c.stiffness = shape.stiffnessScale() / spec.compliance();
+    c.resistance = spec.mechanicalResistance() * shape.resistanceScale();
+    c.invMassPlusDamping = 1.0f / (c.massOverDt + c.resistance);
+
+    // The coil's inductance, lossy. A datasheet gives one Le, measured at a kilohertz; an ideal
+    // inductor of that value chokes everything above it, which a real coil does not -- the eddy
+    // currents in the pole piece make its impedance rise more slowly. The L2R2 model splits it: a
+    // third stays a plain inductance, and L2, the same Le, sits shunted by R2, set so the branch
+    // turns over at a kilohertz, where the datasheet's Le was measured. (The split is an ESTIMATE,
+    // the usual one for a guitar speaker's iron-heavy motor.) The shape scales all three, so the
+    // corner stays where it is and the rise comes earlier and steeper or later and gentler.
+    const auto le = spec.le * shape.inductanceScale();
+    c.plainInductance = juce::jmax (1.0e-7f, le / 3.0f);
+    c.eddyInductance = juce::jmax (1.0e-7f, le);
+    c.eddyResistance = Dsp::twoPi * 1000.0f * le;
+}
+
 void Motor::build (const Physics::DriverSpec& spec, int conesOfThisSize, double sampleRate) noexcept
 {
     driverSpec = &spec;
     coneCount = conesOfThisSize;
 
     const auto dt = (float) (1.0 / sampleRate);
-    const auto cms = spec.compliance();
 
     state = {};
 
@@ -56,25 +112,12 @@ void Motor::build (const Physics::DriverSpec& spec, int conesOfThisSize, double 
     c.bl = spec.bl;
     c.sd = spec.sd;
     c.xmax = juce::jmax (0.0001f, spec.xmax);
-    c.stiffness = 1.0f / cms;
-    c.resistance = spec.mechanicalResistance();
     c.invDt = 1.0f / dt;
     c.massOverDt = spec.mms / dt;
-    c.invMassPlusDamping = 1.0f / (c.massOverDt + c.resistance);
-    // The coil's inductance, lossy. A datasheet gives one Le, measured at a kilohertz; an ideal
-    // inductor of that value chokes everything above it, which a real coil does not -- the eddy
-    // currents in the pole piece make its impedance rise more slowly. The L2R2 model splits it: a
-    // third stays a plain inductance, and L2, the same Le, sits shunted by R2, set so the branch
-    // turns over at a kilohertz, where the datasheet's Le was measured. (The split is an ESTIMATE,
-    // the usual one for a guitar speaker's iron-heavy motor.)
-    const auto plain = spec.le / 3.0f;
-    const auto l2 = spec.le;
-    const auto r2 = Dsp::twoPi * 1000.0f * l2;
-
-    c.plainInductance = juce::jmax (1.0e-7f, plain);
-    c.eddyInductance = juce::jmax (1.0e-7f, l2);
-    c.eddyResistance = r2;
+    setSpeakerShape (speakerShape);
     c.coldResistance = spec.re;
+    rate = sampleRate;
+    setAmplifier (amplifier);
 
     // The coil's heating (ESTIMATES, the usual figures for a guitar speaker's coil): at its rated
     // power it settles about 150 K above the magnet, over a time constant of five seconds -- which,
@@ -83,6 +126,8 @@ void Motor::build (const Physics::DriverSpec& spec, int conesOfThisSize, double 
     const auto ratedPower = juce::jmax (5.0f, spec.ratedPowerW);
     c.kelvinPerWatt = 150.0f / ratedPower;
     c.heatCoefficient = 1.0f - std::exp (-dt / 5.0f);
+    c.magnetKelvinPerWatt = (double) magnetKelvinAtRating / (double) ratedPower;
+    c.magnetCoefficient = 1.0 - std::exp (-(double) dt / magnetSeconds);
 
     // Where the breakup saturates: the acceleration the coil's force gives the cone at its rated
     // power, as the modes add to it (ESTIMATE). Well below it the breakup is the linear one it
@@ -111,6 +156,20 @@ void Motor::build (const Physics::DriverSpec& spec, int conesOfThisSize, double 
         modeGains[(size_t) i] = lift * shares[(size_t) i] * 1.35f;
     }
 
+    // The modes that go round the cone, between the radial ones (`numAzimuthal`), each lifted to a
+    // share of the presence as the radial ones are (ESTIMATE, set so a capsule over the rim of a
+    // Vintage 30 hears a decibel or two of difference in its presence region from one side of the
+    // cone to the other).
+    constexpr std::array<float, numAzimuthal> azimuthalRatios { 1.15f, 1.75f, 2.45f };
+    constexpr std::array<float, numAzimuthal> azimuthalShares { 0.5f, 0.45f, 0.35f };
+
+    for (int i = 0; i < numAzimuthal; ++i)
+    {
+        const auto q = juce::jlimit (0.7f, 12.0f, 1.8f * spec.breakupQ / (1.0f + 0.08f * (float) (2 * i + 1)));
+        azimuthalModes[(size_t) i] = Dsp::Biquad::bandPass (juce::jmin (spec.breakupHz * azimuthalRatios[(size_t) i], 0.45f * (float) sampleRate), q, sampleRate);
+        azimuthalGains[(size_t) i] = lift * azimuthalShares[(size_t) i] * 1.35f;
+    }
+
     // The surround's dip and the cap's notch: band-passes taken away, the depth asked for at their
     // centres (`1 + gain` of the cone there).
     const auto surroundHz = spec.surroundDipHz > 0.0f ? spec.surroundDipHz : 0.8f * spec.breakupHz;
@@ -128,6 +187,9 @@ void Motor::build (const Physics::DriverSpec& spec, int conesOfThisSize, double 
         zone[0] = coneMassFilter[0];
         zone[1] = coneMassFilter[1];
     }
+
+    azimuthalMassFilter[0] = coneMassFilter[0];
+    azimuthalMassFilter[1] = coneMassFilter[1];
 
     c.halfDt = 0.5f * dt;
     c.integralLeak = 1.0f - Dsp::twoPi * 4.0f * dt;

@@ -171,3 +171,85 @@ TEST_CASE ("Speaker drive: a coil driven hard heats and sags, and a small speake
     CHECK (blueHot < vintageHot);
     CHECK (std::abs (blueCold) < 0.3);
 }
+
+TEST_CASE ("Amplifier: a valve amp's output impedance lets the speaker's own curve through", "[drive][amplifier]")
+{
+    // A solid-state amp holds the voltage across the coil whatever the speaker does. A valve amp
+    // with little feedback has an output impedance as large as the speaker's, so the current
+    // follows the speaker's impedance curve: more where the impedance is high -- the resonance in
+    // its box, and the top, where the coil's inductance rises -- and the same in the midrange,
+    // where the impedance is about the coil's resistance and the source is raised to hold it.
+    const auto levelAt = [] (float share, float hz)
+    {
+        auto settings = settingsFor (Physics::Preset::usTrad, 0.0f);
+        settings.ampImpedance = share;
+        return 20.0 * std::log10 (toneThrough (settings, hz, 0.01f).fundamental);
+    };
+
+    const auto change = [&] (float hz) { return levelAt (1.0f, hz) - levelAt (0.0f, hz); };
+
+    const auto resonance = change (100.0f);
+    const auto middle = change (400.0f);
+    const auto top = change (5000.0f);
+
+    INFO ("a valve amp against solid state: " << resonance << " dB at 100 Hz, " << middle << " dB at 400 Hz, " << top << " dB at 5 kHz");
+    CHECK (std::abs (middle) < 1.5);
+    CHECK (resonance - middle > 3.0);
+    CHECK (top - middle > 1.0);
+}
+
+TEST_CASE ("Amplifier: resonance raises the bottom and presence the top, and neither the middle", "[drive][amplifier]")
+{
+    // An amp's resonance control takes its feedback away at the bottom and its presence control at
+    // the top: the output impedance rises there, and the speaker's own curve comes through there.
+    const auto levelAt = [] (Physics::AmplifierShape shape, float hz)
+    {
+        auto settings = settingsFor (Physics::Preset::usTrad, 0.0f);
+        settings.ampImpedance = shape.impedance;
+        settings.ampResonance = shape.resonance;
+        settings.ampPresence = shape.presence;
+        return 20.0 * std::log10 (toneThrough (settings, hz, 0.01f).fundamental);
+    };
+
+    const Physics::AmplifierShape plain { 0.5f, 0.0f, 0.0f };
+    const Physics::AmplifierShape resonance { 0.5f, 1.5f, 0.0f };
+    const Physics::AmplifierShape presence { 0.5f, 0.0f, 1.5f };
+
+    const auto change = [&] (Physics::AmplifierShape shape, float hz) { return levelAt (shape, hz) - levelAt (plain, hz); };
+
+    INFO ("resonance: " << change (resonance, 100.0f) << " dB at 100 Hz, " << change (resonance, 600.0f) << " at 600 Hz; presence: "
+          << change (presence, 5000.0f) << " dB at 5 kHz, " << change (presence, 600.0f) << " at 600 Hz");
+    CHECK (change (resonance, 100.0f) > 2.0);
+    CHECK (std::abs (change (resonance, 600.0f)) < 1.0);
+    CHECK (change (presence, 5000.0f) > 1.5);
+    CHECK (std::abs (change (presence, 600.0f)) < 1.0);
+}
+
+TEST_CASE ("Speaker shape: the sound moves with the impedance curve", "[drive][speaker]")
+{
+    // The curve's controls are the speaker's own, so the sound follows them. Through a valve amp,
+    // where the speaker's impedance shapes the current, a resonance moved up takes from the bottom
+    // below it, a coil with more inductance takes from the top, and the midrange keeps its level.
+    const auto levelAt = [] (Physics::SpeakerShape shape, float hz)
+    {
+        auto settings = settingsFor (Physics::Preset::usTrad, 0.0f);
+        settings.ampImpedance = 1.0f;
+        settings.speakerResonance = shape.resonance;
+        settings.speakerPeak = shape.peak;
+        settings.speakerCoil = shape.coil;
+        return 20.0 * std::log10 (toneThrough (settings, hz, 0.01f).fundamental);
+    };
+
+    const Physics::SpeakerShape stock;
+    const auto change = [&] (Physics::SpeakerShape shape, float hz) { return levelAt (shape, hz) - levelAt (stock, hz); };
+
+    const Physics::SpeakerShape stiff { 1.5f, 1.0f, 1.0f };
+    const Physics::SpeakerShape longCoil { 1.0f, 1.0f, 2.5f };
+
+    INFO ("a stiffer suspension: " << change (stiff, 70.0f) << " dB at 70 Hz, " << change (stiff, 600.0f) << " at 600 Hz; "
+          << "more inductance: " << change (longCoil, 6000.0f) << " dB at 6 kHz, " << change (longCoil, 600.0f) << " at 600 Hz");
+    CHECK (change (stiff, 70.0f) < -2.0);
+    CHECK (std::abs (change (stiff, 600.0f)) < 1.0);
+    CHECK (change (longCoil, 6000.0f) < -1.0);
+    CHECK (std::abs (change (longCoil, 600.0f)) < 1.5);
+}

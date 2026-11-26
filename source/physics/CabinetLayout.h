@@ -2,6 +2,8 @@
 
 #include "Cabinets.h"
 
+#include <complex>
+
 namespace Physics
 {
     //==============================================================================
@@ -91,6 +93,55 @@ namespace Physics
         return port.lengthM + 1.46f * radius;
     }
 
+    /** An open back's hole, as the air the cone breathes through: how much of the back it is,
+        and the air in it that moves as one -- the board's thickness and its end corrections.
+
+        The hole is a short, wide tube. Its air is a mass, and against the box's spring it makes a
+        Helmholtz resonance of its own, at 150 to 250 Hz on a combo: below it the hole shorts the
+        spring and the cone sees almost free air -- an open-back cabinet's resonance is near the
+        speaker's own -- and above it the air in the hole is too heavy to follow and the box loads
+        the cone as a closed one would, until its standing waves and the hole's own radiation take
+        over. Neither a resistance across the spring nor a box with no spring at all does that.
+
+        The air that moves with it (ESTIMATES, Ingard's corrections for an orifice): inside, the
+        board's thickness and 0.82 of the hole's radius, shrinking to nothing as the hole becomes
+        the whole back (`1 - 1.33 sqrt(share)`), since a box open across its whole back is a tube
+        that simply goes on; outside, the mouth's radiation -- a mass of 0.71 of the radius in
+        parallel with the plane wave's resistance, rho c / A, which below ka of one is a piston's
+        `rho c / A (ka)^2 / 2` and above it all of the plane wave's: the hole lets its top out. */
+    struct OpenBackHole
+    {
+        float areaM2 = 0.0f;
+        float radiusM = 0.0f;
+        float innerLengthM = 0.0f;
+        float outerLengthM = 0.0f;
+
+        /** The hole's acoustic impedance at `w` radians a second, Pa s / m^3: the inner mass in
+            series with the mouth's radiation. */
+        std::complex<float> impedance (float w) const noexcept
+        {
+            using C = std::complex<float>;
+            const auto jw = C (0.0f, w);
+            const auto planeWave = airDensity * speedOfSound / areaM2;
+            const auto outerMass = jw * (airDensity * outerLengthM / areaM2);
+            return jw * (airDensity * innerLengthM / areaM2) + planeWave * outerMass / (planeWave + outerMass);
+        }
+    };
+
+    inline OpenBackHole openBackHole (float widthM, float heightM, float openBack, float boardM) noexcept
+    {
+        const auto board = juce::jmax (0.006f, boardM);
+        const auto backArea = juce::jmax (0.08f, widthM - 2.0f * board) * juce::jmax (0.08f, heightM - 2.0f * board);
+        const auto share = juce::jlimit (0.05f, 1.0f, openBack);
+
+        OpenBackHole hole;
+        hole.areaM2 = share * backArea;
+        hole.radiusM = std::sqrt (hole.areaM2 / juce::MathConstants<float>::pi);
+        hole.innerLengthM = board + 0.82f * hole.radiusM * juce::jmax (0.0f, 1.0f - 1.33f * std::sqrt (share));
+        hole.outerLengthM = 0.71f * hole.radiusM;
+        return hole;
+    }
+
     /** The Helmholtz tuning of a box of `litres` with these ports, Hz: c / 2pi times the root
         of the ports' summed area-over-length on the volume. Zero ports is a sealed box. */
     inline float portTuningHz (const std::array<LayoutPort, maxLayoutPorts>& ports, int count, float litres) noexcept
@@ -150,6 +201,19 @@ namespace Physics
 
         int portCount = 0;
         std::array<LayoutPort, maxLayoutPorts> ports {};
+
+        /** How high the cabinet's sound leaves from when it stands on the floor, metres: the middle
+            of its cones, which is half its height plus their mean place up the baffle. An 8x10's is
+            twice a 1x12's, and every reflection and the room microphones' aim are judged from it. */
+        float soundHeightM() const noexcept
+        {
+            auto up = 0.0f;
+
+            for (int i = 0; i < count; ++i)
+                up += drivers[(size_t) i].y;
+
+            return 0.5f * heightM + (count > 0 ? up / (float) count : 0.0f);
+        }
 
         int conesOfSize (int size) const noexcept
         {

@@ -270,7 +270,11 @@ TEST_CASE ("A built cabinet edited while it plays is walked, not faded", "[physi
     }));
     check ("slant", dragRatio (base, [] (auto& s, float t) { s.layout.slantDegrees = 15.0f * t; }));
 
+    // The drag starts where the hole is: a jump to the drag's first value would be a step, which
+    // the step tests hold to their own limit, not a drag.
     auto open = base;
     open.openBack = true;
+    open.layout.openBack = 0.1f;
     check ("openness", dragRatio (open, [] (auto& s, float t) { s.layout.openBack = 0.1f + 0.8f * t; }));
 }
+

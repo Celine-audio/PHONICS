@@ -3,6 +3,7 @@
 #include "Biquad.h"
 #include "DelayRead.h"
 #include "DspMath.h"
+#include "physics/Amplifiers.h"
 #include "physics/CabinetLayout.h"
 
 #include <array>
@@ -81,13 +82,26 @@ public:
         {
             return modeSpread * radialShape[(size_t) mode][(size_t) zone];
         }
+
+        /** The modes that go round the cone (`Motor::numAzimuthal`): one nodal diameter, `cos(phi)`
+            across it, one flank moving out as the other moves in. Their size by zone, out from the
+            cap: the cap barely rocks, the rim most (ESTIMATE, a free-edged disc's m = 1 modes'
+            J1, which is nothing at the centre and greatest towards the edge, scaled as `modeSpread`
+            scales the radial ones). Summed over the cone each is nothing in any direction, so the
+            far field -- the published curve, and the room -- never hears them; a capsule over one
+            flank does, with that flank's sign, and one on the cap does not. */
+        static constexpr std::array<float, count> azimuthalShape { 0.1f, 0.6f, 1.2f };
     };
 
-    /** A zone's velocity and its integral, `delaySamples` ago, both in the ring's scale. */
+    /** A zone's velocity and its integral, `delaySamples` ago, both in the ring's scale; and the
+        same of the modes that go round the cone (`Zones::azimuthalShape`), which a capsule weighs
+        by where round the cone it is. */
     struct ZoneRead
     {
         float velocity = 0.0f;
         float displacement = 0.0f;
+        float oddVelocity = 0.0f;
+        float oddDisplacement = 0.0f;
     };
 
     /** Message thread: sizes the ring. Every size gets one, whether or not the cabinet
@@ -102,6 +116,28 @@ public:
         cabinet's (`Enclosure`), and reaches the motor as the pressure on its back. */
     void build (const Physics::DriverSpec& spec, int conesOfThisSize, double sampleRate) noexcept;
 
+    /** The amplifier driving the coil (`Physics::AmplifierShape`): its output impedance, flat in the
+        midband and raised below the resonance corner and above the presence corner, each a share of
+        the speaker's nominal impedance. The coil is fed through it, so the speaker's own impedance
+        curve -- its resonance, its rising inductance -- shapes what the cone is given. The source is
+        raised by `(Re + Zmid) / Re` so a note in the speaker's midrange, where its impedance is about
+        its resistance, keeps its level: an amp's volume knob, not a second drive. Re-derived as the
+        controls are walked; the motion carries on.
+
+        An amp's resonance and presence controls take its feedback away in their band, which raises
+        its gain there by as much as its output impedance: so the source is raised by
+        `(Re + Zout(f)) / Re` at every frequency, not only in the midband. Into a resistor of the
+        speaker's `Re` the amp is flat whatever the three are; only where the speaker's own
+        impedance rises above that -- its resonance, its top -- does the shape come through. */
+    void setAmplifier (const Physics::AmplifierShape&) noexcept;
+
+    /** How the speaker has been changed from its table (`Physics::SpeakerShape`): its suspension's
+        stiffness, its suspension's losses and its coil's inductance, each scaled. The impedance
+        curve the page draws is these same three. Kept across a build like the amplifier, and
+        re-derived as the controls are walked; the motion carries on. At its default every
+        constant is the one the table gives, bit for bit. */
+    void setSpeakerShape (const Physics::SpeakerShape&) noexcept;
+
     /** One sample: drives the cone with `voltage` against `backPressure`, the box's pressure on
         the back of the cone (`Enclosure::pressureOn`), writes the pressure it radiates into the
         ring, and raises `peak` to the excursion if it is the highest yet. */
@@ -115,12 +151,6 @@ public:
         room hears of the cabinet, read straight from the ring rather than from any microphone. */
     float radiatedPressure() const noexcept { return ring[(size_t) newest()]; }
 
-    /** A cone of this size, `delaySamples` from the capsule. */
-    float readCone (float delaySamples) const noexcept
-    {
-        return Dsp::readLagrange (ring.data(), newest(), ringMask, delaySamples);
-    }
-
     /** A zone's velocity, `delaySamples` ago, scaled as the ring's pressure is -- rho Sd v / 2 pi --
         so that the difference of two reads, times c / Sd, is the pressure a stretch of the zone
         radiates (`PhysicalCabinet::readCones`, the Rayleigh integral); and its integral, which is
@@ -128,15 +158,17 @@ public:
         interleaved in the ring, a pair a sample. */
     ZoneRead readZone (int zone, float delaySamples) const noexcept
     {
-        const auto* pairs = zoneRings[(size_t) zone].data();
+        const auto* frames = zoneRings[(size_t) zone].data();
         const auto position = (float) newest() - delaySamples;
         const auto base = (int) std::floor (position);
         const auto fraction = position - (float) base;
-        const auto a = (size_t) (base & ringMask) * 2;
-        const auto b = (size_t) ((base + 1) & ringMask) * 2;
+        const auto a = (size_t) (base & ringMask) * zoneFrame;
+        const auto b = (size_t) ((base + 1) & ringMask) * zoneFrame;
 
-        return { pairs[a] + fraction * (pairs[b] - pairs[a]),
-                 pairs[a + 1] + fraction * (pairs[b + 1] - pairs[a + 1]) };
+        return { frames[a] + fraction * (frames[b] - frames[a]),
+                 frames[a + 1] + fraction * (frames[b + 1] - frames[a + 1]),
+                 frames[a + 2] + fraction * (frames[b + 2] - frames[a + 2]),
+                 frames[a + 3] + fraction * (frames[b + 3] - frames[a + 3]) };
     }
 
     /** The same pressure, read for the rear of the cone, where the top octave is gone. */
@@ -166,8 +198,19 @@ private:
             what the circuit carries across a sample when the inductance moves with the coil. */
         float flux = 0.0f;
 
-        /** How far the coil is above the magnet's temperature, kelvin. */
+        /** How far the coil is above the magnet's temperature, kelvin: seconds to warm and cool. */
         float coilHeat = 0.0f;
+
+        /** How far the magnet and its plates are above the room, kelvin: minutes to warm and cool,
+            so a cabinet played loud for a set comes back slowly. A double: a step a sample on a pole
+            this long is under a float's resolution at these temperatures. */
+        double magnetHeat = 0.0;
+
+        /** The coil's current low-passed at the amplifier's resonance corner and at its presence
+            corner: what the output impedance's two shaped parts are made of. And the amplifier's
+            input the same, for its gain, which rises with them (`setAmplifier`). */
+        float resonanceCurrent = 0.0f, presenceCurrent = 0.0f;
+        float resonanceVoltage = 0.0f, presenceVoltage = 0.0f;
 
         /** The cone's acceleration low-passed at the inner and the outer ring's corners: the
             piston motion those rings still follow. */
@@ -179,6 +222,10 @@ private:
         std::array<float, 3> zoneDisplacement {};
         std::array<float, 3> lastZonePressure {};
         std::array<float, 3> lastZoneVelocity {};
+
+        /** The modes that go round the cone, summed, integrated once and twice, as the zones are. */
+        float oddVelocity = 0.0f, oddDisplacement = 0.0f;
+        float lastOddPressure = 0.0f, lastOddVelocity = 0.0f;
     };
 
     /** What `build` derives, folded so the sample loop only multiplies. */
@@ -200,6 +247,18 @@ private:
         float coldResistance = 6.7f;
         float kelvinPerWatt = 2.5f;
         float heatCoefficient = 0.0f;
+        double magnetKelvinPerWatt = 0.0;
+        double magnetCoefficient = 0.0;
+
+        /** The amplifier (`setAmplifier`): what of its output impedance the implicit solve takes on
+            this sample's current -- the midband's, and this sample's share of the low-passed and the
+            high-passed parts -- what the two filters' states add, their coefficients, and the gain
+            on its source that keeps the midrange's level. */
+        float sourceResistance = 0.0f;
+        float resonanceFeed = 0.0f, presenceFeed = 0.0f;
+        float resonanceCoefficient = 1.0f, presenceCoefficient = 1.0f;
+        float sourceGain = 1.0f;
+        float resonanceGain = 0.0f, presenceGain = 0.0f;
 
         /** The coil's inductance as it moves (`leSlope`, a share of itself per xmax), the plain
             part's and the eddy branch's inductances, and R2, so both can be re-derived a sample
@@ -223,10 +282,34 @@ private:
 
     static constexpr int numModes = 8;
 
-    /** How far the coil's inductance moves, as a share of itself, per xmax of travel into the motor
-        (ESTIMATE: a guitar speaker's Le(x) is a fifth or so down at the outward end of its travel,
-        and up by as much going in). */
-    static constexpr float leSlope = 0.2f;
+    /** The modes that go round the cone: three, between the radial ones, at 1.15, 1.75 and 2.45
+        times the first breakup mode, ringing as those do (ESTIMATE: a paper cone's first m = 1
+        modes, which a perfectly even cone would not excite at all and a real one does, from the
+        unevenness of its paper and its glue). */
+    static constexpr int numAzimuthal = 3;
+
+    /** A sample of a zone's ring: its velocity and its integral, and the modes that go round the
+        cone's, at the zone's share of them. */
+    static constexpr int zoneFrame = 4;
+
+    /** How the motor's three curves bend with the coil's travel `u` in xmax (ESTIMATES, the shapes
+        Klippel's measurements of guitar and bass speakers have, none published for these ones):
+
+        - `Bl(u) = Bl (1 - 0.35 (u - blOffset)^2)`, its top a tenth of xmax outward of the rest
+          position: a coil seldom sits at the middle of its gap, and the curve's lean is the second
+          harmonic and the drift a loud speaker has.
+        - `K(u) = K (1 + 1.2 u^2 + kmsLean u)`: the spider and the surround stiffen faster one way
+          than the other.
+        - `Le(u) = Le (1 + leSlope u - leCurve u^2)`: pushed into the motor the coil is wrapped in
+          more iron and its inductance rises; out of the gap either way it falls. */
+    static constexpr float blOffset = -0.1f;
+    static constexpr float kmsLean = 0.12f;
+    static constexpr float leSlope = 0.22f;
+    static constexpr float leCurve = 0.08f;
+
+    /** The magnet's heating (ESTIMATES): 40 K over the room at the rated power, over four minutes. */
+    static constexpr float magnetKelvinAtRating = 40.0f;
+    static constexpr double magnetSeconds = 240.0;
 
     /** Copper's resistance, per kelvin, and the most a coil is let rise over its magnet. */
     static constexpr float copperCoefficient = 0.00393f;
@@ -252,6 +335,10 @@ private:
     std::array<Dsp::Biquad, numModes> modes {};
     std::array<float, numModes> modeGains {};
 
+    std::array<Dsp::Biquad, numAzimuthal> azimuthalModes {};
+    std::array<float, numAzimuthal> azimuthalGains {};
+    std::array<Dsp::Biquad, 2> azimuthalMassFilter {};
+
     /** The surround's dip, from the outer ring, and the dust cap's notch, from the cap: each a
         band-pass taken away, on the zone that does it. */
     Dsp::Biquad surroundFilter, capFilter;
@@ -259,7 +346,8 @@ private:
 
     // Sized in prepare, at a power of two so the read can mask rather than divide.
     std::vector<float> ring;
-    /** Each zone's velocity and its integral, interleaved, a pair a sample. */
+    /** Each zone's velocity and its integral, and the modes that go round the cone's, interleaved,
+        `zoneFrame` a sample. */
     std::array<std::vector<float>, Zones::count> zoneRings;
 
     /** The top of the cone, per zone: the same fourth-order low-pass `coneMassFilter` is. */
@@ -269,6 +357,14 @@ private:
 
     int coneCount = 0;
     const Physics::DriverSpec* driverSpec = nullptr;
+
+    /** The amplifier (`setAmplifier`): kept across a build, which is of the speaker and not of the
+        amplifier. */
+    Physics::AmplifierShape amplifier;
+
+    /** The speaker's shape (`setSpeakerShape`), kept across a build in the same way. */
+    Physics::SpeakerShape speakerShape;
+    double rate = 48000.0;
 
 };
 
@@ -283,45 +379,60 @@ inline void Motor::step (float voltage, float backPressure, float& peak) noexcep
     normalised = juce::jlimit (-3.0f, 3.0f, normalised);
     const auto squared = normalised * normalised;
 
-    // The coil's inductance moves with it: pushed into the motor it is wrapped in more iron and
-    // rises, pulled out it falls (`leSlope`, an ESTIMATE of the usual guitar-speaker curve). Its
-    // resistance follows its temperature. Both are re-derived each sample, and the circuit carries
-    // the plain inductance's flux, not its current, across the step, so a moving inductance
-    // neither makes nor loses energy it should not.
-    const auto inductance = juce::jmax (0.3f, 1.0f + leSlope * normalised);
+    // Klippel's curves, read at where the coil is (see `blOffset`): the motor weakens and the
+    // suspension stiffens as the coil leaves the gap. This is what a loud speaker does, and it is why
+    // it gets louder more slowly than the amp driving it. The force factor is one factor: it turns
+    // current into force and motion into back-EMF alike, so a coil leaving the gap loses its push and
+    // its electrical damping together -- the reciprocity the lumped model rests on.
+    const auto offCentre = normalised - blOffset;
+    const auto blEffective = c.bl * (1.0f - 0.35f * juce::jmin (1.1f, offCentre * offCentre))
+                           * (1.0f / (1.0f - 0.35f * blOffset * blOffset));
+    const auto stiffnessEffective = c.stiffness * juce::jmax (0.5f, 1.0f + 1.2f * juce::jmin (3.0f, squared) + kmsLean * normalised);
+
+    // The coil's inductance moves with it (`leSlope`, `leCurve`), and its resistance follows its
+    // temperature: the coil's over the magnet's, and the magnet's over the room. Both are re-derived
+    // each sample, and the circuit carries the plain inductance's flux, not its current, across the
+    // step, so a moving inductance neither makes nor loses energy it should not.
+    const auto inductance = juce::jmax (0.3f, 1.0f + leSlope * normalised - leCurve * squared);
     const auto plain = c.plainInductance * inductance;
     const auto l2 = c.eddyInductance * inductance;
     const auto eddyGain = c.eddyResistance / (1.0f + c.eddyResistance * c.dt / l2);
-    const auto resistance = c.coldResistance * (1.0f + copperCoefficient * s.coilHeat);
+    const auto resistance = c.coldResistance * (1.0f + copperCoefficient * (s.coilHeat + (float) s.magnetHeat));
 
-    // The coil: Re, the plain part of its inductance, and the eddy branch, solved implicitly together
-    // against the back-EMF. The branch's voltage then advances its own current.
-    const auto backEmf = c.bl * s.velocity;
-    const auto coilCurrent = (voltage + s.flux * c.invDt + eddyGain * s.eddyCurrent - backEmf)
-                           / (resistance + plain * c.invDt + eddyGain);
+    // The coil: the amplifier's output impedance and Re, the plain part of its inductance, and the
+    // eddy branch, solved implicitly together against the back-EMF. The amplifier's shaped parts are
+    // the current low-passed and high-passed: this sample's share of each is in the denominator, and
+    // what their states carry from the last is in the numerator, so a large output impedance is as
+    // stable as none. The branch's voltage then advances its own current.
+    const auto backEmf = blEffective * s.velocity;
+    const auto source = voltage * c.sourceGain + c.resonanceGain * (s.resonanceVoltage + c.resonanceCoefficient * (voltage - s.resonanceVoltage))
+                      + c.presenceGain * (1.0f - c.presenceCoefficient) * (voltage - s.presenceVoltage);
+    s.resonanceVoltage += c.resonanceCoefficient * (voltage - s.resonanceVoltage);
+    s.presenceVoltage += c.presenceCoefficient * (voltage - s.presenceVoltage);
+    const auto coilCurrent = (source + s.flux * c.invDt + eddyGain * s.eddyCurrent - backEmf
+                              - c.resonanceFeed * s.resonanceCurrent + c.presenceFeed * s.presenceCurrent)
+                           / (c.sourceResistance + resistance + plain * c.invDt + eddyGain);
     s.current = coilCurrent;
+    s.resonanceCurrent += c.resonanceCoefficient * (coilCurrent - s.resonanceCurrent);
+    s.presenceCurrent += c.presenceCoefficient * (coilCurrent - s.presenceCurrent);
     s.flux = plain * coilCurrent;
     s.eddyCurrent += (c.dt / l2) * (eddyGain * (coilCurrent - s.eddyCurrent));
 
-    // The heat the current leaves in the coil, and the coil warming towards what that much power
-    // holds it at -- a few seconds, as a voice coil does. A hot coil is a higher resistance, so the
-    // same voltage drives less current: the compression a cranked cabinet has, which is a speaker's
-    // and not an amplifier's.
+    // The heat the current leaves in the coil -- its own resistance's, not the amplifier's -- and the
+    // coil warming towards what that much power holds it at over the magnet, a few seconds, while the
+    // magnet warms over minutes. A hot coil is a higher resistance, so the same voltage drives less
+    // current: the compression a cranked cabinet has, which is a speaker's and not an amplifier's.
     // Held at 250 K over the magnet, where a real coil's adhesive gives up: past it there is no
     // speaker left to model.
-    s.coilHeat += c.heatCoefficient * (juce::jmin (maxCoilHeat, c.kelvinPerWatt * coilCurrent * coilCurrent * resistance) - s.coilHeat);
+    const auto power = coilCurrent * coilCurrent * resistance;
+    s.coilHeat += c.heatCoefficient * (juce::jmin (maxCoilHeat, c.kelvinPerWatt * power) - s.coilHeat);
+    s.magnetHeat += c.magnetCoefficient * (c.magnetKelvinPerWatt * (double) power - s.magnetHeat);
 
-    // Klippel's two curves, as two terms: the motor weakens and the suspension stiffens as
-    // the coil leaves the gap. This is what a loud speaker does, and it is why it gets
-    // louder more slowly than the amp driving it.
-
-    const auto blEffective = c.bl * (1.0f - 0.35f * juce::jmin (1.1f, squared));
-    const auto stiffnessEffective = c.stiffness * (1.0f + 1.2f * juce::jmin (3.0f, squared));
-
-    // And the inductance moving with the coil pulls it towards where the inductance is higher --
-    // into the motor -- by half the current squared times its slope: the reluctance force, which is
-    // what makes a speaker driven hard creep off its centre.
-    const auto reluctance = 0.5f * coilCurrent * coilCurrent * (c.plainInductance + c.eddyInductance) * leSlope / c.xmax;
+    // And the inductance moving with the coil pulls it towards where the inductance is higher, by
+    // half the current squared times the inductance's slope: the reluctance force. Its lean pushes a
+    // speaker driven hard off its centre, into the motor; its curve pulls it back towards the middle.
+    const auto slope = leSlope - 2.0f * leCurve * normalised;
+    const auto reluctance = 0.5f * coilCurrent * coilCurrent * (c.plainInductance + c.eddyInductance) * slope / c.xmax;
 
     const auto force = blEffective * coilCurrent - stiffnessEffective * s.displacement
                      - c.sd * backPressure + reluctance;
@@ -384,6 +495,21 @@ inline void Motor::step (float voltage, float backPressure, float& peak) noexcep
         s.pistonLow[1]
     };
 
+    // The modes that go round the cone: driven as the radial ones are, running out of flex as they
+    // do, the cone's top taken off, and integrated twice for the rings. Each zone carries its share.
+    auto azimuthal = 0.0f;
+
+    for (size_t i = 0; i < (size_t) numAzimuthal; ++i)
+        azimuthal += c.breakupLimit * softLimit (azimuthalGains[i] * azimuthalModes[i].process (acceleration) / c.breakupLimit);
+
+    const auto oddPressure = azimuthalMassFilter[1].process (azimuthalMassFilter[0].process (
+        azimuthal * c.sd * (Physics::airDensity / Dsp::twoPi)));
+
+    s.oddVelocity = c.integralLeak * s.oddVelocity + c.halfDt * (oddPressure + s.lastOddPressure);
+    s.lastOddPressure = oddPressure;
+    s.oddDisplacement = c.integralLeak * s.oddDisplacement + c.halfDt * (s.oddVelocity + s.lastOddVelocity);
+    s.lastOddVelocity = s.oddVelocity;
+
     for (size_t z = 0; z < (size_t) Zones::count; ++z)
     {
         auto zoneAcceleration = piston[z];
@@ -404,9 +530,11 @@ inline void Motor::step (float voltage, float backPressure, float& peak) noexcep
         s.zoneDisplacement[z] = c.integralLeak * s.zoneDisplacement[z] + c.halfDt * (s.zoneVelocity[z] + s.lastZoneVelocity[z]);
         s.lastZoneVelocity[z] = s.zoneVelocity[z];
 
-        auto& pairs = zoneRings[z];
-        pairs[(size_t) write * 2] = s.zoneVelocity[z];
-        pairs[(size_t) write * 2 + 1] = s.zoneDisplacement[z];
+        auto* frame = zoneRings[z].data() + (size_t) write * zoneFrame;
+        frame[0] = s.zoneVelocity[z];
+        frame[1] = s.zoneDisplacement[z];
+        frame[2] = Zones::azimuthalShape[z] * s.oddVelocity;
+        frame[3] = Zones::azimuthalShape[z] * s.oddDisplacement;
     }
 
     write = (write + 1) & ringMask;
