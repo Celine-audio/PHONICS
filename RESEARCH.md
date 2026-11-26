@@ -283,6 +283,43 @@ After both, across the whole grid, the bass against the mids is within 1.4 dB of
 average (RMS 3.6) and the presence within 1.3 (RMS 3.0); the top above 7 kHz off the cap still falls
 faster than theirs, which was left, since it is what a cab IR carries least.
 
+### Inside the cabinet
+
+The air inside a box is the textbook rectangular room, scaled down (Kinsler et al., *Fundamentals of
+Acoustics*, the rigid-walled rectangular cavity: modes `cos(l pi x / W) cos(m pi y / H) cos(n pi z / D)`
+at `c/2 sqrt((l/W)^2 + (m/H)^2 + (n/D)^2)`, driven by volume sources through their shapes; Morse and
+Ingard, *Theoretical Acoustics*, for the modal expansion of a source in a cavity). A box open at the
+back is closed at one end of its depth and open at the other, and its depth goes in odd quarter-waves.
+A cone's back drives a mode by the mode's shape averaged over its face, `2 J1(ka) / ka` for a plane
+wave across a disc. The modes' Q (30 closed, less as the back opens) is an estimate for hard, unlined
+wooden boxes; lined hi-fi boxes are far lower.
+
+A port is a tube, the Helmholtz resonator's neck as a transmission line (Beranek, *Acoustics*, the
+acoustic tube and its end corrections): at the bottom its air is the inertance against the box's
+compliance that the tuning formula has; higher up it is a pipe open at both ends with half-wave
+resonances, through which a ported box's midrange leaks -- the port noise and colour every bass-cab
+designer knows. The truncated modal sum puts a mass on a source below the modes' frequencies, part of
+the air the end correction already counts; it is taken off the tube's length, so the tuning is the
+formula's (within 3% in the tests).
+
+The baffle's edges are Vanderkooy's discrete edge sources ("A simple theory of cabinet edge
+diffraction", JAES 39(12), 1991): an edge struck by the cone's sound re-radiates it inverted at half its
+strength. Summed far off they are the baffle step, -6 dB below about 115 Hz over the baffle's width in
+metres (Olson, *Acoustical Engineering*). The echo between a microphone's face and the cone is the
+reflection of a rigid disc, `k a^2 / 4h` of the wave at a distance `h` until the disc is large against
+it; its 0.6 is an estimate.
+
+A cone's breakup modes are spaced as a conical shell's first radial modes, closer together as they go
+up, with the Q of a paper cone's loss (five or six); the surround's dip and the dust cap's notch are
+the two features each speaker's curve is known by. The Vintage 30's are read off Fractal's V30 IRs
+(the dip near 1.45 kHz all three show) and Celestion's published curve (the cliff at 6 kHz); the rest
+are estimates from each speaker's breakup and roll-off.
+
+Measured against Fractal's DynaCab IRs as the response at 1/24 octave over its own third-octave average
+(RMS, 150 Hz to 6 kHz, the fine run of peaks and dips a real close-miked IR has): the IRs measure 1.6
+to 1.8 dB; the model measured 0.3 to 0.6 before the cabinet's inside was modelled and 1.1 to 1.3
+after, the open-back Class A as rough as the closed 4x12 once its depth was a quarter-wave.
+
 ## Open Questions
 
 - Peer-reviewed status of the 2025 neural acoustic field papers (2507.06826, 2509.15210) was not confirmed; check their venue before relying on them.

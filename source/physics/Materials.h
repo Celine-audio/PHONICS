@@ -52,7 +52,6 @@ namespace Physics
     // board's own, and the loss factor and re-radiation are ESTIMATES. A thinner panel of the same
     // wood rings lower -- its bending stiffness goes as the cube of its thickness -- and louder,
     // which is why the 12 mm birch of a hand-wired AC30 is a different box from an 18 mm 4x12.
-    // New boards go at the end, so a session's material index keeps its meaning.
     inline constexpr std::array<MaterialSpec, 7> materials
     {{
         { "Birch ply, 18 mm", 10.0f, 680.0f, 0.020f, -5.0f },

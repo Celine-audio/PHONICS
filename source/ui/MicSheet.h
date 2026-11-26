@@ -55,7 +55,7 @@ public:
     /** The inspector's size in the design: the width of the left half, and the height of one
         group heading, its column names, a gap, and one row per microphone, with the page's inner
         padding above and below. `RoomList` is the same height, so both fit the same place. */
-    static constexpr int designWidth = 812;
+    static constexpr int designWidth = 752;
     static constexpr int designHeight = 2 * Ui::Space::inner + 2 * Ui::Space::sectionHeader
                                       + Ui::Space::gutter + PhysicalCabinet::Settings::maxMics * Ui::Space::row;
 

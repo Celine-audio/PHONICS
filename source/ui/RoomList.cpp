@@ -37,10 +37,10 @@ namespace
     // on the floor, and "6.2×7.1×3.0 M" for the room's size. Together they fill the inspector's width
     // less the page's padding and the gutters between the groups.
     constexpr float percentWidth = 116.0f;
-    constexpr float driveWidth = 120.0f;
-    constexpr float cabinetWidth = 176.0f;
-    constexpr float roomMicWidth = 176.0f;
-    constexpr float measuredWidth = 176.0f;
+    constexpr float driveWidth = 116.0f;
+    constexpr float cabinetWidth = 156.0f;
+    constexpr float roomMicWidth = 156.0f;
+    constexpr float measuredWidth = 160.0f;
 
     /** SPEAKER's one label is short: its column is as wide as "DRIVE", so the group is no wider than
         its field needs. */

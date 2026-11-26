@@ -71,7 +71,7 @@ public:
     void lookAndFeelChanged() override { repaint(); }
 
     /** The page's size in the design: the window's canvas less the toolbar and the page's margin. */
-    static constexpr int designWidth = 1600, designHeight = 676;
+    static constexpr int designWidth = 1510, designHeight = 676;
 
 private:
     void buildCabinetControls();

@@ -15,7 +15,7 @@ namespace Physics
         `mms`, `fs` and `qts` are the whole of the low-frequency behaviour: from them the
         suspension's compliance and the losses are derived, here, rather than being three
         more numbers that can disagree with each other. `breakupHz` is where the cone
-        stops being a piston: the first of five breakup modes the model rings on top of it
+        stops being a piston: the first of eight breakup modes the model rings on top of it
         (`Motor`), the rest above it in the ratios a paper cone's are; `presenceDb` is how far
         they lift the response. `hfRolloffHz` is where its moving mass -- dust cap, coil,
         former -- stops following the signal at all, and the top falls at 24 dB an octave,
@@ -59,6 +59,18 @@ namespace Physics
             running out of travel are scaled by. A 15 W Blue is cooked by a drive a 100 W G12K
             shrugs off, which is the difference people buy them for. */
         float ratedPowerW = 50.0f;
+
+        /** The surround's dip: where the cone's rim, its roll of cloth or paper, moves against the
+            cone and takes from it, and by how much. Zero puts it at 0.8 of the first breakup mode,
+            two decibels deep (ESTIMATE). */
+        float surroundDipHz = 0.0f;
+        float surroundDipDb = -2.0f;
+
+        /** The dust cap's notch: where the cap and the cone round it come apart and cancel, the
+            cliff at the top of a guitar speaker's curve. Zero puts it at 1.15 times the roll-off,
+            ten decibels deep (ESTIMATE). */
+        float capNotchHz = 0.0f;
+        float capNotchDb = -10.0f;
 
         /** Suspension compliance, from fs and the moving mass: Cms = 1 / (Mms w0^2). */
         float compliance() const noexcept
@@ -127,7 +139,8 @@ namespace Physics
         // curve: a peak at 2-3 kHz and a cliff past 5 kHz. ESTIMATE: Mms, Qts, Le, Bl, Xmax.
         { "Vintage", 0.305f, 0.0455f,
           0.042f, 75.0f, 0.48f, 7.3f, 0.00075f, 15.8f, 0.0012f,
-          1700.0f, 3.2f, 5700.0f, 100.0f, "Vintage 30 UK", 8.0f, 60.0f },
+          1700.0f, 3.2f, 5700.0f, 100.0f, "Vintage 30 UK", 8.0f, 60.0f,
+          1450.0f, -3.0f, 6000.0f, -18.0f },
 
         // Celestion G12M Greenback, 8 ohm. PUBLISHED: Fs 75 Hz, Re 6.7 ohm, 98 dB,
         // 75 Hz-5 kHz. ESTIMATE: everything else.

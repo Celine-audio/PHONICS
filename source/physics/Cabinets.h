@@ -167,7 +167,7 @@ namespace Physics
         // back, one Celestion Vintage 30. DERIVED: 54 L.
         { .name = "Lemon", .description = "1x12 closed back", .driverCount = 1, .driver = &v30, .positions = centredOne.data(),
           .baffleWidthM = 0.55f, .baffleHeightM = 0.45f, .depthM = 0.29f, .boxVolumeLitres = 54.1f, .grilleDepthM = 0.020f,
-          .openBack = 0.6f, .levelTrimDb = 0.2f, .speakerChoice = true, .material = birch18, .inspiredBy = "Orange PPC112" },
+          .openBack = 0.6f, .levelTrimDb = 0.0f, .speakerChoice = true, .material = birch18, .inspiredBy = "Orange PPC112" },
 
         // Fender '65 Deluxe Reverb. PUBLISHED: 24.5 W x 17.5 H x 9.5 D in, birch plywood, one Jensen
         // C12K, open back. DERIVED: 47 L, less 5 L for the chassis and the reverb tank (ESTIMATE).
@@ -175,7 +175,7 @@ namespace Physics
         // panels round a gap) is an ESTIMATE.
         { .name = "US Deluxe", .description = "1x12 open back combo", .driverCount = 1, .driver = &c12k, .positions = comboOne.data(),
           .baffleWidthM = 0.622f, .baffleHeightM = 0.445f, .depthM = 0.241f, .boxVolumeLitres = 46.8f, .grilleDepthM = 0.015f,
-          .openBack = 0.45f, .levelTrimDb = 0.0f, .speakerChoice = true, .material = birch15, .backOff = true,
+          .openBack = 0.45f, .levelTrimDb = -0.4f, .speakerChoice = true, .material = birch15, .backOff = true,
           .inspiredBy = "Fender '65 Deluxe Reverb" },
 
         // Vox AC30 (hand-wired). PUBLISHED: 702 W x 556 H x 265 D mm (the C2X; 705 x 567 x 263 for
@@ -183,7 +183,7 @@ namespace Physics
         // less 10 L for the chassis on the top (ESTIMATE).
         { .name = "UK Combo", .description = "2x12 open back combo", .driverCount = 2, .driver = &alnicoBlue, .positions = ac30Pair.data(),
           .baffleWidthM = 0.702f, .baffleHeightM = 0.556f, .depthM = 0.265f, .boxVolumeLitres = 76.9f, .grilleDepthM = 0.015f,
-          .openBack = 0.5f, .levelTrimDb = 1.4f, .speakerChoice = true, .material = birch12, .backOff = true,
+          .openBack = 0.5f, .levelTrimDb = 1.9f, .speakerChoice = true, .material = birch12, .backOff = true,
           .inspiredBy = "Vox AC30" },
 
         // Fender '65 Twin Reverb. PUBLISHED: 26.5 W x 19.87 H x 10.5 D in, 7-ply 5/8 in birch ply,
@@ -199,7 +199,7 @@ namespace Physics
         // (ESTIMATE); Zilla loads to order, and the Vintage 30 is the common choice (ESTIMATE).
         { .name = "ZLA VS", .description = "2x12 vertical, slanted", .driverCount = 2, .driver = &v30, .positions = verticalPair.data(),
           .baffleWidthM = 0.62f, .baffleHeightM = 0.70f, .depthM = 0.36f, .boxVolumeLitres = 122.8f, .grilleDepthM = 0.020f,
-          .openBack = 0.4f, .levelTrimDb = 2.1f, .speakerChoice = true, .slantDegrees = 12.9f, .material = birch15,
+          .openBack = 0.4f, .levelTrimDb = 2.2f, .speakerChoice = true, .slantDegrees = 12.9f, .material = birch15,
           .inspiredBy = "Zilla vertical angled" },
 
         // Zilla Fatboy 2x12. PUBLISHED: 760 W x 470 H x 360 D mm, closed back. Board and speakers as
@@ -227,7 +227,7 @@ namespace Physics
         // x 14 1/4 D in, the rest as the Traditional.
         { .name = "US OS", .description = "4x12 oversized, straight", .driverCount = 4, .driver = &v30, .positions = oversizedFour.data(),
           .baffleWidthM = 0.765f, .baffleHeightM = 0.835f, .depthM = 0.362f, .boxVolumeLitres = 189.9f, .grilleDepthM = 0.022f,
-          .openBack = 0.4f, .levelTrimDb = 2.0f, .speakerChoice = true, .material = birch18,
+          .openBack = 0.4f, .levelTrimDb = 1.9f, .speakerChoice = true, .material = birch18,
           .inspiredBy = "Mesa Standard straight" },
 
         { .name = "US OS Slant", .description = "4x12 oversized, slanted", .driverCount = 4, .driver = &v30, .positions = oversizedFour.data(),
@@ -245,7 +245,7 @@ namespace Physics
         // three-inch front ports (ESTIMATE).
         { .name = "Brit DBS", .description = "1x15 ported", .driverCount = 1, .driver = &bass15, .positions = dbsOne.data(),
           .baffleWidthM = 0.606f, .baffleHeightM = 0.606f, .depthM = 0.37f, .boxVolumeLitres = 108.5f, .tuningHz = 45.0f,
-          .grilleDepthM = 0.022f, .levelTrimDb = -1.4f, .portCount = 2, .portDiameterM = 0.076f, .portPositions = dbsOnePorts.data(),
+          .grilleDepthM = 0.022f, .levelTrimDb = -1.1f, .portCount = 2, .portDiameterM = 0.076f, .portPositions = dbsOnePorts.data(),
           .material = birch18, .inspiredBy = "Marshall DBS 7115" },
 
         // Markbass Standard 151HR. PUBLISHED: 593 W x 598 H x 483 D mm, 400 W, 8 ohm, 40 Hz-20 kHz,
@@ -255,14 +255,14 @@ namespace Physics
         // 40 Hz from the published bottom (ESTIMATE). DERIVED: 140 L.
         { .name = "MB", .description = "1x15 rear ported", .driverCount = 1, .driver = &bass15, .positions = centredOne.data(),
           .baffleWidthM = 0.593f, .baffleHeightM = 0.598f, .depthM = 0.483f, .boxVolumeLitres = 139.9f, .tuningHz = 40.0f,
-          .grilleDepthM = 0.022f, .levelTrimDb = -1.2f, .portCount = 1, .portDiameterM = 0.10f, .portsRear = true,
+          .grilleDepthM = 0.022f, .levelTrimDb = -1.4f, .portCount = 1, .portDiameterM = 0.10f, .portsRear = true,
           .portPositions = markOnePort.data(), .material = birch18, .inspiredBy = "Markbass Standard 151HR" },
 
         // Marshall DBS 7215. PUBLISHED: 1000 H x 698 W x 489 D mm, 600 W, 4 ohm, ported. Drivers and
         // ports as the 7115, four-inch ports, tuned 40 Hz (ESTIMATE). DERIVED: 289 L.
         { .name = "Brit DBS", .description = "2x15 ported", .driverCount = 2, .driver = &bass15, .positions = dbsTwo.data(),
           .baffleWidthM = 0.698f, .baffleHeightM = 1.0f, .depthM = 0.489f, .boxVolumeLitres = 289.1f, .tuningHz = 40.0f,
-          .grilleDepthM = 0.022f, .levelTrimDb = 0.1f, .portCount = 2, .portDiameterM = 0.102f, .portPositions = dbsTwoPorts.data(),
+          .grilleDepthM = 0.022f, .levelTrimDb = 0.4f, .portCount = 2, .portDiameterM = 0.102f, .portPositions = dbsTwoPorts.data(),
           .material = birch18, .inspiredBy = "Marshall DBS 7215" },
 
         // Marshall DBS 7410. PUBLISHED: 698 H x 698 W x 380 D mm, 800 W, 4 ohm, ported, with a horn
@@ -270,7 +270,7 @@ namespace Physics
         // through two 9 cm front ports (ESTIMATE). DERIVED: 151 L.
         { .name = "Brit DBS", .description = "4x10 ported", .driverCount = 4, .driver = &legendB102, .positions = dbsFour.data(),
           .baffleWidthM = 0.698f, .baffleHeightM = 0.698f, .depthM = 0.38f, .boxVolumeLitres = 150.8f, .tuningHz = 50.0f,
-          .grilleDepthM = 0.022f, .levelTrimDb = 1.6f, .portCount = 2, .portDiameterM = 0.09f, .portPositions = dbsFourPorts.data(),
+          .grilleDepthM = 0.022f, .levelTrimDb = 1.5f, .portCount = 2, .portDiameterM = 0.09f, .portPositions = dbsFourPorts.data(),
           .material = birch18, .inspiredBy = "Marshall DBS 7410" },
 
         // Ampeg SVT-410HLF. PUBLISHED: 24 W x 30 H x 19 D in (retailers), 15 mm poplar ply, four
@@ -297,7 +297,7 @@ namespace Physics
         // Legend BP102 is Eminence's named replacement for these drivers. DERIVED: 282 L.
         { .name = "US SV", .description = "8x10 sealed", .driverCount = 8, .driver = &legendBP102, .positions = svtEight.data(),
           .baffleWidthM = 0.66f, .baffleHeightM = 1.219f, .depthM = 0.406f, .boxVolumeLitres = 281.7f,
-          .grilleDepthM = 0.022f, .levelTrimDb = 0.0f, .material = poplar15, .inspiredBy = "Ampeg SVT-810E" }
+          .grilleDepthM = 0.022f, .levelTrimDb = -0.1f, .material = poplar15, .inspiredBy = "Ampeg SVT-810E" }
     }};
 
     /** The menu's labels and the host's: the size, then the family, so the sizes line up. */

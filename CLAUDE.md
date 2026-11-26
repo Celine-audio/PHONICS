@@ -76,7 +76,8 @@ to override; the option is cached, so a build folder keeps the answer it was fir
 | | |
 |---|---|
 | The modelled cabinet, mic and room | `source/dsp/PhysicalCabinet` — the conductor: settings, the walk to them, the fade, the cone taps |
-| One speaker size's coil, cone, box and port | `source/dsp/Motor` |
+| One speaker size's coil and cone | `source/dsp/Motor` |
+| The air inside the box: its spring, its standing waves, the ports as tubes, the open back | `source/dsp/Enclosure` |
 | The box's walls ringing | `source/dsp/CabinetWalls` |
 | The capsule's filters and body diffraction | `source/dsp/Capsule` |
 | Early reflections and the diffuse tail | `source/dsp/Room` |
@@ -119,8 +120,8 @@ to override; the option is cached, so a build folder keeps the answer it was fir
   `Constants.h`, `Drivers.h`, `Materials.h`, `Microphones.h`, `Cabinets.h` (the presets),
   `CabinetLayout.h` (a cabinet as data), `Rooms.h`, `Alignment.h`. No state, no audio.
 - `source/dsp/` — the model. `PhysicalCabinet` owns time (settings, settling, the fade)
-  and the per-cone taps; `Motor`, `CabinetWalls`, `Capsule` and `Room` are the parts of
-  the chain; `Biquad`, `DelayRead.h` and `DspMath.h` are what they are built from. Every
+  and the per-cone taps; `Motor`, `Enclosure`, `CabinetWalls`, `Capsule` and `Room` are the
+  parts of the chain; `Biquad`, `DelayRead.h` and `DspMath.h` are what they are built from. Every
   part has `build` (coefficients, from settings), `reset` (state only) and `snap` (land
   on the targets after a rebuild at silence).
 - `source/plugin/` — what the processor is made of: `ModelControls`, `SharedLayout`,
@@ -214,38 +215,68 @@ profiler with extra steps, and the reason to have it is gone.
    pulls the coil inward by the reluctance force, and the resistance follows the coil's
    temperature -- see "The speaker drive".
 2. **The mechanical system** — force `Bl·i` against moving mass, suspension compliance and
-   the air in the box. **`Bl(x)` and `Kms(x)` are curves rather than numbers**
+   the pressure of the air behind the cone (`Enclosure::pressureOn`, item 4). **`Bl(x)` and `Kms(x)` are curves rather than numbers**
    (`physics/Drivers.h`), which is what makes a loud low note compress and a quiet one not:
    the coil leaves the gap and the suspension stiffens as the cone travels.
 3. **Cone acceleration**, which is what radiates pressure: `p = ρ0·Sd·a / 2πr`. Velocity
    and displacement are integrated out of it for the excursion meter and the stiffness
    curve, and nothing else needs them.
-4. **The box**, vented or sealed. A port is a Helmholtz resonator with its own losses; on
-   the ported bass cabinets it is most of what the low end *is*. **The tuning is never
-   a number of its own**: it is what the ports' geometry comes out to in this box
-   (`Physics::portTuningHz` -- area over the length plus its end corrections, against the
-   volume), so a port is built the way a real one is. The port's air **radiates from its own
-   mouth**: the motor hands its port's pressure to the conductor rather than adding it to the
-   cone's ring, every port reads one shared ring (`portRing`) in proportion to its
-   conductance, and each microphone hears a front port at its own distance and angle and a
-   back one round the box. A close microphone over a front port hears the tuning; one over a
-   cone on a back-ported box hears the cone's notch there, as a real one does. **With the back
-   off, the ports do nothing**: a port is the air in the tube against the air the box holds,
-   and an open box holds none, so `Motor::build` leaves them out and the open back is the leak.
-   The page greys the port sheet and keeps the ports for when the back goes on again; a test
-   holds an open box with ports and without them to the same output, sample for sample.
-5. **Five cone breakup modes** as resonances added to the piston — a cone is not rigid, and
+4. **The box: the air inside it, and its ports** (`Enclosure`), shared by every motor. Each sample
+   the motors push against the interior's pressure at their cones and the interior moves on with
+   what they all put into it.
+   - **The spring and the standing waves.** Below its first standing wave the air in a box is a
+     spring, which is what tunes a sealed box -- the compliance, `V / (rho c^2)`. Above it the box
+     rings: the sound off the back of each cone crosses the box, reflects off the walls and comes
+     back to push on the cones. The interior is the box's rigid-walled modes over its inside
+     dimensions (the board's thickness off each side), the lowest twelve under 1.5 kHz, each an
+     oscillator driven by everything that moves air into the box, weighted by its shape where it
+     does: each cone's back averaged over the cone's face (`2 J1(ka) / ka`), each port's inner
+     mouth. The pressure they make at a size's cones is the force on its back, so the cones feel
+     the box's resonances and each other through it; identical cones placed symmetrically excite
+     only the symmetric modes, as they do. A closed 4x12 is 33 cm deep inside, and its depth's
+     half-wave at 526 Hz is a dip and a peak in the cone's output, where Fractal's Rectifier IRs
+     have their notch. The modes ring with a Q of 30 (hard wood, no lining, damped mostly by the
+     cones: an estimate). A retune keeps the same modes and moves them -- a mode swapped for
+     another while it rang was a crackle when a dimension was dragged; a build chooses them afresh.
+   - **The ports are tubes**: a waveguide each, the tube's length and its end corrections, open at
+     the outer mouth (its top let out as a radiator's is, ka of one) and driven by the interior's
+     pressure at the inner one -- a front port's a tube's length behind the baffle, a back one's in
+     front of the back panel. At the bottom that is the air in the tube against the box's spring,
+     the Helmholtz tuning; **the tuning is never a number of its own**, it is what the ports'
+     geometry comes out to (`Physics::portTuningHz`), and the tubes land within 3% of it ("a ported
+     box tunes where the builder says"). Two things had to come off the tube for that: the line's
+     own sample and half its open end's low-pass delay, and the modes' share of the air just inside
+     the mouth, which is already in the end correction. Higher up a port is a pipe with its own
+     half-wave resonances, and a ported box leaks some of its midrange -- the box's modes included --
+     out of it. Each port radiates from its own mouth into a ring of its own (`portRings`), and each
+     microphone hears a front port at its own distance and angle and a back one round the box.
+   - **An open back** is a leak across the spring, as it always was, and makes the depth a tube
+     closed at the baffle and open at the back: its modes go in odd quarter-waves (an AC30's lowest
+     at 356 Hz -- the hollow middle an open-back combo has), damped by the hole in proportion to
+     how open it is. **With the back off, the ports do nothing**: a port is the air in the tube
+     against the air the box holds, and an open box holds none. The page greys the port sheet and
+     keeps the ports for when the back goes on again; a test holds an open box with ports and
+     without them to the same output, sample for sample.
+5. **Eight cone breakup modes** as resonances added to the piston — a cone is not rigid, and
    without them every cabinet has the same upper midrange. The first is at `breakupHz`, the
-   rest at 1.45, 1.95, 2.5 and 3.05 times it; together they lift the presence region by the
-   driver's `presenceDb`, and past `hfRolloffHz` the top falls at 24 dB an octave. The V30's
-   curve comes out within a decibel or so of Celestion's published one to 5 kHz. **Each mode has
+   rest at 1.32 to 3.62 times it, closer together as they go up, as a conical shell's are, each
+   with a Q of five or six; together they lift the presence region by the driver's `presenceDb`,
+   and between neighbours, one past its peak and the next not yet at its own, they partly cancel:
+   the run of peaks and dips a real cone's curve has. Two more features are each speaker's own:
+   **the surround's dip** (`surroundDipHz`, `surroundDipDb`: the rim moving against the cone,
+   heard from the outer ring) and **the dust cap's notch** (`capNotchHz`, `capNotchDb`: the cap and
+   the cone round it cancelling, heard from the cap -- the cliff at the top of a guitar speaker's
+   curve). The Vintage 30's are read off Fractal's V30 IRs (the dip near 1.45 kHz all three show)
+   and Celestion's curve (the notch at 6 kHz); the others' are estimates from their breakup and
+   roll-off. Past `hfRolloffHz` the top falls at 24 dB an octave. The V30 alone lands on
+   Celestion's published curve within about a decibel and a half from 2 to 8 kHz. **Each mode has
    a shape across the cone** (`Motor::Zones::radialShape`): a free-edged disc's radial mode,
    J0 with its nodal circles, averaged over the cap and the two rings, with its area-weighted mean
    taken out -- so summed over the cone it is nothing, and the far field, the published curve, is
    untouched, while close up one ring moves out as the next moves in. Half of it is added on top
    of the zones' share of the mode (`modeSpread`, an estimate).
-6. **The box's walls**, ringing. The chamber's pressure pushes on the baffle and on the
-   side, and each wall is a plate with its own fundamental — the clamped-plate formula in
+6. **The box's walls**, ringing. The interior's pressure pushes on the baffle (the spring and the
+   modes along the depth) and on the side (the spring and those with no half-wave up it), and each wall is a plate with its own fundamental — the clamped-plate formula in
    `MaterialSpec::firstModeHz`, from the material's E, density and thickness against this
    cabinet's own dimensions. `CabinetWalls::build` turns that into a resonant second-order
    **high-pass** per wall -- a plate's acceleration under a pressure: stiffness controlled and
@@ -311,7 +342,19 @@ profiler with extra steps, and the reason to have it is gone.
    the body's diffraction, as a short FIR normalised to unity at a kilohertz so a microphone
    changes the sound and not the level. Its proximity shelf is gone (item 7); the section stays,
    flat, so the filter bank keeps its shape.
-9. **The room**, below.
+9. **The baffle's edges** (`EdgeTap`, per cone): where a cone's sound reaches an edge of the
+   baffle, the edge sends it on inverted and at half its strength (Vanderkooy's discrete edge
+   source), shared between the four edges by how much of the cone's view each takes up. Close up
+   that is a few delayed copies rippling the response; from far off the four together take half
+   the bottom away, the baffle step, which the room's feed has as a shelf below `115 / width` Hz.
+10. **The echo between the microphone and the cone** (`MicEcho`): the microphone's front face is a
+   hard disc a couple of centimetres off the cone; part of what reaches it goes back, the cone and
+   the baffle send it back again, and the capsule hears it once more every `2 h / c`. A disc reflects
+   as `k a^2 / 4h` of it until it is large against the wave, so the echo is a comb in the presence and
+   the top, strongest close up and with a big body, moving as the microphone moves; turned away, the
+   face sends the wave to the side, and the echo goes as the square of its facing. Its strength,
+   0.6 of the face's whole reflection, is an estimate.
+11. **The room**, below.
 
 **All the cones of one size are the same driver driven by the same voltage**, so they
 have the same motion and differ only in where they are. Each size present is therefore
@@ -321,22 +364,25 @@ the decision the CPU figure rests on, and it is why a 4x12 is not four times a 1
 built cabinet that mixes sizes runs a motor per size; one of a single size costs exactly
 what it always did.
 
-The chamber is shared, so every cone sees the box divided by the **total** number of
-cones, whatever their sizes; the walls hear the motors' box pressures weighted by their
-cone counts, and so does the open back. The output is normalised against the size with
-the most cones (`referenceMotor`, the twelve on a tie).
+The box is shared (`Enclosure`): every cone pushes against the one interior, whatever its size,
+and each size feels the interior's pressure averaged over its own cones. The output is normalised
+against the size with the most cones (`referenceMotor`, the twelve on a tie).
 
 ### What the page draws
 
 Two halves, because miking and building are separate jobs: **MIC & ROOM** on the left,
 **CABINET** on the right. No section letters or step numbers: the titles are the names.
-The window is a canvas of the design's own size, 1620 by 741 under the kit's 45 px toolbar,
+The window is a canvas of the design's own size, 1530 by 741 under the kit's 45 px toolbar,
 scaled as a whole (`PluginEditor::resized`), so every position in `source/ui` is a pixel of
-the design and nothing re-lays itself out. The page is 1600 by 676, 12 px in from the
+the design and nothing re-lays itself out. The page is 1510 by 676, 12 px in from the
 window's edges. It was 1500 by 860 and read as too tall, with the cabinet's column spread thin:
 the width went to that column, and **the height is now what the column needs** -- its four
 sections a margin apart (`static_assert` in `PhysicsPanel.cpp`) -- so the right half has no
-empty band and the stage is shorter.
+empty band and the stage is shorter. At 1600 wide it still had slack to the sides of the stage
+and the builder's views and in ROOM PARAMETERS' groups, so 90 px came out of those: the left half
+went from 812 to 752 (the place and room-mic groups to 156, MEASURED to 160, SPEAKER to 116) and
+the builder from 300 to 270. The cabinet's column stayed at 440: the port sheet's columns are
+already as narrow as their numbers.
 
 **It opens big.** There is a great deal on the page, so the window's first size
 (`PluginEditor::defaultWindowSize`) is 85% of the screen's free area at the design's aspect,
@@ -365,12 +411,12 @@ row 22, section header 18. Nothing on the page places itself with a spacing lite
 own, so a margin on the left half is the margin on the right, and an inspector's padding is
 the page's padding. A spacing that is not in that list is added to it first.
 
-The left half is a stage over an inspector, both 812 wide: the inspector is 148 px, the
+The left half is a stage over an inspector, both 752 wide: the inspector is 148 px, the
 height of the mic sheet and of ROOM PARAMETERS, and the stage takes the rest (470 px). The right half takes the left half as its model.
 The preset chooser is at the right end of the CABINET title row, a field's height, the way the
 breadcrumb sits in the left half's (a saved layout, or CUSTOM for the one you built; what the
 preset is, just before it). Under the title, from the stage's top to the page's foot, the builder
-(300 wide) and a column beside it (440 wide, `CabinetColumn`), top to bottom:
+(270 wide) and a column beside it (440 wide, `CabinetColumn`), top to bottom:
 
 - **ENCLOSURE** (`EnclosurePanel`): SIZE as W, H and D, three equal fields with their names in the
   heading over them; FRONT, STRAIGHT or SLANTED and its angle; BACK, CLOSED or OPEN and how much
@@ -676,7 +722,8 @@ microphones**, chosen by `physRoomMicMode` (0 Mono, 1 Pair).
   room's volume and the absorption the damping control implies, which is what makes the readout
   in the panel the truth rather than a label.
 - **Level.** The room's share is the ROOM knob (`physRoomMix`). Its level against the close
-  sound is `Room::levelCalibration`, 14.25 (23.08 dB), which is the measured ratio between the
+  sound is `Room::levelCalibration`, 16.66 (24.43 dB: re-measured as the cabinet changed, see
+  `Room.h`), which began as the measured ratio between the
   cabinet's radiated pressure per metre and the close capsule's gain at 7 cm. On paper that
   gain is 1 / 0.07 = 14.3. The constant is measured, not derived, and it was taken at the
   defaults (a 4x12, one room microphone, cardioid, room 35%, room size 0.45, pink noise, after
@@ -839,7 +886,9 @@ more", no closer. The speaker drive's coil -- its inductance and resistance re-d
 divisions and the heat -- added about 15 µs to each in the same session (113 µs and 226 µs).
 The breakup modes' shapes and the capsule taking each stretch on its own terms (a second integral
 read beside the first, a one-pole per zone, and per zone in the motor a fourth-order low-pass and
-two integrals) took them to 130 µs and 282 µs, again in the same session.
+two integrals) took them to 130 µs and 282 µs, again in the same session. The cabinet's inside
+(twelve modes and the ports' tubes), eight breakup modes with the surround and the cap, the baffle's
+edges (four reads a cone) and the echo between microphone and cone took them to 162 µs and 318 µs.
 
 A room with a pair of room microphones (`physRoomMicMode` set to Pair) costs about 30% more
 than the same room in Mono. That is measured on 2026-11-25 and it is relative only: it is a
@@ -849,7 +898,7 @@ An earlier session, while this was still a tab of GALLERY, measured its four con
 cabinets at 501 µs against 166 µs for the 1x12, so the model is
 **about three times cheaper than the convolution it replaces** — the opposite of what one
 expects from a physical model, and entirely down to integrating the motor once. Nearly all
-of the remaining cost is the per-sample chain — the coil, the five breakup modes, the
+of the remaining cost is the per-sample chain — the coil, the eight breakup modes, the
 capsule's filters and the room — not the cones.
 
 **These are one session's numbers, and that is the only way they mean anything.** The
@@ -881,9 +930,10 @@ level moves its trim: subtract the printed offset and round to a tenth.
 
 ### What is not modelled
 
-Acoustic coupling between cones sharing a box, the baffle step, the power amplifier's
-saturation, a port's own pipe resonances and chuffing, and the slant's effect on the box's
-internal standing waves. Each is real; each is a study of its own; leaving them out is a decision
+The power amplifier's saturation and output impedance, a port's chuffing (its losses rising with
+the air's speed), the cones' coupling through the air in front of them, a cone's modes that go
+round it rather than outwards, the slant's effect on the box's standing waves (the modes are a
+straight box's), and the box's standing waves above 1.5 kHz. Each is real; each is a study of its own; leaving them out is a decision
 rather than an oversight, and it is written down here so the next person does not think
 they were forgotten. (The cabinet's own wood resonances were in this list until the panels were
 added; the two walls are modelled now, the rest of the box is not.)

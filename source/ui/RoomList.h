@@ -63,7 +63,7 @@ public:
     /** The inspector's size in the design: the width of the left half, and the height of the title
         and a group heading over `rowsPerGroup` rows, with the page's inner padding. It is the same
         as `MicSheet::designHeight`. */
-    static constexpr int designWidth = 812;
+    static constexpr int designWidth = 752;
 
     /** The label column's width, design pixels: as wide as the longest label, "POSITION". */
     static constexpr float labelColumn = 64.0f;

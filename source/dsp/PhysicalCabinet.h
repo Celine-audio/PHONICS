@@ -5,6 +5,7 @@
 #include "CabinetWalls.h"
 #include "Capsule.h"
 #include "DspMath.h"
+#include "Enclosure.h"
 #include "Motor.h"
 #include "Room.h"
 #include "physics/Microphones.h"
@@ -145,11 +146,24 @@ private:
         float lpState = 0.0f;
     };
 
+    /** One of the baffle's four edges, as a microphone hears a cone through it. A baffle is not
+        infinite: where the cone's sound reaches its edge, the edge sends it on, inverted and at half
+        its strength (Vanderkooy's discrete edge source), shared between the four edges by how much
+        of the cone's view of the baffle each one takes up. Heard from far off, the four together
+        take away half of the bottom -- the baffle step, -6 dB below 115 Hz over the baffle's width
+        in metres; close up, a few delayed copies ripple the response. */
+    struct EdgeTap
+    {
+        float delaySamples = 8.0f, targetDelay = 8.0f;
+        float gain = 0.0f, targetGain = 0.0f;
+    };
+
     /** One cone, as a microphone hears it: its three zones (`Motor::Zones`), each its own
-        Rayleigh integral over its own velocity. */
+        Rayleigh integral over its own velocity, and the baffle's edges sending it on. */
     struct ConeTap
     {
         std::array<ZoneTap, Motor::Zones::count> zones {};
+        std::array<EdgeTap, 4> edges {};
 
         /** Which motor's ring this cone reads: its speaker size. */
         int motor = Physics::size12;
@@ -186,6 +200,48 @@ private:
         Everything here that depends on where the microphone is, or what it is, is per
         microphone. What the microphones share -- the motors, the input filter and the
         room -- is on `PhysicalCabinet`. */
+    /** The sound caught between the microphone and the cone. The microphone's front face is a hard
+        disc a couple of centimetres across, a couple of centimetres off the cone: what reaches it is
+        partly sent back, the cone and the baffle send it back again, and the capsule hears it once
+        more for every round trip, `2 h / c` later each time. A disc reflects the more the larger it
+        is against the wave -- `k a^2 / 4h` of it at a distance `h`, a first-order rise to the face's
+        whole reflection -- so the echo is a comb in the presence and the top, close up and with a
+        big body, which moves as the microphone does: the run of dips a close-miked cab IR has. Turned
+        away, the face sends the wave off to the side, and the echo goes as the square of its
+        facing. */
+    struct MicEcho
+    {
+        static constexpr int ringSize = 256;
+        static constexpr int ringMask = ringSize - 1;
+
+        std::array<float, ringSize> ring {};
+        int write = 0;
+        float delaySamples = 8.0f, targetDelay = 8.0f;
+        float gain = 0.0f, targetGain = 0.0f;
+        float highPass = 0.0f;      // one-pole: the rise towards the face's whole reflection
+        float lowState = 0.0f;
+
+        float process (float in, float ramp) noexcept
+        {
+            delaySamples += ramp * (targetDelay - delaySamples);
+            gain += ramp * (targetGain - gain);
+
+            const auto back = Dsp::readLinear (ring.data(), (write - 1) & ringMask, ringMask, delaySamples);
+            lowState += highPass * (back - lowState);
+            const auto out = in + gain * (back - lowState);
+
+            ring[(size_t) write] = out;
+            write = (write + 1) & ringMask;
+            return out;
+        }
+
+        void reset() noexcept
+        {
+            ring.fill (0.0f);
+            lowState = 0.0f;
+        }
+    };
+
     struct CloseMic
     {
         const Physics::MicSpec* spec = &Physics::mics[0];
@@ -194,6 +250,7 @@ private:
         std::array<PortTap, Physics::maxLayoutPorts> portTaps {};
         RearPath rear;
         CabinetWalls walls;
+        MicEcho echo;
         Capsule capsule;
 
         /** The preamp's makeup, which follows what this microphone is hearing so distance
@@ -278,7 +335,10 @@ private:
     /** One microphone's capsule output for one sample: its cones, the walls, the rear of
         the cone, and the capsule. The chamber pressure is what every microphone hears
         from the same box. */
-    float capture (CloseMic&, float chamberPressure, const Dsp::Ramps&) noexcept;
+    float capture (CloseMic&, float bafflePressure, float sidePressure, const Dsp::Ramps&) noexcept;
+
+    /** The speaker of each size the cabinet has, and nothing for a size it has none of. */
+    std::array<const Physics::DriverSpec*, Physics::numSizes> driversPresent() const noexcept;
 
     double sampleRate = 48000.0;
 
@@ -321,12 +381,21 @@ private:
     /** The power amp's coupling capacitor: nothing below seven hertz reaches the coil. */
     Dsp::Biquad inputHighPass;
 
+    /** The baffle step on what the room hears (`EdgeTap`, summed far off): what the cabinet radiates
+        less half its bottom, below a corner set by the baffle's width. */
+    float baffleStepCoefficient = 0.0f;
+    float baffleStepState = 0.0f;
+
     std::array<Motor, Physics::numSizes> motors {};
 
     /** The air the ports push out, all of it, at a metre: every motor's share summed by its
         cones. One ring for every port, because every port carries the same air in proportion
         to its conductance; each microphone reads it at each port's own distance. */
-    std::vector<float> portRing;
+    /** The air inside the cabinet and its ports (`Enclosure`), shared by every motor. */
+    Enclosure enclosure;
+
+    /** Each port's radiation, as its own ring, read at each microphone's distance from its mouth. */
+    std::array<std::vector<float>, Physics::maxLayoutPorts> portRings;
     int portMask = 0;
     int portWrite = 0;
     int activePorts = 0;

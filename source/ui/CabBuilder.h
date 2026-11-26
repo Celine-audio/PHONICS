@@ -62,7 +62,7 @@ public:
 
     /** The builder's size in the design: the page gives it the height the right half has under its
         title, down to the page's bottom edge. */
-    static constexpr int designWidth = 300, designHeight = 626;
+    static constexpr int designWidth = 270, designHeight = 626;
 
     /** Whether a speaker of this size can sit at this point of this layout, ignoring
         cone `except`: on the baffle, clear of every other cone and of the front ports. Public

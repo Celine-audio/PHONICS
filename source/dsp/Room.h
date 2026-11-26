@@ -85,9 +85,12 @@ public:
         It was 14.25 (23.08 dB); when the speaker gained its breakup modes and the cone became a
         surface, the close sound was brought back to its level and the room, fed the brighter
         speaker, came out a decibel over its own, so it was measured again: 12.70 (22.08 dB).
-        Changing the room's physics, or what the speaker radiates, changes this number;
-        re-measure it against the old room, as the room-level test does. */
-    static constexpr float levelCalibration = 12.70f;
+        When the cabinet gained its interior, its richer breakup and the baffle step on what the
+        room is fed -- half the bottom gone, as a cabinet heard from across a room has it -- it came
+        out 2.36 dB under, and was measured again: 16.66 (24.43 dB). Changing the room's physics,
+        or what the speaker radiates, changes this number; re-measure it against the old room, as
+        the room-level test does. */
+    static constexpr float levelCalibration = 16.66f;
 
     /** Message thread: sizes the delay lines for `sampleRate`, then clears everything. */
     void prepare (double sampleRate);

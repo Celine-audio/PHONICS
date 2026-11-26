@@ -25,6 +25,9 @@ void Motor::reset() noexcept
     for (auto& mode : modes)
         mode.reset();
 
+    surroundFilter.reset();
+    capFilter.reset();
+
     for (auto& zone : zoneMassFilter)
         for (auto& section : zone)
             section.reset();
@@ -37,8 +40,7 @@ void Motor::reset() noexcept
     write = 0;
 }
 
-void Motor::build (const Physics::DriverSpec& spec, int conesOfThisSize, int totalCones,
-                   const Physics::CabinetLayout& layout, bool backOff, double sampleRate) noexcept
+void Motor::build (const Physics::DriverSpec& spec, int conesOfThisSize, double sampleRate) noexcept
 {
     driverSpec = &spec;
     coneCount = conesOfThisSize;
@@ -89,22 +91,34 @@ void Motor::build (const Physics::DriverSpec& spec, int conesOfThisSize, int tot
     const auto lift = std::pow (10.0f, spec.presenceDb / 20.0f) - 1.0f;
     c.breakupLimit = juce::jmax (1.0f, juce::jmax (0.1f, lift) * spec.bl * ratedCurrent / spec.mms);
 
-    deriveBox (spec, totalCones, layout, backOff, sampleRate);
-
-    // The cone's breakup: the fundamental radial mode and four above it, each a resonance added to
-    // the piston, in phase at its peak. Together they make the presence region's rise a guitar
-    // speaker's curve has -- `presenceDb` over the piston, the first mode taking the whole of it and
-    // each mode above a smaller share -- and between them the ripple a real cone has. Above the last
-    // the cone stops following the coil at all: the fourth-order top.
-    constexpr std::array<float, numModes> ratios { 1.0f, 1.45f, 1.95f, 2.5f, 3.05f };
-    constexpr std::array<float, numModes> shares { 0.7f, 1.0f, 0.9f, 0.75f, 0.55f };
+    // The cone's breakup: the fundamental radial mode and seven above it, each a resonance added to
+    // the piston, in phase at its peak. A cone's modes are not harmonics -- a conical shell's come
+    // closer together as they go up (ESTIMATE, the spacing of a paper cone's first radial modes) --
+    // and a paper cone's loss lets them ring with a Q of five or six (1.8 times the speaker's
+    // `breakupQ`), each lifted to its share of the presence (1.35 times its share; the two were set so
+    // the Vintage 30 lands on Celestion's published curve within a decibel and a half from 2 to 8 kHz). Together they make the
+    // presence region's rise a guitar speaker's curve has, `presenceDb` over the piston; between
+    // neighbours, one past its peak and the next not yet at its own, they partly cancel, and that is
+    // the run of peaks and dips a real cone's curve has. Above the last the cone stops following the
+    // coil at all: the fourth-order top.
+    constexpr std::array<float, numModes> ratios { 1.0f, 1.32f, 1.62f, 1.95f, 2.32f, 2.72f, 3.15f, 3.62f };
+    constexpr std::array<float, numModes> shares { 0.55f, 0.75f, 0.7f, 0.65f, 0.55f, 0.45f, 0.35f, 0.28f };
 
     for (int i = 0; i < numModes; ++i)
     {
-        const auto q = juce::jlimit (0.7f, 10.0f, spec.breakupQ / (1.0f + 0.2f * (float) i));
+        const auto q = juce::jlimit (0.7f, 12.0f, 1.8f * spec.breakupQ / (1.0f + 0.08f * (float) i));
         modes[(size_t) i] = Dsp::Biquad::bandPass (spec.breakupHz * ratios[(size_t) i], q, sampleRate);
-        modeGains[(size_t) i] = lift * shares[(size_t) i];
+        modeGains[(size_t) i] = lift * shares[(size_t) i] * 1.35f;
     }
+
+    // The surround's dip and the cap's notch: band-passes taken away, the depth asked for at their
+    // centres (`1 + gain` of the cone there).
+    const auto surroundHz = spec.surroundDipHz > 0.0f ? spec.surroundDipHz : 0.8f * spec.breakupHz;
+    const auto capHz = spec.capNotchHz > 0.0f ? spec.capNotchHz : 1.15f * spec.hfRolloffHz;
+    surroundFilter = Dsp::Biquad::bandPass (juce::jmin (surroundHz, 0.45f * (float) sampleRate), 4.0f, sampleRate);
+    capFilter = Dsp::Biquad::bandPass (juce::jmin (capHz, 0.45f * (float) sampleRate), 5.0f, sampleRate);
+    surroundGain = std::pow (10.0f, juce::jmin (0.0f, spec.surroundDipDb) / 20.0f) - 1.0f;
+    capGain = std::pow (10.0f, juce::jmin (0.0f, spec.capNotchDb) / 20.0f) - 1.0f;
 
     coneMassFilter[0] = Dsp::Biquad::lowPass (spec.hfRolloffHz, 0.5412f, sampleRate);
     coneMassFilter[1] = Dsp::Biquad::lowPass (spec.hfRolloffHz, 1.3066f, sampleRate);
@@ -123,59 +137,4 @@ void Motor::build (const Physics::DriverSpec& spec, int conesOfThisSize, int tot
 
     for (auto& zone : zoneRings)
         std::fill (zone.begin(), zone.end(), 0.0f);
-}
-
-void Motor::retune (const Physics::CabinetLayout& layout, int totalCones, bool backOff, double sampleRate) noexcept
-{
-    if (driverSpec != nullptr)
-        deriveBox (*driverSpec, totalCones, layout, backOff, sampleRate);
-}
-
-void Motor::deriveBox (const Physics::DriverSpec& spec, int totalCones, const Physics::CabinetLayout& layout,
-                       bool backOff, double sampleRate) noexcept
-{
-    juce::ignoreUnused (sampleRate);
-
-    const auto cms = spec.compliance();
-    auto& c = constants;
-
-    // Every cone sees the box divided by how many cones are compressing it, whatever
-    // their size: one chamber, shared out by cone rather than by motor.
-    const auto boxLitres = layout.boxLitres / (float) juce::jmax (1, totalCones);
-    const auto boxCompliance = juce::jmax (1.0e-9f, boxLitres * 0.001f
-                                                       / (Physics::airDensity * Physics::speedOfSound
-                                                          * Physics::speedOfSound));
-
-    c.boxCompliance = boxCompliance;
-    c.portMass = 0.0f;
-    c.portResistance = 0.0f;
-    c.portLeak = 0.0f;
-
-    // A port needs a sealed box: it is the air in the tube against the air the box holds. With
-    // the back off the box holds no pressure for it to work against, and the port is one more hole
-    // beside a far bigger one -- so an open back leaves the ports out, and the open back is the
-    // leak below.
-    if (layout.tuningHz > 0.0f && ! backOff)
-    {
-        const auto wb = Dsp::twoPi * layout.tuningHz;
-        c.portMass = 1.0f / (wb * wb * boxCompliance);
-        c.portResistance = wb * c.portMass / 8.0f;
-    }
-
-    // An open back is a resistance across the box's compliance: the air that would have
-    // been compressed escapes instead. Its corner is where the hole's impedance equals
-    // the box's, and the number that says where that is is the box's own resonance -- the
-    // frequency at which the box's stiffness is what the cone is working against. So a
-    // cabinet that is nearly all hole gets a corner well above its fc and stops loading
-    // its cone from the bottom octave up, and a 4x12 with a part back panel barely
-    // changes. How open it is when it is open is the cabinet's.
-    if (backOff)
-    {
-        const auto vas = cms * Physics::airDensity * Physics::speedOfSound * Physics::speedOfSound
-                       * spec.sd * spec.sd;
-        const auto boxedHz = spec.fs * std::sqrt (1.0f + vas / juce::jmax (0.001f, boxLitres * 0.001f));
-        const auto openness = juce::jlimit (0.0f, 1.0f, layout.openBack);
-
-        c.portLeak = openness * Dsp::twoPi * boxedHz * boxCompliance;
-    }
 }

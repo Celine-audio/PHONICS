@@ -17,12 +17,14 @@
     A cabinet that mixes sizes runs one of these per size present; a 4x12 runs one.
 
     `step` is the whole per-sample cost: the coil's circuit against the back-EMF, the
-    mechanical system with Klippel's two non-linear curves, the box and the port, the
-    five breakup modes and the cone's mass roll-off.
+    mechanical system with Klippel's two non-linear curves against the pressure behind the
+    cone, the eight breakup modes, the surround's dip and the cap's notch, and the cone's mass
+    roll-off. The box is not here: the air behind the cone is the cabinet's (`Enclosure`).
 */
 class Motor
 {
 public:
+
     /** The cone as a surface, in three zones: the cap, an inner ring and an outer ring, by radius
         out to 30%, 70% and the whole of it -- 9%, 40% and 51% of its area -- each set back from
         the rim by its share of the cone's depth. Each zone moves in two ways.
@@ -57,17 +59,20 @@ public:
         static constexpr float depthOfDiameter = 0.13f;
 
         /** The breakup modes' radial shapes: a free-edged disc's axisymmetric modes, J0(beta r / a)
-            with beta at J1's zeros (3.83, 7.02, 10.17, 13.32, 16.47), each averaged over the three
+            with beta at J1's zeros (3.83, 7.02, 10.17, 13.32, 16.47, 19.62, 22.76, 25.90), each averaged over the three
             zones, its area-weighted mean taken out and scaled to an RMS of one -- so they sum to
             nothing across the cone. `modeSpread` says how much of a mode's motion is this shape
             rather than the piston's (ESTIMATE, set against Celestion's own close-miked Vintage 30
             IRs across the cone). */
-        static constexpr std::array<std::array<float, count>, 5> radialShape {{
+        static constexpr std::array<std::array<float, count>, 8> radialShape {{
             {{ 2.292f, 0.594f, -0.870f }},
             {{ 2.113f, -1.093f, 0.485f }},
             {{ 3.118f, -0.540f, -0.126f }},
             {{ -0.677f, 1.224f, -0.840f }},
-            {{ -2.639f, -0.399f, 0.779f }}
+            {{ -2.639f, -0.399f, 0.779f }},
+            {{ -2.553f, 0.958f, -0.301f }},
+            {{ -1.041f, 1.221f, -0.774f }},
+            {{ 1.624f, -1.178f, 0.638f }}
         }};
 
         static constexpr float modeSpread = 0.5f;
@@ -92,29 +97,23 @@ public:
     /** The motion and the ring, cleared; the constants `build` derived are kept. */
     void reset() noexcept;
 
-    /** Derives the constants for `spec` in this box: its share of the chamber (the box
-        divided by every cone in it, whatever their size), the port, and the leak an open
-        back is. Zeroes the motion, so it is for a model change, at silence. */
-    void build (const Physics::DriverSpec& spec, int conesOfThisSize, int totalCones,
-                const Physics::CabinetLayout& layout, bool backOff, double sampleRate) noexcept;
+    /** Derives the constants for `spec`, driving `conesOfThisSize` cones. Zeroes the motion, so
+        it is for a model change, at silence. The box is not here: the air behind the cone is the
+        cabinet's (`Enclosure`), and reaches the motor as the pressure on its back. */
+    void build (const Physics::DriverSpec& spec, int conesOfThisSize, double sampleRate) noexcept;
 
-    /** The same box made a little different -- its size, its ports' size, how open its back is --
-        with the same speaker and the same number of cones: the constants re-derived, and the
-        motion, the cone's filters and the ring kept. For a cabinet being edited while it plays,
-        walked a step at a time, so the speaker carries on moving rather than starting again. */
-    void retune (const Physics::CabinetLayout& layout, int totalCones, bool backOff, double sampleRate) noexcept;
+    /** One sample: drives the cone with `voltage` against `backPressure`, the box's pressure on
+        the back of the cone (`Enclosure::pressureOn`), writes the pressure it radiates into the
+        ring, and raises `peak` to the excursion if it is the highest yet. */
+    inline void step (float voltage, float backPressure, float& peak) noexcept;
 
-    /** One sample: drives the cone with `voltage`, writes the pressure it radiates into
-        the ring, and raises `peak` to the excursion if it is the highest yet. */
-    inline void step (float voltage, float& peak) noexcept;
+    /** The air one cone of this size pushed into the box on the last sample, m^3/s: what the
+        enclosure is driven by. */
+    float volumeVelocity() const noexcept { return constants.sd * state.velocity; }
 
     /** The pressure one cone of this size radiated on the last sample, at a metre: what the
         room hears of the cabinet, read straight from the ring rather than from any microphone. */
     float radiatedPressure() const noexcept { return ring[(size_t) newest()]; }
-
-    /** The pressure this size's share of the ports radiated on the last sample, at a metre, per
-        cone: the air the port pushes out, which is not where the cone is. Zero in a sealed box. */
-    float portPressure() const noexcept { return state.portRadiation; }
 
     /** A cone of this size, `delaySamples` from the capsule. */
     float readCone (float delaySamples) const noexcept
@@ -150,18 +149,8 @@ public:
     const Physics::DriverSpec* spec() const noexcept { return driverSpec; }
     int ringSize() const noexcept { return (int) ring.size(); }
 
-    /** The chamber's pressure as this motor's cone sees it, pascals. */
-    float boxPressure() const noexcept { return state.boxPressure; }
-
-    /** This motor's share of the box, as an acoustic compliance. */
-    float boxCompliance() const noexcept { return constants.boxCompliance; }
-
 private:
     int newest() const noexcept { return (write - 1) & ringMask; }
-
-    /** The box's and the port's share of the constants, from the layout: what `retune` changes. */
-    void deriveBox (const Physics::DriverSpec& spec, int totalCones, const Physics::CabinetLayout& layout,
-                    bool backOff, double sampleRate) noexcept;
 
     /** What moves, sample to sample. */
     struct State
@@ -169,10 +158,6 @@ private:
         float current = 0.0f;
         float velocity = 0.0f;
         float displacement = 0.0f;
-        float boxPressure = 0.0f;
-        float portVelocity = 0.0f;
-        float lastPortVelocity = 0.0f;
-        float portRadiation = 0.0f;
 
         /** The current in the coil's eddy-loss branch (L2, of the L2R2 model). */
         float eddyCurrent = 0.0f;
@@ -208,10 +193,6 @@ private:
         float massOverDt = 0.0f;
         float invDt = 0.0f;
 
-        float boxCompliance = 0.0f;
-        float portMass = 0.0f;
-        float portResistance = 0.0f;
-        float portLeak = 0.0f;       // acoustic conductance of an open back
         float xmax = 0.0012f;
 
         /** The coil, heating: its cold resistance, how many kelvin a watt holds it above the
@@ -240,7 +221,7 @@ private:
         std::array<float, 2> zoneCoefficient { 1.0f, 1.0f };
     };
 
-    static constexpr int numModes = 5;
+    static constexpr int numModes = 8;
 
     /** How far the coil's inductance moves, as a share of itself, per xmax of travel into the motor
         (ESTIMATE: a guitar speaker's Le(x) is a fifth or so down at the outward end of its travel,
@@ -271,6 +252,11 @@ private:
     std::array<Dsp::Biquad, numModes> modes {};
     std::array<float, numModes> modeGains {};
 
+    /** The surround's dip, from the outer ring, and the dust cap's notch, from the cap: each a
+        band-pass taken away, on the zone that does it. */
+    Dsp::Biquad surroundFilter, capFilter;
+    float surroundGain = 0.0f, capGain = 0.0f;
+
     // Sized in prepare, at a power of two so the read can mask rather than divide.
     std::vector<float> ring;
     /** Each zone's velocity and its integral, interleaved, a pair a sample. */
@@ -287,7 +273,7 @@ private:
 };
 
 //==============================================================================
-inline void Motor::step (float voltage, float& peak) noexcept
+inline void Motor::step (float voltage, float backPressure, float& peak) noexcept
 {
     auto& s = state;
     const auto& c = constants;
@@ -338,7 +324,7 @@ inline void Motor::step (float voltage, float& peak) noexcept
     const auto reluctance = 0.5f * coilCurrent * coilCurrent * (c.plainInductance + c.eddyInductance) * leSlope / c.xmax;
 
     const auto force = blEffective * coilCurrent - stiffnessEffective * s.displacement
-                     - c.sd * s.boxPressure + reluctance;
+                     - c.sd * backPressure + reluctance;
 
     const auto velocity = (c.massOverDt * s.velocity + force) * c.invMassPlusDamping;
     const auto acceleration = (velocity - s.velocity) * c.invDt;
@@ -350,25 +336,6 @@ inline void Motor::step (float voltage, float& peak) noexcept
         s.displacement = juce::jlimit (-c.xmax * 6.0f, c.xmax * 6.0f, s.displacement);
 
     peak = juce::jmax (peak, std::abs (s.displacement) / c.xmax);
-
-    //----------------------------------------------------------------------
-    // The box: the air the cone compresses, and -- if it is ported -- the slug of air in
-    // the port, which is a mass on that compliance and radiates on its own.
-    const auto volumeVelocity = c.sd * velocity;
-
-    if (c.boxCompliance > 0.0f)
-    {
-        const auto net = volumeVelocity - s.portVelocity - s.boxPressure * c.portLeak;
-        s.boxPressure += c.dt * net / c.boxCompliance;
-    }
-
-    if (c.portMass > 0.0f)
-        s.portVelocity += c.dt * (s.boxPressure - c.portResistance * s.portVelocity) / c.portMass;
-    else
-        s.portVelocity = 0.0f;
-
-    const auto portAcceleration = (s.portVelocity - s.lastPortVelocity) * c.invDt;
-    s.lastPortVelocity = s.portVelocity;
 
     //----------------------------------------------------------------------
     // What radiates is acceleration, times the area doing the accelerating. The cone's
@@ -387,23 +354,15 @@ inline void Motor::step (float voltage, float& peak) noexcept
         modal += mode[i];
     }
 
-    // The port radiates from its own mouth, so it is kept apart from the cone: the cone's
-    // pressure goes in the ring, read at each cone's distance, and the port's is handed to the
-    // conductor, which reads it at each port's. It is negated. Positive velocity here is the
-    // cone moving *into* the box -- it is what raises the box's pressure -- so the cone's front
-    // radiates the opposite of the air the port pushes out. Summed with the same sign, the two
-    // added below tuning where they have to cancel, and a vented box had a shelf where its
-    // 24 dB an octave belongs. The cone keeps its sign so the output's polarity is the input's.
-    s.portRadiation = -portAcceleration * (Physics::airDensity / Dsp::twoPi);
+    // Positive velocity here is the cone moving *into* the box -- it is what raises the box's
+    // pressure -- and the cone keeps that sign in front, so the output's polarity is the input's;
+    // the ports' air, which leaves the box, is negated to match (`Enclosure::step`).
+    // The surround moving against the cone at the rim, and the cap against the cone round it: each a
+    // dip, from where it happens -- the outer ring, the cap (below).
+    const auto surround = surroundGain * surroundFilter.process (acceleration);
+    const auto cap = capGain * capFilter.process (acceleration);
 
-    // `held` is zero, and is there for the expression's shape: the port's term used to sit
-    // between the cone's two, and Clang contracts `a * b - c + d * e` into fused multiply-adds
-    // differently from `a * b + d * e`. Without it a sealed box -- whose port term was always
-    // zero -- comes out a last bit different, which the feedback carries for ever (CLAUDE.md,
-    // "The hot loop"). A multiply by zero cannot be folded away, because zero times an
-    // infinity is not zero, so the shape survives the optimiser.
-    const auto held = 0.0f * portAcceleration;
-    auto pressure = (c.sd * acceleration - held + c.sd * modal) * (Physics::airDensity / Dsp::twoPi);
+    const auto pressure = (c.sd * acceleration + c.sd * (modal + surround + cap)) * (Physics::airDensity / Dsp::twoPi);
 
     const auto radiated = coneMassFilter[1].process (coneMassFilter[0].process (pressure));
     ring[(size_t) write] = radiated;
@@ -431,6 +390,11 @@ inline void Motor::step (float voltage, float& peak) noexcept
 
         for (int i = 0; i < numModes; ++i)
             zoneAcceleration += Zones::modeShape (i, (int) z) * mode[(size_t) i];
+
+        if (z == (size_t) Zones::cap)
+            zoneAcceleration += cap * (1.0f / Zones::share[(size_t) Zones::cap]);
+        else if (z == (size_t) Zones::outer)
+            zoneAcceleration += surround * (1.0f / Zones::share[(size_t) Zones::outer]);
 
         const auto zonePressure = zoneMassFilter[z][1].process (zoneMassFilter[z][0].process (
             zoneAcceleration * c.sd * (Physics::airDensity / Dsp::twoPi)));

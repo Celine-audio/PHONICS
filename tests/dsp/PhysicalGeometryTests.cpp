@@ -1,4 +1,5 @@
 #include <dsp/PhysicalCabinet.h>
+#include <dsp/Enclosure.h>
 #include <dsp/Motor.h>
 #include <physics/Physics.h>
 
@@ -77,16 +78,32 @@ TEST_CASE ("Physics: a port cancels the cone below its tuning", "[physics]")
     {
         Motor motor;
         motor.prepare (4096);
-        motor.build (*spec.driver, layout.count, layout.count, layout, false, rate);
+        motor.build (*spec.driver, layout.count, rate);
+
+        const auto size = Physics::sizeOf (*spec.driver);
+        std::array<const Physics::DriverSpec*, Physics::numSizes> present {};
+        present[(size_t) size] = spec.driver;
+
+        Enclosure box;
+        box.prepare (rate);
+        box.build (layout, Physics::materials[(size_t) spec.material], present, *spec.driver, false, rate);
 
         auto energy = 0.0;
         auto peak = 0.0f;
         const auto length = (int) rate;
+        std::array<float, Physics::numSizes> flow {};
 
         for (int i = 0; i < length; ++i)
         {
-            motor.step (0.5f * (float) std::sin (juce::MathConstants<double>::twoPi * hz * (double) i / rate), peak);
-            const auto out = motor.radiatedPressure() + motor.portPressure();
+            motor.step (0.5f * (float) std::sin (juce::MathConstants<double>::twoPi * hz * (double) i / rate),
+                        box.pressureOn (size), peak);
+            flow[(size_t) size] = motor.volumeVelocity();
+            box.step (flow);
+
+            auto out = motor.radiatedPressure();
+
+            for (int p = 0; p < box.activePorts(); ++p)
+                out += box.portRadiation (p) / (float) layout.count;
 
             if (i >= length / 2)
                 energy += (double) out * out;

@@ -12,7 +12,8 @@ void CabinetWalls::reset() noexcept
         panel.gain = 0.0f;
     }
 
-    ring.fill (0.0f);
+    baffleRing.fill (0.0f);
+    sideRing.fill (0.0f);
     write = 0;
 }
 
