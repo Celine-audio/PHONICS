@@ -14,7 +14,6 @@ void LayoutState::write (juce::ValueTree& state, const Physics::CabinetLayout& l
     tree.setProperty ("height", layout.heightM, nullptr);
     tree.setProperty ("depth", layout.depthM, nullptr);
     tree.setProperty ("litres", layout.boxLitres, nullptr);
-    tree.setProperty ("tuning", layout.tuningHz, nullptr);
     tree.setProperty ("grille", layout.grilleDepthM, nullptr);
     tree.setProperty ("openBack", layout.openBack, nullptr);
     tree.setProperty ("trim", layout.levelTrimDb, nullptr);
@@ -62,7 +61,6 @@ std::optional<Physics::CabinetLayout> LayoutState::read (const juce::ValueTree& 
     layout.heightM = (float) tree.getProperty ("height", layout.heightM);
     layout.depthM = (float) tree.getProperty ("depth", layout.depthM);
     layout.boxLitres = (float) tree.getProperty ("litres", layout.boxLitres);
-    layout.tuningHz = (float) tree.getProperty ("tuning", layout.tuningHz);
     layout.grilleDepthM = (float) tree.getProperty ("grille", layout.grilleDepthM);
     layout.openBack = (float) tree.getProperty ("openBack", layout.openBack);
     layout.levelTrimDb = (float) tree.getProperty ("trim", layout.levelTrimDb);
@@ -91,21 +89,6 @@ std::optional<Physics::CabinetLayout> LayoutState::read (const juce::ValueTree& 
         layout.drivers[(size_t) layout.count++] = { (int) driver.getProperty ("size", Physics::size12),
                                                      (float) driver.getProperty ("x", 0.0f),
                                                      (float) driver.getProperty ("y", 0.0f) };
-    }
-
-    // A session saved before ports could be built has a tuning and no ports. It gets one round
-    // port in the back, at the bottom, at the length that keeps its tuning: the back is where a
-    // port can go whatever the cones are doing on the front.
-    if (layout.portCount == 0 && layout.tuningHz > 0.0f)
-    {
-        auto& p = layout.ports[0];
-        p.shape = 0;
-        p.widthM = 0.10f;
-        p.x = 0.0f;
-        p.y = -0.5f * layout.heightM + 0.10f;
-        p.rear = true;
-        p.lengthM = Physics::portLengthFor (layout.tuningHz, 1, p.widthM, layout.boxLitres);
-        layout.portCount = 1;
     }
 
     return Physics::constrain (layout);

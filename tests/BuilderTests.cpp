@@ -208,25 +208,6 @@ TEST_CASE ("Builder: a built cabinet survives the session", "[builder][state]")
     CHECK (destination.getEffectiveLayout() == Physics::constrain (layout));
 }
 
-TEST_CASE ("Builder: an old session opens with the builder on its preset", "[builder][state]")
-{
-    PluginProcessor source;
-    source.getAPVTS().getParameter (ParamID::physCabinet)->setValueNotifyingHost (
-        source.getAPVTS().getParameter (ParamID::physCabinet)->convertTo0to1 (5.0f));
-
-    auto tree = source.getAPVTS().copyState();
-    const auto xml = tree.createXml();
-
-    juce::MemoryBlock state;
-    juce::AudioProcessor::copyXmlToBinary (*xml, state);
-
-    PluginProcessor destination;
-    destination.setStateInformation (state.getData(), (int) state.getSize());
-
-    CHECK (destination.getCustomLayout() == Physics::layoutFor (5));
-    CHECK_FALSE (destination.getPhysicsSettings().customLayout);
-}
-
 TEST_CASE ("Builder: the microphone goes with the cone it is over", "[builder]")
 {
     PluginProcessor plugin;

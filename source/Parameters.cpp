@@ -151,8 +151,7 @@ namespace Parameters
         // Three centimetres is the grille with a centimetre to spare; past thirty the
         // room control is the one doing the work. Skewed towards the close end, where
         // every decision is actually made.
-        // Microphone 1's switch. On by default, so a session saved before it existed loads with
-        // the microphone on, as it always was. Switched off, its close output is silent and the
+        // Microphone 1's switch, on by default. Switched off, its close output is silent and the
         // room is unchanged: the room is fed by the cabinet, not by this microphone.
         layout.add (boolParam (ParamID::physMicOn1, "Mic 1 On", true));
 
@@ -263,23 +262,12 @@ namespace Parameters
         layout.add (floatParam (ParamID::physCabTilt, "Cabinet Tilt",
                                 juce::NormalisableRange<float> { 0.0f, Physics::maxTiltDegrees, 0.5f }, 0.0f, degrees));
 
-        // A preset chooser: setting it moves the cabinet to the place the name says (see
-        // PluginProcessor::applyPlacementPreset). The model reads the three controls above,
-        // not this one; it is kept so that a session that saved it still loads.
-        {
-            juce::StringArray choices;
-
-            for (const auto* name : Physics::placementNames)
-                choices.add (name);
-
-            layout.add (std::make_unique<juce::AudioParameterChoice> (
-                juce::ParameterID { ParamID::physRoomPlacement, 1 }, "Cabinet Position",
-                choices, 1));
-        }
+        // Corner, Wall and Center are not a parameter: they are places the three controls above
+        // are set to (PluginProcessor::applyPlacementPreset), and the page names the one the
+        // cabinet stands at, or FREE.
 
         // The room microphones. A choice of one or a pair, and of the pattern they both have,
-        // then where each one stands on the floor. The defaults are the places a room
-        // microphone started at before it could be moved (Physics::defaultRoomMics).
+        // then where each one stands on the floor (defaults in Physics::defaultRoomMics).
         {
             juce::StringArray choices { "Mono", "Pair" };
 

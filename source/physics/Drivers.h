@@ -155,9 +155,6 @@ namespace Physics
           0.0299f, 113.0f, 1.02f, 6.05f, 0.0009f, 10.46f, 0.0010f,
           2100.0f, 3.8f, 5800.0f, 97.7f, "C12N", 5.0f, 50.0f },
 
-        // (A sixth, "Smooth", stood here: all estimates, after no real speaker. It was taken out;
-        // `legacySpeakerIndex` brings a session that chose it to the Creamback.)
-
         // Celestion Blue -- the Alnico Blue, "T.530", fitted as standard to the Vox AC30 -- 8 ohm.
         // PUBLISHED: Fs 75 Hz, Re 6.4 ohm, 100 dB, 75 Hz-5 kHz, 15 W. ESTIMATE: Mms, Qts, Le, Bl,
         // Xmax, chosen for what a 15 W alnico twelve is: a light cone, a small excursion, and a
@@ -237,14 +234,6 @@ namespace Physics
     };
 
     inline constexpr int numSpeakers = (int) speakers.size();
-
-    /** A session saved by PHONICS 1.0.0 stored a twelve as an index into its six: the same as now,
-        but for the sixth, "Smooth", which had no real speaker behind it and was taken out. It is
-        brought to the Creamback, the nearest of the published ones. */
-    inline int legacySpeakerIndex (int old) noexcept
-    {
-        return old == 5 ? 2 : juce::jlimit (0, numSpeakers - 1, old);
-    }
 
     //==============================================================================
     // Speaker sizes, which is what the cab builder lays out.

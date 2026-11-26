@@ -65,7 +65,7 @@ TEST_CASE ("Every declared parameter exists in the tree", "[parameters]")
                                    ParamID::physBack, ParamID::physMaterial,
                                    ParamID::physDrive, ParamID::physRoomMix, ParamID::physRoomSize,
                                    ParamID::physRoomDamping, ParamID::physCabX, ParamID::physCabY,
-                                   ParamID::physCabAngle, ParamID::physCabTilt, ParamID::physRoomPlacement,
+                                   ParamID::physCabAngle, ParamID::physCabTilt,
                                    ParamID::physRoomMicMode, ParamID::physRoomMicPattern,
                                    ParamID::physRoomMicX, ParamID::physRoomMicY,
                                    ParamID::physRoomMic2X, ParamID::physRoomMic2Y,
@@ -101,13 +101,13 @@ TEST_CASE ("No parameter ID is used twice", "[parameters]")
             seen.add (withID->paramID);
         }
 
-    // Bypass and the output trim; and the model's fifteen -- the cabinet, whether it is
+    // Bypass and the output trim; and the model's fourteen -- the cabinet, whether it is
     // the preset or the built one, the capsule, the box, and the numbers that place the
-    // capsule on the baffle and the cabinet in a room. Then the cabinet's place in the room
+    // capsule on the baffle. Then the cabinet's place in the room
     // and its lean (four), the first microphone's level, polarity, switch and vertical aim (four), and
     // the three microphones that follow it, each with nine controls. Then the room microphones: one
     // or a pair, the pattern, and the two places (six). And the ten-inch speaker's model (one).
-    CHECK (seen.size() == 2 + 15 + 4 + 4 + 3 * 9 + 6 + 1);
+    CHECK (seen.size() == 2 + 14 + 4 + 4 + 3 * 9 + 6 + 1);
 }
 
 TEST_CASE ("Processing a block leaves the signal finite", "[audio]")
@@ -202,37 +202,6 @@ TEST_CASE ("State survives a round trip", "[state]")
                 Catch::Matchers::WithinAbs (-7.5f, 1.0e-4f));
 }
 
-TEST_CASE ("A session saved before microphone 1 had a switch loads with it on", "[state]")
-{
-    PluginProcessor source;
-    source.prepareToPlay (testRate, blockSize);
-
-    juce::MemoryBlock block;
-    source.getStateInformation (block);
-
-    // Strip the switch, so the session is one from before it existed.
-    auto xml = PluginProcessor::getXmlFromBinary (block.getData(), (int) block.getSize());
-    REQUIRE (xml != nullptr);
-
-    auto tree = juce::ValueTree::fromXml (*xml);
-    const auto child = tree.getChildWithProperty ("id", ParamID::physMicOn1);
-    REQUIRE (child.isValid());
-    tree.removeChild (child, nullptr);
-
-    juce::MemoryBlock old;
-    PluginProcessor::copyXmlToBinary (*tree.createXml(), old);
-
-    // The instance it is loaded into has mic 1 switched off, as a live one might; the session
-    // does not carry the switch, so it must come back on rather than stay where it was.
-    PluginProcessor restored;
-    restored.prepareToPlay (testRate, blockSize);
-    setParameter (restored, ParamID::physMicOn1, 0.0f);
-    restored.setStateInformation (old.getData(), (int) old.getSize());
-
-    CHECK_THAT (restored.getAPVTS().getRawParameterValue (ParamID::physMicOn1)->load(),
-                Catch::Matchers::WithinAbs (1.0f, 1.0e-4f));
-}
-
 TEST_CASE ("Every control of the model survives a round trip", "[state]")
 {
     PluginProcessor source;
@@ -248,7 +217,6 @@ TEST_CASE ("Every control of the model survives a round trip", "[state]")
     setParameter (source, ParamID::physRoomMix, 0.8f);
     setParameter (source, ParamID::physRoomSize, 0.75f);
     setParameter (source, ParamID::physRoomDamping, 0.15f);
-    setParameter (source, ParamID::physRoomPlacement, 2.0f);
 
     // The second to fourth microphones and the cabinet's place, which are new in this
     // version: a session that saved them must bring them back.
@@ -300,7 +268,6 @@ TEST_CASE ("Every control of the model survives a round trip", "[state]")
     CHECK_THAT (value (ParamID::physRoomMix), Catch::Matchers::WithinAbs (0.8f, 1.0e-4f));
     CHECK_THAT (value (ParamID::physRoomSize), Catch::Matchers::WithinAbs (0.75f, 1.0e-4f));
     CHECK_THAT (value (ParamID::physRoomDamping), Catch::Matchers::WithinAbs (0.15f, 1.0e-4f));
-    CHECK_THAT (value (ParamID::physRoomPlacement), Catch::Matchers::WithinAbs (2.0f, 1.0e-4f));
 
     CHECK_THAT (value (ParamID::mic[1].enabled), Catch::Matchers::WithinAbs (1.0f, 1.0e-4f));
     CHECK_THAT (value (ParamID::mic[1].model), Catch::Matchers::WithinAbs (5.0f, 1.0e-4f));

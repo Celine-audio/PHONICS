@@ -102,8 +102,7 @@ namespace Physics
     //
     // The name is a family and `inspiredBy` says which cabinet it was drawn from, as the
     // microphones and the speakers are named. The table's order is the menu's: guitar, then bass,
-    // smallest first. Its indices are what a session stores, so a cabinet added later goes at the
-    // end -- and a session from before this table is mapped onto it (`legacyCabinetIndex`).
+    // smallest first.
     //
     // Positions, ports and a slant's angle are ESTIMATES wherever a maker does not publish them,
     // which is nearly everywhere: a cone's place on the baffle is read from the cabinet's
@@ -325,12 +324,4 @@ namespace Physics
 
     /** Where the first bass cabinet is: the menu's second section starts there. */
     inline constexpr int firstBassCabinet = Preset::britDbs115;
-
-    /** A session saved before this table stored an index into the old one -- 1x12, 2x12, 2x12 V,
-        4x12, 1x15, 2x15, 4x10, 6x10, 8x10 -- and is brought to the nearest cabinet here. */
-    inline int legacyCabinetIndex (int old) noexcept
-    {
-        constexpr std::array<int, 9> map { 0, 3, 4, 6, 10, 12, 14, 15, 16 };
-        return map[(size_t) juce::jlimit (0, (int) map.size() - 1, old)];
-    }
 } // namespace Physics

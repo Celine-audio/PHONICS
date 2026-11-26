@@ -21,6 +21,6 @@ namespace LayoutState
     void write (juce::ValueTree& state, const Physics::CabinetLayout& layout);
 
     /** The built cabinet `state` holds, held to the builder's rules -- or nothing, for a
-        session saved before the builder existed. */
+        state that holds none. */
     std::optional<Physics::CabinetLayout> read (const juce::ValueTree& state);
 }

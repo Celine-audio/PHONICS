@@ -48,14 +48,11 @@ namespace ParamID
 
     /** How far the cabinet is leaned back, degrees: see Physics::RoomSpec::tiltDegrees. */
     inline constexpr auto physCabTilt = "physCabTilt";
-    inline constexpr auto physRoomPlacement = "physRoomPlacement";
 
     /** The room microphones: one or a pair (`physRoomMicMode`, 0 Mono and 1 Pair), their
         pattern (`physRoomMicPattern`, an index into `Physics::roomMicPatternNames`), and where
         each stands on the floor, as fractions of the usable floor. Microphone 2 is heard only
-        in a pair, but its position is kept either way. Sessions saved before these existed
-        have none of them, and are brought to where the old on-axis room microphone stood (see
-        PluginProcessor::setStateInformation). */
+        in a pair, but its position is kept either way. */
     inline constexpr auto physRoomMicMode = "physRoomMicMode";
     inline constexpr auto physRoomMicPattern = "physRoomMicPattern";
     inline constexpr auto physRoomMicX = "physRoomMicX";
@@ -82,7 +79,7 @@ namespace ParamID
     inline constexpr auto physInvert1 = "physInvert1";
 
     /** The IDs of one close microphone's controls. Every microphone has a switch, microphone
-        1 included: sessions saved before it existed have no `physMicOn1` and load with it on. */
+        1 included. */
     struct MicIDs
     {
         const char* enabled;

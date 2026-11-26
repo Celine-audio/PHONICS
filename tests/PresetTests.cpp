@@ -63,42 +63,6 @@ TEST_CASE ("Presets: choosing one sets its speakers, its board and its back", "[
     CHECK (&Physics::driverForSize (Physics::size10, settings.speaker, settings.speaker10) == &Physics::legendBP102);
 }
 
-TEST_CASE ("Presets: a session from before the table lands on the nearest cabinet", "[presets][state]")
-{
-    // The old table's 4x12 was index 3, and its sixth twelve ("Smooth", taken out since) index 5;
-    // a session saved then has no ten-inch model. The old index is written straight into the state,
-    // as 1.0.0 wrote it: today's parameter has no sixth twelve to set.
-    PluginProcessor source;
-    source.getAPVTS().getParameter (ParamID::physCabinet)->setValueNotifyingHost (
-        source.getAPVTS().getParameter (ParamID::physCabinet)->convertTo0to1 (3.0f));
-
-    auto tree = source.getAPVTS().copyState();
-
-    if (const auto child = tree.getChildWithProperty ("id", ParamID::physSpeaker10); child.isValid())
-        tree.removeChild (child, nullptr);
-
-    tree.getChildWithProperty ("id", ParamID::physSpeaker).setProperty ("value", 5.0f, nullptr);
-
-    juce::MemoryBlock state;
-    juce::AudioProcessor::copyXmlToBinary (*tree.createXml(), state);
-
-    PluginProcessor destination;
-    destination.setStateInformation (state.getData(), (int) state.getSize());
-
-    CHECK_THAT (valueOf (destination, ParamID::physCabinet), Catch::Matchers::WithinAbs (Physics::Preset::usTrad, 1.0e-4));
-    CHECK_THAT (valueOf (destination, ParamID::physSpeaker), Catch::Matchers::WithinAbs (2.0f, 1.0e-4));   // the Creamback
-
-    // A session saved now keeps its cabinet as it is.
-    PluginProcessor now;
-    now.applyCabinetPreset (Physics::Preset::usTwin);
-    juce::MemoryBlock saved;
-    now.getStateInformation (saved);
-
-    PluginProcessor reopened;
-    reopened.setStateInformation (saved.getData(), (int) saved.getSize());
-    CHECK_THAT (valueOf (reopened, ParamID::physCabinet), Catch::Matchers::WithinAbs (Physics::Preset::usTwin, 1.0e-4));
-}
-
 TEST_CASE ("Presets: choosing one does not jump in level", "[presets][level]")
 {
     // The page moves the microphones onto the new cabinet's cones with the cabinet, so the move lands

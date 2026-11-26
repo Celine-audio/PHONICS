@@ -498,10 +498,7 @@ for labels and the kit's JetBrains Mono for every number.
 **The names are families, not badges** (`MicSpec::name` next to `inspiredBy`): *Dynamic 1
 · SM57*. Each slot's chooser is a menu grouped DYNAMIC, RIBBON, CONDENSER (from
 `MicSpec::kind`); the driver list's model menu says which speaker each model's numbers were
-taken from. **A new microphone goes at the end of the table** (`Physics::mics`, `micNames`), as
-the R-121 (*Ribbon 2*), the M88 (*Dynamic 3*) and the e906 (*Dynamic 4*) did: sessions store a microphone as its index, so inserting one would
-change what every later index means. Host automation of a choice is stored as a fraction of the
-list, so a lane recorded with nine microphones lands one off with ten -- the price of adding one.
+taken from.
 
 ### What the stage draws
 
@@ -578,9 +575,7 @@ RESEARCH.md ("Cabinets") lists the sources, as does `docs/data-sources-report.ht
 (`PluginProcessor::applyCabinetPreset`) sets the cabinet, the size's speaker model (`physSpeaker`
 for a twelve, `physSpeaker10` for a ten, from the spec's `driver`), the board (`material`) and the
 back (`backOff`: the combos come open). A host moving `physCabinet` on its own changes only the
-box. The table's indices are what a session stores; `Physics::Preset` names them for code and
-tests. A session from before this table (it has no `physSpeaker10`) stored an index into the old
-nine and is moved to the nearest cabinet here (`legacyCabinetIndex`, in `setStateInformation`).
+box. `Physics::Preset` names the table's indices for code and tests.
 
 What could not be found is an estimate and says so: the Marshall DBS drivers were custom and
 unnamed (the Legend B15 and B102 stand in), as are Ampeg's (Eminence names the Legend BP102 as
@@ -610,10 +605,7 @@ starts from the preset if the builder holds nothing of your own. A changed dimen
 replaces the preset's measured volume with `internalLitres` of the new box (18 mm walls).
 
 Which speaker a size is: the twelve takes `physSpeaker` (seven models), the ten `physSpeaker10`
-(two); the 8" and the 15" have one model each. Every one is a real speaker: "Smooth", which was
-not, was taken out, and a 1.0.0 session that chose it opens on the Creamback
-(`legacySpeakerIndex`). New models go at the end of their table, so a session's index keeps its
-meaning. **The model belongs to the size, not to a cone**: every cone of a size is
+(two); the 8" and the 15" have one model each. Every one is a real speaker. **The model belongs to the size, not to a cone**: every cone of a size is
 the one driver the model integrates once, so picking a model in the driver list's speaker menu
 changes every speaker of that size; picking
 one of another size makes that row that size, where it fits, and that size's model the one picked. An edit in the driver list that the
@@ -624,8 +616,7 @@ to `Physics::portFits`: on its panel, clear of the other ports there and, in the
 cone; `constrain` drops one that is not rather than guess where it was meant to go. A first port
 is tuned to the speaker's resonance, its bore widened from four inches as far as eight when a
 four-inch tube cannot reach that high. Front ports are dragged on the builder; back ones are drawn
-dashed there and moved in the list. A session saved before ports could be built has a tuning and
-no ports, and is given one round port in the back that keeps it (`LayoutState::read`).
+dashed there and moved in the list.
 
 **Every driver and microphone says where its numbers come from**, in the table itself:
 PUBLISHED (the maker's datasheet or page, as printed), DERIVED, CURVE (read off the maker's
@@ -691,20 +682,12 @@ microphones**, chosen by `physRoomMicMode` (0 Mono, 1 Pair).
   defaults (a 4x12, one room microphone, cardioid, room 35%, room size 0.45, pink noise, after
   settling), so the room keeps the level it had when it was fed the capsule. Change the room's
   physics and it has to be measured again against the old room, as the room-level test does.
-- **Sessions from before.** A session saved before the room microphones could be placed has
-  none of the `physRoomMic` parameters. `PluginProcessor::setStateInformation` brings it to
-  where the old on-axis microphone stood: Mono, Cardioid, 1.2 m plus 1.3 m times the room size
-  out along the cabinet's front, across by the close microphone's offset and held inside the
-  walls (`legacyRoomMicFractions`), with microphone B at its default. The old microphone heard
-  mic 1's capsule. It now hears the cabinet's radiation, scaled by `levelCalibration`, so the
-  level is kept, but the sound is not bit-identical.
 
 **Where the cabinet stands** is `physCabX`, `physCabY` (fractions of the free floor, so
 it stays inside any room size, 0.15 m off every wall) and `physCabAngle` (−90° to 90°),
 all continuous. Corner, Wall and Center are presets that set those three
-(`PluginProcessor::applyPlacementPreset`); a cabinet moved off them stands free.
-`physRoomPlacement` survives only as the preset's index, and a session saved before placement
-existed takes its position from it (`setStateInformation`).
+(`PluginProcessor::applyPlacementPreset`), not a parameter; a cabinet moved off them stands free,
+and PLACE names the preset it stands at, or FREE.
 
 **The cabinet can lean back** (`physCabTilt`, 0° to 45°, continuous), pivoting on the bottom
 edge of its back as on a tilt-back stand. Its footprint does not change; its aim does: the
@@ -743,10 +726,7 @@ G12K takes cleanly. The top of the range is high because a mix's level is not an
 around +24. Measured at +30 with -18 dBFS of noise, a Vintage 30 sags about 1.2 dB over eight
 seconds and a Blue about 2; a -6 dBFS tone at 1 kHz goes from 0.2% distortion at nought to 6-10%.
 The heating, the inductance and the limits are ESTIMATES, the usual figures for a guitar speaker,
-and say so where they are set (`Motor::build`, `Motor.h`). Old sessions keep the value they saved
--- the parameter stores its value, not a fraction -- but a session saved with the drive up now
-comes out at the level it would at nought. Host automation of it is stored as a fraction of the
-range, which grew, so a recorded lane lands somewhere else.
+and say so where they are set (`Motor::build`, `Motor.h`).
 
 ### Level, and why the microphone does not change it
 
@@ -800,8 +780,7 @@ feedback from end to end, so one NaN let in would be every sample out for good.
 ### Several close microphones
 
 Up to four (`CabinetSettings::maxMics`). Every mic has an on switch, mic 1 included
-(`physMicOn1` to `physMicOn4`). Mic 1 keeps the original single-mic IDs, so an old session
-loads; a session saved before mic 1 had a switch loads it on, which is how it always sounded.
+(`physMicOn1` to `physMicOn4`).
 Every mic has model, distance, X, Y, two angles, level and polarity (`ParamID::mic[slot]`).
 The angle (`physAngle`) turns the capsule left or right across the baffle, towards +x; the
 elevation (`physAngleV`) tips it up or down. Its vertical incidence term is last in the
@@ -1015,6 +994,12 @@ Note that `Theme::teal()` is a lavender despite its name, inherited from the kit
 `resized()` measures artwork and children that must exist by then. Called early, it
 silently places everything at zero size — and a window that later opens at a different
 size hides the bug completely.
+
+## No backwards compatibility
+
+PHONICS is in development. There is no migration of sessions saved by earlier builds: a parameter,
+a table entry or a state property that stops being used is deleted, not kept "so an old session
+loads", and tables are ordered as reads best rather than with new entries at the end.
 
 ## Code quality
 

@@ -152,25 +152,6 @@ TEST_CASE ("Ports: ports and a slant survive the session", "[ports][state]")
     CHECK (back->tuningHz > 0.0f);
 }
 
-TEST_CASE ("Ports: a session from before ports keeps its tuning with a port in the back", "[ports][state]")
-{
-    // A built cabinet saved when a tuning was a number: no PORT children, a tuning on the box.
-    auto layout = Physics::layoutFor (Physics::Preset::britDbs115);
-    layout.portCount = 0;
-
-    juce::ValueTree state ("STATE");
-    LayoutState::write (state, layout);
-    auto tree = state.getChildWithName ("CABINET");
-    tree.setProperty ("tuning", 38.0f, nullptr);
-
-    const auto back = LayoutState::read (state);
-
-    REQUIRE (back.has_value());
-    REQUIRE (back->portCount == 1);
-    CHECK (back->ports[0].rear);
-    CHECK_THAT (back->tuningHz, Catch::Matchers::WithinAbs (38.0f, 0.1f));
-}
-
 TEST_CASE ("Ports: a port is heard from its mouth", "[ports][physics]")
 {
     // A 1x15's box and speaker with one port, the capsule over the port's mouth: in the front the

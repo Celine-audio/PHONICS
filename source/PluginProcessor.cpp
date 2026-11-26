@@ -4,31 +4,6 @@
 #include "plugin/LayoutState.h"
 #include "physics/Physics.h"
 
-namespace
-{
-    /** Where the room microphone stood before the room microphones could be placed: out from
-        the cabinet along its front, at the distance the room control sets, and across the
-        cabinet's axis by the close microphone's offset on the baffle, held inside the walls.
-        The old on-axis placement, kept only so a session saved then opens where it sounded:
-        it is not the model any more, and nothing else calls it.
-
-        Returns the fractions of the usable floor that put the microphone there. */
-    Physics::RoomPoint legacyRoomMicFractions (const Physics::RoomSpec& room, float closeOffsetAcrossM, float size) noexcept
-    {
-        const auto distance = 1.2f + 1.3f * juce::jlimit (0.0f, 1.0f, size);
-        const auto yaw = juce::degreesToRadians (room.yawDegrees);
-        const auto frontX = std::sin (yaw), frontY = std::cos (yaw);
-        const auto rightX = std::cos (yaw), rightY = -std::sin (yaw);
-
-        const auto x = juce::jlimit (Physics::roomMicMarginM, room.width - Physics::roomMicMarginM,
-                                     room.positionX + closeOffsetAcrossM * rightX + distance * frontX);
-        const auto y = juce::jlimit (Physics::roomMicMarginM, room.depth - Physics::roomMicMarginM,
-                                     room.positionY + closeOffsetAcrossM * rightY + distance * frontY);
-
-        return Physics::roomMicFractions (room, x, y);
-    }
-}
-
 //==============================================================================
 PluginProcessor::PluginProcessor()
     : AudioProcessor ([]
@@ -348,7 +323,6 @@ void PluginProcessor::applyPlacementPreset (int index)
     const auto chosen = juce::jlimit (0, Physics::numPlacements - 1, index);
     const auto& preset = Physics::placementPresets[(size_t) chosen];
 
-    setParameterAsGesture (apvts, ParamID::physRoomPlacement, (float) chosen);
     setParameterAsGesture (apvts, ParamID::physCabX, preset.x);
     setParameterAsGesture (apvts, ParamID::physCabY, preset.y);
     setParameterAsGesture (apvts, ParamID::physCabAngle, preset.angleDegrees);
@@ -408,67 +382,12 @@ void PluginProcessor::setStateInformation (const void* data, int sizeInBytes)
     if (xml == nullptr || ! xml->hasTagName (apvts.state.getType()))
         return;
 
-    const auto incoming = juce::ValueTree::fromXml (*xml);
-    const auto hasCabinetPlace = incoming.getChildWithProperty ("id", ParamID::physCabX).isValid();
-    const auto hasRoomMicPlace = incoming.getChildWithProperty ("id", ParamID::physRoomMicX).isValid();
-    const auto hasMicOneSwitch = incoming.getChildWithProperty ("id", ParamID::physMicOn1).isValid();
-    const auto hasTenInchModel = incoming.getChildWithProperty ("id", ParamID::physSpeaker10).isValid();
+    apvts.replaceState (juce::ValueTree::fromXml (*xml));
 
-    apvts.replaceState (incoming);
-
-    // A session saved before the cabinets were the real ones (and the ten had a choice) stored an
-    // index into the old table of nine; it is brought to the nearest cabinet in this one.
-    if (! hasTenInchModel)
-    {
-        const auto old = juce::roundToInt (apvts.getRawParameterValue (ParamID::physCabinet)->load());
-        setParameterAsGesture (apvts, ParamID::physCabinet, (float) Physics::legacyCabinetIndex (old));
-
-        // And its twelve: the same index, but for the speaker taken out since.
-        const auto speaker = juce::roundToInt (apvts.getRawParameterValue (ParamID::physSpeaker)->load());
-        setParameterAsGesture (apvts, ParamID::physSpeaker, (float) Physics::legacySpeakerIndex (speaker));
-    }
-
-    // A session saved before the cabinet could be placed anywhere carries only the
-    // placement chooser. The cabinet takes the place that chooser named, so the session
-    // sounds as it did. Read after the replace, so it is the value the session restored.
-    if (! hasCabinetPlace)
-    {
-        const auto chosen = juce::roundToInt (apvts.getRawParameterValue (ParamID::physRoomPlacement)->load());
-        const auto& preset = Physics::placementPresets[(size_t) juce::jlimit (0, Physics::numPlacements - 1, chosen)];
-
-        setParameterAsGesture (apvts, ParamID::physCabX, preset.x);
-        setParameterAsGesture (apvts, ParamID::physCabY, preset.y);
-        setParameterAsGesture (apvts, ParamID::physCabAngle, preset.angleDegrees);
-    }
-
-    // A session saved before microphone 1 had a switch was always on. replaceState leaves a
-    // parameter the session does not carry where it was, so it is put back on here, whatever
-    // this instance had switched off before the session was loaded.
-    if (! hasMicOneSwitch)
-        setParameterAsGesture (apvts, ParamID::physMicOn1, 1.0f);
-
-    // A session saved before the builder existed: the builder starts on its preset.
+    // The built cabinet the session holds; a state with none in it -- a host's fresh one -- opens
+    // the builder on its preset.
     builtCabinet.publish (LayoutState::read (apvts.state)
                               .value_or (Physics::layoutFor (controls.presetCabinet())));
-
-    // A session saved before the room microphones could be placed: the room microphone stood
-    // on the cabinet's axis, and it is brought to exactly that place, as a Mono cardioid with the
-    // second microphone at its default. Read after the cabinet is restored, because the place
-    // depends on it.
-    if (! hasRoomMicPlace)
-    {
-        const auto settings = getPhysicsSettings();
-        const auto room = settings.placedRoom();
-        const auto micOffsetAcross = settings.microphoneOffset (0).x;
-        const auto fractions = legacyRoomMicFractions (room, micOffsetAcross, settings.roomSize);
-
-        setParameterAsGesture (apvts, ParamID::physRoomMicMode, (float) Physics::defaultRoomMicMode);
-        setParameterAsGesture (apvts, ParamID::physRoomMicPattern, (float) Physics::defaultRoomMicPattern);
-        setParameterAsGesture (apvts, ParamID::physRoomMicX, fractions.x);
-        setParameterAsGesture (apvts, ParamID::physRoomMicY, fractions.y);
-        setParameterAsGesture (apvts, ParamID::physRoomMic2X, Physics::defaultRoomMics[1].x);
-        setParameterAsGesture (apvts, ParamID::physRoomMic2Y, Physics::defaultRoomMics[1].y);
-    }
 
     cabinetRestored.store (true);
 }
