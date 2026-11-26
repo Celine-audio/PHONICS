@@ -29,6 +29,7 @@ namespace Ui
         struct Faces
         {
             juce::Typeface::Ptr bold = load ("Inter-Bold.ttf");
+            juce::Typeface::Ptr medium = load ("Inter-Medium.ttf");
             juce::Typeface::Ptr heavy = load ("Inter-ExtraBold.ttf");
         };
 
@@ -49,12 +50,19 @@ namespace Ui
         }
     }
 
-    juce::Font bold (float height) { return make (faces().bold, height); }
-    juce::Font heavy (float height) { return make (faces().heavy, height); }
+    juce::Font bold (float height) { return make (faces().bold, height * typeScale); }
+
+    juce::Font medium (float height)
+    {
+        // Without the Medium file, the Bold it replaced.
+        return faces().medium != nullptr ? make (faces().medium, height * typeScale) : bold (height);
+    }
+    juce::Font heavy (float height) { return make (faces().heavy, height * typeScale); }
 
     juce::Font spaced (juce::Font font, float letterSpacingPx)
     {
-        return font.withExtraKerningFactor (letterSpacingPx / juce::jmax (1.0f, font.getHeight()));
+        // The spacing grows with the type, so a spaced label keeps its look at any scale.
+        return font.withExtraKerningFactor (letterSpacingPx * typeScale / juce::jmax (1.0f, font.getHeight()));
     }
 
     void text (juce::Graphics& g, const juce::String& s, juce::Rectangle<float> area, juce::Font font,

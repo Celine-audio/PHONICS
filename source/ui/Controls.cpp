@@ -152,8 +152,9 @@ namespace Ui
             g.setColour (fill);
             g.fillRect (area);
 
+            // The selected one a step heavier than the rest, not two: its fill already says it is chosen.
             const auto font = mono ? Ui::mono (height)
-                                   : (isSelected ? heavy (height) : bold (height));
+                                   : (isSelected ? bold (height) : medium (height));
             const auto colour = isSelected ? (locked ? Theme::phInk() : selectedText) : Theme::phDim();
 
             text (g, options[i], area, font, colour, juce::Justification::centred);
@@ -455,7 +456,7 @@ namespace Ui
         drawField (g, bounds, hovered, down, dimmed);
 
         const auto ink = dimmed ? Theme::phFaint() : Theme::phInk();
-        Ui::text (g, label, bounds.withTrimmedLeft (textInset).withTrimmedRight (18.0f), bold (8.5f), ink);
+        Ui::text (g, label, bounds.withTrimmedLeft (textInset).withTrimmedRight (18.0f), medium (8.5f), ink);
         drawChevron (g, { bounds.getRight() - 10.0f, bounds.getCentreY() }, dimmed ? Theme::phFaint() : Theme::phDim());
     }
 
@@ -513,7 +514,7 @@ namespace Ui
         if (glyph.isNotEmpty())
         {
             const auto ink = lit ? Theme::accent() : (dimmed ? Theme::phFaint() : Theme::phDim());
-            Ui::text (g, glyph, bounds, bold (9.0f), ink, juce::Justification::centred);
+            Ui::text (g, glyph, bounds, medium (9.0f), ink, juce::Justification::centred);
         }
 
         juce::ignoreUnused (down);
@@ -540,14 +541,22 @@ namespace Ui
     {
         void drawLabel (juce::Graphics& g, juce::Rectangle<float> area, const juce::String& label)
         {
-            text (g, label, area, spaced (bold (7.5f), 1.0f), Theme::phLabel());
+            text (g, label, area, spaced (medium (7.5f), 1.0f), Theme::phLabel());
+        }
+
+        void drawHint (juce::Graphics& g, juce::Rectangle<float> band, float x, float width, const juce::String& hint)
+        {
+            textOnCaps (g, hint, { x, band.getY(), width, band.getHeight() - 1.0f }, spaced (medium (8.0f), 1.0f), Theme::phFaint(),
+                        juce::Justification::centred);
         }
 
         void drawHeading (juce::Graphics& g, juce::Rectangle<float> area, const juce::String& heading)
         {
             // A heading takes its own band and a rule under it: the rule is what separates one group
             // of rows from the next, so the groups need no gap between them.
-            text (g, heading, area.withTrimmedBottom (1.0f), spaced (bold (8.0f), 1.2f), Theme::phLabel());
+            // On its capitals, in the band above the rule, so a column's name set in the same band
+            // (`drawHint`) sits on the same line.
+            textOnCaps (g, heading, area.withTrimmedBottom (1.0f), spaced (medium (8.0f), 1.2f), Theme::phLabel());
 
             g.setColour (Theme::phRule());
             g.fillRect (juce::Rectangle<float> (area.getX(), area.getBottom() - 1.0f, area.getWidth(), 1.0f));
@@ -578,7 +587,7 @@ namespace Ui
 
     juce::Array<juce::Rectangle<float>> Crumbs::layoutItems() const
     {
-        const auto font = spaced (bold (9.5f), 1.2f);
+        const auto font = spaced (medium (9.5f), 1.2f);
 
         // Between two names, a gap either side of a one-pixel rule.
         const auto step = 1.0f + 2.0f * crumbGap;
@@ -619,7 +628,7 @@ namespace Ui
 
     void Crumbs::paint (juce::Graphics& g)
     {
-        const auto font = spaced (bold (9.5f), 1.2f);
+        const auto font = spaced (medium (9.5f), 1.2f);
         const auto rects = layoutItems();
 
         for (int i = 0; i < rects.size(); ++i)
@@ -728,7 +737,7 @@ namespace Ui
     juce::Rectangle<float> BarSlider::trackArea() const
     {
         const auto bounds = getLocalBounds().toFloat().reduced ((float) Space::inner, 0.0f);
-        const auto labelWidth = juce::GlyphArrangement::getStringWidth (spaced (bold (7.5f), 1.0f), labelText);
+        const auto labelWidth = juce::GlyphArrangement::getStringWidth (spaced (medium (7.5f), 1.0f), labelText);
         const auto readoutWidth = juce::GlyphArrangement::getStringWidth (mono (9.5f), readout);
 
         const auto left = bounds.getX() + labelWidth + 12.0f;
@@ -775,7 +784,7 @@ namespace Ui
         g.setColour (Theme::phWell().withAlpha (0.92f));
         g.fillRect (bounds);
 
-        text (g, labelText, bar, spaced (bold (7.5f), 1.0f), Theme::phLabel());
+        text (g, labelText, bar, spaced (medium (7.5f), 1.0f), Theme::phLabel());
         text (g, readout, bar, mono (9.5f), Theme::phInk(), juce::Justification::centredRight);
 
         const auto track = trackArea();
@@ -860,17 +869,21 @@ namespace Ui
 
     void OutputFader::resized()
     {
+        // The label and the readout as wide as their text at the page's type size -- the readout
+        // as wide as its widest value, "-12.0 dB" -- and the track the rest of the house's width.
         auto area = getLocalBounds().toFloat();
-        labelArea = area.removeFromLeft (50.0f);
+        const auto labelWidth = juce::GlyphArrangement::getStringWidth (spaced (medium (9.0f), 1.2f), "OUTPUT") + 2.0f;
+        const auto valueWidth = juce::GlyphArrangement::getStringWidth (mono (11.0f), "-12.0 dB") + 2.0f;
+        labelArea = area.removeFromLeft (labelWidth);
         area.removeFromLeft (10.0f);
-        valueArea = area.removeFromRight (44.0f);
+        valueArea = area.removeFromRight (valueWidth);
         area.removeFromRight (10.0f);
         track.setBounds (area.toNearestInt());
     }
 
     void OutputFader::paint (juce::Graphics& g)
     {
-        text (g, "OUTPUT", labelArea, spaced (bold (9.0f), 1.2f), Theme::phLabel(), juce::Justification::centredRight);
+        text (g, "OUTPUT", labelArea, spaced (medium (9.0f), 1.2f), Theme::phLabel(), juce::Justification::centredRight);
 
         const auto value = track.getValue();
         text (g, juce::String (value, 1) + " dB", valueArea, mono (11.0f), Theme::phInk());

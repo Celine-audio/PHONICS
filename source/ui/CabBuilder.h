@@ -62,7 +62,7 @@ public:
 
     /** The builder's size in the design: the page gives it the height the right half has under its
         title, down to the page's bottom edge. */
-    static constexpr int designWidth = 390, designHeight = 626;
+    static constexpr int designWidth = 300, designHeight = 626;
 
     /** Whether a speaker of this size can sit at this point of this layout, ignoring
         cone `except`: on the baffle, clear of every other cone and of the front ports. Public
@@ -74,8 +74,9 @@ private:
 
     /** The caption at the builder's foot: two mono lines, bottom-aligned on the page's margin. The
         baffle keeps a gutter clear of it, so a speaker on the bottom edge is never drawn over the words. */
-    static constexpr int captionLineHeight = 12;
-    static constexpr int captionBand = 2 * captionLineHeight + Ui::Space::cell;
+    static constexpr int captionLineHeight = 14;
+    static constexpr int captionLines = 3;
+    static constexpr int captionBand = captionLines * captionLineHeight + (captionLines - 1) * Ui::Space::cell;
 
     /** The column the baffle and the caption are centred in: its left edge and width. The left
         edge leaves room for the height's dimension line; the right, the same less the line itself,

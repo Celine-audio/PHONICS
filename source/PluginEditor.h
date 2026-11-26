@@ -69,6 +69,12 @@ private:
 
     Ui::OutputFader outputFader;
     Ui::PaintedButton bypassButton { "Bypass" }, settingsButton { "Settings" };
+
+    /** Opens the export panel (`ExportPanel`) in a call-out under it. In words, not an icon. */
+    juce::TextButton exportButton { "EXPORT IR" };
+    void showExportPanel();
+    void chooseFileAndExport (IrExport::Options);
+    std::unique_ptr<juce::FileChooser> fileChooser;
     std::unique_ptr<juce::ButtonParameterAttachment> bypassAttachment;
     std::unique_ptr<juce::Drawable> logo, powerIcon, gearIcon;
 

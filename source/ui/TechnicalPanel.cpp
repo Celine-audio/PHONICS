@@ -91,7 +91,7 @@ void TechnicalPanel::paint (juce::Graphics& g)
     // How hard the cones are working, against their linear excursion, at the panel's foot.
     const auto block = excursionArea();
 
-    text (g, "CONE EXCURSION", block.withHeight (12.0f), spaced (bold (8.0f), 1.0f), Theme::phLabel());
+    text (g, "CONE EXCURSION", block.withHeight (12.0f), spaced (medium (8.0f), 1.0f), Theme::phLabel());
     text (g, juce::String (excursion, 2) + " " + times + " XMAX", block.withHeight (12.0f), mono (9.5f), Theme::phDim(),
           juce::Justification::centredRight);
 

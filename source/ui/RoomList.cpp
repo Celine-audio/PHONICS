@@ -22,7 +22,7 @@ namespace
     constexpr float inner = (float) Space::inner;
     constexpr float gutter = (float) Space::gutter;
     constexpr float cellGap = (float) Space::cell;
-    constexpr float labelWidth = 52.0f;
+    constexpr float labelWidth = RoomList::labelColumn;
     constexpr float rowHeight = (float) Space::row;
     constexpr float headingHeight = (float) Space::sectionHeader;
     constexpr float titleTop = inner;
@@ -31,15 +31,24 @@ namespace
 
     constexpr float panelWidth = (float) RoomList::designWidth;
 
-    // The groups' widths. Each is a label column and the field it holds, and the field is as wide as
-    // the widest text it has to show: "100 %" in the percentages, "-18.0 DB" in the drive, "CORNER" in
-    // the placement and "6.2×7.1×3.0 M" for the room's size. Together they fill the inspector's width
+    // The groups' widths. Each is a label column, as wide as its longest label ("POSITION",
+    // "DAMPING", "PATTERN"), and the field it holds, as wide as the widest text it has to show at the
+    // page's type size: "100 %" in the percentages, "-18.0 DB" in the drive, "50 %" twice for a place
+    // on the floor, and "6.2×7.1×3.0 M" for the room's size. Together they fill the inspector's width
     // less the page's padding and the gutters between the groups.
-    constexpr float percentWidth = 98.0f;
-    constexpr float driveWidth = 100.0f;
-    constexpr float cabinetWidth = 142.0f;
-    constexpr float roomMicWidth = 200.0f;
-    constexpr float measuredWidth = 134.0f;
+    constexpr float percentWidth = 116.0f;
+    constexpr float driveWidth = 120.0f;
+    constexpr float cabinetWidth = 176.0f;
+    constexpr float roomMicWidth = 176.0f;
+    constexpr float measuredWidth = 176.0f;
+
+    /** AMP's one label is short: its column is as wide as "DRIVE", so the group is no wider than
+        its field needs. */
+    constexpr float driveLabelWidth = 48.0f;
+
+    static_assert ((int) (percentWidth + driveWidth + cabinetWidth + roomMicWidth + measuredWidth + 4.0f * gutter + 2.0f * inner)
+                       == RoomList::designWidth,
+                   "The five groups fill the inspector's width");
 
     /** A place on the floor is one row: its label, then the X field and the Y field side by side,
         each half of what is left of the group once the label is taken. */
@@ -247,7 +256,7 @@ std::vector<RoomList::Group> RoomList::groups()
             { 2, 0.0f, percentWidth, "DAMPING", &damping } } },
 
         { "AMP", driveWidth, {
-            { 0, 0.0f, driveWidth, "DRIVE", &drive } } },
+            { 0, 0.0f, driveWidth, "DRIVE", &drive, -1, driveLabelWidth } } },
 
         // Where it stands is one row, X then Y; then the way it faces and how far it leans back.
         { "CABINET", cabinetWidth, {
@@ -309,8 +318,7 @@ void RoomList::paint (juce::Graphics& g)
             if (cell.hint.isNotEmpty())
             {
                 const auto field = fieldOf (rect, cell.labelWidth);
-                text (g, cell.hint, { field.getX(), groupsTop, field.getWidth(), headingHeight - 3.0f },
-                      spaced (bold (8.0f), 1.0f), Theme::phFaint(), juce::Justification::centred);
+                Sheet::drawHint (g, { x, groupsTop, group.width, headingHeight }, field.getX(), field.getWidth(), cell.hint);
             }
 
             if (cell.label.isNotEmpty())

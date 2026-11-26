@@ -223,6 +223,8 @@ Horns and tweeters are not modelled. Cone places and port places are read from p
 | Condenser 4, 5 | Neumann U 47 / U 47 fet | Large capsule, cardioid | neumann.com |
 | Condenser 6 | Neumann U 87 Ai | Cardioid setting, 20 Hz-20 kHz, body 56 mm across | [neumann.com, U 87 Ai](https://www.neumann.com/en-en/products/microphones/u-87-ai/) |
 | Ribbon 2 | Royer R-121 | Figure-of-eight, 30 Hz-15 kHz ±3 dB | [royerlabs.com, R-121](https://royerlabs.com/r-121) |
+| Dynamic 3 | Beyerdynamic M 88 (TG) | Hypercardioid (polar value 0.75), 30 Hz-20 kHz, curve within about ±2.5 dB, 320 g; body size not published | [beyerdynamic.com, M 88](https://global.beyerdynamic.com/p/m-88) and its datasheet |
+| Dynamic 4 | Sennheiser e 906 | Supercardioid (0.63), 40 Hz-18 kHz, side-address, 55 × 34 × 134 mm, three-position presence filter (modelled at "moderate"). No "Vintage Gold" model found: the e 906's figures, which a gold-plated unit shares | [sennheiser.com, e 906](https://www.sennheiser.com/en-no/catalog/products/microphones/e-906) |
 
 What no maker publishes, and so is an estimate for every microphone: the diaphragm resonance's Q,
 the proximity strength (beyond the pattern), and how much of the body's diffraction reaches the

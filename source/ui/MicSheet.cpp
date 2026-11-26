@@ -99,9 +99,9 @@ namespace
     }
 
     // The fonts each cell is drawn in, so the widths are measured in the faces they are shown in.
-    juce::Font headerFont()   { return spaced (bold (7.5f), 1.0f); }
-    juce::Font toggleFont()   { return bold (9.0f); }
-    juce::Font chooserFont()  { return bold (8.5f); }
+    juce::Font headerFont()   { return spaced (medium (7.5f), 1.0f); }
+    juce::Font toggleFont()   { return medium (9.0f); }
+    juce::Font chooserFont()  { return medium (8.5f); }
     juce::Font numberFont()   { return mono (9.5f); }
     juce::Font infoFont()     { return mono (8.5f); }
 
@@ -209,7 +209,7 @@ namespace
         auto labelText = 0.0f;
 
         for (int i = 0; i < rowCount; ++i)
-            labelText = juce::jmax (labelText, widthOf (spaced (bold (7.5f), 1.0f), "MIC " + juce::String (i + 1)));
+            labelText = juce::jmax (labelText, widthOf (spaced (medium (7.5f), 1.0f), "MIC " + juce::String (i + 1)));
 
         g.labelWidth = labelText + 2.0f * cellGap;
 

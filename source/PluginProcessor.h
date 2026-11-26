@@ -3,6 +3,7 @@
 #include "Parameters.h"
 #include "dsp/PhysicalCabinet.h"
 #include "plugin/BypassCrossfade.h"
+#include "plugin/IrExport.h"
 #include "plugin/ModelControls.h"
 #include "plugin/SharedLayout.h"
 
@@ -116,6 +117,13 @@ public:
     static constexpr std::array<const char*, PhysicalCabinet::numStems> stemBusNames {
         "Close 1", "Close 2", "Close 3", "Close 4", "Room A", "Room B"
     };
+
+    /** Writes the model as it stands to `file` as an impulse response (see `IrExport`). Message
+        thread: it renders on a copy of the model, and never touches the one that is playing. */
+    juce::Result exportImpulseResponse (const juce::File& file, const IrExport::Options&) const;
+
+    /** The rate an export would be written at with these options. */
+    double exportRate (const IrExport::Options& options) const { return IrExport::rateFor (options, currentSampleRate.load()); }
 
     /** Whether the main output is mono, so the room has one microphone (the page greys the pair). */
     bool isMonoOutput() const noexcept { return monoOutput.load (std::memory_order_relaxed); }

@@ -1,5 +1,7 @@
 #include "PluginEditor.h"
 
+#include "ui/ExportPanel.h"
+
 #include <CelineUI/EmbeddedAssets.h>
 
 using namespace Celine;
@@ -62,14 +64,21 @@ PluginEditor::PluginEditor (PluginProcessor& p)
     bypassAttachment = std::make_unique<juce::ButtonParameterAttachment> (
         *processorRef.getAPVTS().getParameter (ParamID::bypass), bypassButton);
 
+    exportButton.setTooltip ("Export the cabinet as an impulse response");
+    exportButton.setWantsKeyboardFocus (false);
+    exportButton.setMouseClickGrabsKeyboardFocus (false);
+    exportButton.onClick = [this] { showExportPanel(); };
+    canvas.addAndMakeVisible (exportButton);
+
     canvas.addAndMakeVisible (outputFader);
     canvas.addAndMakeVisible (page);
 
-    // The toolbar, right to left from the edge: settings, bypass, the trim.
+    // The toolbar, right to left from the edge: settings, bypass, the trim, and EXPORT IR.
     settingsButton.setBounds (designWidth - 12 - 33, 6, 33, 33);
     bypassButton.setBounds (settingsButton.getX() - 4 - 33, 6, 33, 33);
     outputFader.setBounds (bypassButton.getX() - 16 - Ui::OutputFader::preferredWidth, 10,
                            Ui::OutputFader::preferredWidth, 24);
+    exportButton.setBounds (outputFader.getX() - 24 - 104, 9, 104, 27);
     page.setBounds (10, toolbarHeight + 10, PhysicsPanel::designWidth, PhysicsPanel::designHeight);
 
     applyColours();
@@ -186,6 +195,46 @@ void PluginEditor::showSettingsMenu()
     // A menu has no parent to inherit a look and feel from.
     menu.setLookAndFeel (&lookAndFeel);
     menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&settingsButton));
+}
+
+void PluginEditor::showExportPanel()
+{
+    auto panel = std::make_unique<ExportPanel> (processorRef.getSampleRate());
+    panel->setLookAndFeel (&lookAndFeel);
+    panel->onExport = [this] (IrExport::Options options) { chooseFileAndExport (options); };
+
+    juce::CallOutBox::launchAsynchronously (std::move (panel), getLocalArea (&exportButton, exportButton.getLocalBounds()), this);
+}
+
+void PluginEditor::chooseFileAndExport (IrExport::Options options)
+{
+    const auto suggested = juce::File::getSpecialLocation (juce::File::userMusicDirectory)
+                               .getChildFile (IrExport::suggestedName (processorRef.getPhysicsSettings(), options));
+
+    fileChooser = std::make_unique<juce::FileChooser> ("Export Impulse Response", suggested, "*.wav");
+
+    const auto flags = juce::FileBrowserComponent::saveMode | juce::FileBrowserComponent::canSelectFiles
+                     | juce::FileBrowserComponent::warnAboutOverwriting;
+
+    fileChooser->launchAsync (flags, [this, options] (const juce::FileChooser& chooser)
+    {
+        const auto file = chooser.getResult();
+
+        if (file == juce::File {})
+            return;
+
+        const auto result = processorRef.exportImpulseResponse (file.withFileExtension ("wav"), options);
+
+        // Only a failure interrupts: a file written is where the chooser put it.
+        if (result.failed())
+            juce::NativeMessageBox::showAsync (juce::MessageBoxOptions()
+                                                   .withIconType (juce::MessageBoxIconType::WarningIcon)
+                                                   .withTitle ("Export failed")
+                                                   .withMessage (result.getErrorMessage())
+                                                   .withButton ("OK")
+                                                   .withAssociatedComponent (this),
+                                               nullptr);
+    });
 }
 
 void PluginEditor::applyColours()

@@ -433,7 +433,7 @@ void Stage::paint (juce::Graphics& g)
     const auto pose = poseFor (room, camera);
 
     text (g, e < 0.5f ? "CABINET" : "ROOM", { 14.0f, 10.0f, bounds.getWidth() - 28.0f, 12.0f },
-          spaced (bold (9.0f), 1.2f), Theme::phLabel());
+          spaced (medium (9.0f), 1.2f), Theme::phLabel());
 
     // The room is drawn only while it is part of the picture, so a close view is the cabinet
     // alone, with nothing of the room behind it.

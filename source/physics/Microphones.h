@@ -8,7 +8,7 @@
 namespace Physics
 {
     //==============================================================================
-    /** The nine body shapes the interface knows how to draw.
+    /** The body shapes the interface knows a microphone by, one per microphone.
 
         A microphone is a silhouette before it is a polar plot: the thing a player
         recognises across a room is the outline. Which one each entry wears lives in
@@ -25,7 +25,9 @@ namespace Physics
         bottle,         // a long neck widening into a rounded body: the valve classic
         yoke,           // a rectangular grille on a slim body, held in a fork
         chunky,         // short and wide, with a stubby cylindrical head
-        longRibbon      // a long slim tube with a long slotted head: the offset ribbon
+        longRibbon,     // a long slim tube with a long slotted head: the offset ribbon
+        ballHead,       // a long handheld body under a big round grille: the large dynamic
+        sideSlab        // a flat body with a rounded front, hung by its cable: the side-address dynamic
     };
 
     /** The sensitivity of any polar pattern to a diffuse field, for a polar value in 0..1.
@@ -129,7 +131,7 @@ namespace Physics
     // rode.com (NT1), neumann.com (TLM 102, U 87 Ai, U 47 fet), sennheiser.com (e 609),
     // akg.com (C414), royerlabs.com (R-121).
 
-    inline constexpr std::array<MicSpec, 10> mics
+    inline constexpr std::array<MicSpec, 12> mics
     {{
         // The one on every guitar cab. PUBLISHED: dynamic, cardioid, 40 Hz-15 kHz. CURVE: the
         // presence lift centred near six kilohertz, a bass roll-off from about 100 Hz at
@@ -200,15 +202,34 @@ namespace Physics
         // session's microphone indices still mean what they meant.
         { "Ribbon 2", "Ribbon", "R-121", MicOutline::longRibbon,
           1.0f, 1.55f, 150.0f, 0.012f, 0.0125f,
-          3200.0f, 0.9f, 1.0f, 30.0f, 0.9f, 15000.0f, 0.55f, 0.12f }
+          3200.0f, 0.9f, 1.0f, 30.0f, 0.9f, 15000.0f, 0.55f, 0.12f },
+
+        // The big dynamic: a deep, even low end and a top that keeps going. PUBLISHED
+        // (beyerdynamic.com, the M 88 datasheet): dynamic, hypercardioid -- its null at 110
+        // degrees, a polar value of 0.75 -- 30 Hz-20 kHz, the curve within about 2.5 dB.
+        // CURVE: a broad, gentle presence lift round five kilohertz. ESTIMATE: the body's size
+        // (Beyerdynamic publishes 320 g, not the diameter) and the proximity strength.
+        { "Dynamic 3", "Dynamic", "M88", MicOutline::ballHead,
+          0.75f, 1.30f, 175.0f, 0.012f, 0.023f,
+          5000.0f, 1.6f, 2.5f, 30.0f, 0.7f, 18000.0f, 0.6f, 0.18f },
+
+        // The flat one hung over the grille cloth. PUBLISHED (sennheiser.com, the e 906's
+        // specification): dynamic, supercardioid -- its null at 126 degrees, 0.63 -- 40 Hz-18 kHz,
+        // side-address, 55 x 34 x 134 mm (the body's 34 mm depth sets its radius), and a
+        // three-position presence filter, modelled at its middle, "moderate", setting. CURVE: the
+        // presence rise of that setting round 4.5 kHz. The "Vintage Gold" finish was not found as a
+        // model of its own: these are the e 906's published figures, which a gold-plated unit shares.
+        { "Dynamic 4", "Dynamic", "e906", MicOutline::sideSlab,
+          0.63f, 1.15f, 170.0f, 0.010f, 0.017f,
+          4500.0f, 2.4f, 3.5f, 45.0f, 0.8f, 15000.0f, 0.7f, 0.16f }
     }};
 
     /** The short names, for a menu. The full "what it was drawn from" line is in
         `MicSpec::inspiredBy`, and the interface shows both. */
-    inline constexpr std::array<const char*, 10> micNames { "Dynamic 1", "Ribbon 1", "Condenser 1",
+    inline constexpr std::array<const char*, 12> micNames { "Dynamic 1", "Ribbon 1", "Condenser 1",
                                                             "Condenser 2", "Dynamic 2", "Condenser 3",
                                                             "Condenser 4", "Condenser 5", "Condenser 6",
-                                                            "Ribbon 2" };
+                                                            "Ribbon 2", "Dynamic 3", "Dynamic 4" };
 
     inline constexpr int numMics = (int) mics.size();
 

@@ -57,17 +57,17 @@ namespace
         the measurements that size them all agree. */
     juce::Font labelFont (float height)
     {
-        return Ui::spaced (Ui::bold (height), 0.9f);
+        return Ui::spaced (Ui::medium (height), 0.9f);
     }
 
     juce::Font headerFont()
     {
-        return Ui::spaced (Ui::heavy (9.0f), 1.2f);
+        return Ui::spaced (Ui::bold (9.0f), 1.2f);
     }
 
     juce::Font buttonFont()
     {
-        return Ui::spaced (Ui::bold (11.0f), 1.0f);
+        return Ui::spaced (Ui::medium (9.0f), 1.0f);
     }
 
     /** A tooltip's text in the house face for sentences. Not capitals: a tip is a sentence
@@ -77,7 +77,7 @@ namespace
         juce::AttributedString attributed;
         attributed.setWordWrap (juce::AttributedString::WordWrap::byWord);
         attributed.setJustification (juce::Justification::centredLeft);
-        attributed.append (text, Ui::bold (11.0f), Theme::phInk());
+        attributed.append (text, Ui::medium (11.0f), Theme::phInk());
 
         juce::TextLayout layout;
         layout.createLayoutWithBalancedLineLengths (attributed, maximumWidth);
@@ -347,7 +347,7 @@ juce::Font PluginLookAndFeel::getComboBoxFont (juce::ComboBox& box)
 {
     // What is chosen, in the label face and in sentence case: it is a value, and a preset's
     // name is easier to read as the name it was given.
-    return Ui::bold (juce::jmin (12.0f, (float) box.getHeight() * 0.5f));
+    return Ui::medium (juce::jmin (12.0f, (float) box.getHeight() * 0.5f));
 }
 
 void PluginLookAndFeel::fillTextEditorBackground (juce::Graphics& g, int width, int height,
@@ -521,5 +521,5 @@ juce::Font PluginLookAndFeel::getAlertWindowTitleFont()
 
 juce::Font PluginLookAndFeel::getAlertWindowMessageFont()
 {
-    return Ui::bold (12.0f);
+    return Ui::medium (12.0f);
 }

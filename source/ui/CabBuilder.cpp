@@ -283,7 +283,7 @@ void CabBuilder::paint (juce::Graphics& g)
             g.fillEllipse (x - 0.8f, y - 0.8f, 1.6f, 1.6f);
 
     // The two views, each named over its own left edge, above its dimension line.
-    const auto title = spaced (bold (9.0f), 1.2f);
+    const auto title = spaced (medium (9.0f), 1.2f);
     const auto front = baffleOnScreen(), sideView = sideOnScreen();
     text (g, "FRONT", { front.getX(), front.getY() - 36.0f, 80.0f, 12.0f }, title, Theme::phLabel());
     text (g, "SIDE", { sideView.getX(), sideView.getY() - 36.0f, 80.0f, 12.0f }, title, Theme::phLabel());
@@ -490,21 +490,24 @@ void CabBuilder::paint (juce::Graphics& g)
 
         const auto line1 = counts + "  " + dot + "  " + centimetres (layout.widthM) + dot + centimetres (layout.heightM)
                          + dot + centimetres (layout.depthM) + " CM";
-        // An open back is neither sealed nor ported: it is open, and its ports do nothing.
-        const auto line2 = description.material + " " + dot + " "
-                         + (description.openBack ? juce::String ("OPEN BACK")
-                                                 : (description.sealed ? juce::String ("SEALED")
-                                                                       : "PORTED " + juce::String (juce::roundToInt (layout.tuningHz)) + " HZ")
-                                                       + " " + dot + " CLOSED BACK");
+        // The board, then what the box is: an open back is neither sealed nor ported -- it is open,
+        // and its ports do nothing. Three lines rather than two: at the page's type size, the board
+        // and the box together are wider than the builder.
+        const auto line2 = description.material;
+        const auto line3 = description.openBack ? juce::String ("OPEN BACK")
+                                                : (description.sealed ? juce::String ("SEALED")
+                                                                      : "PORTED " + juce::String (juce::roundToInt (layout.tuningHz)) + " HZ")
+                                                      + " " + dot + " CLOSED BACK";
 
         // Centred under the baffle's column, and anchored to the foot of the builder rather than to a
         // height of its own: the builder is as tall as the right half, and the caption moves with it.
         const auto captionTop = (float) (getHeight() - Ui::Space::outer - captionBand);
+        const juce::String lines[] { line1, line2, line3 };
 
-        text (g, line1, { baffleColumnLeft, captionTop, baffleColumnWidth, (float) captionLineHeight }, mono (9.0f), ink,
-              juce::Justification::centred);
-        text (g, line2, { baffleColumnLeft, captionTop + (float) (captionLineHeight + Ui::Space::cell), baffleColumnWidth,
-                          (float) captionLineHeight }, mono (9.0f), Theme::phLabel(), juce::Justification::centred);
+        for (int i = 0; i < captionLines; ++i)
+            text (g, lines[i], { baffleColumnLeft, captionTop + (float) (i * (captionLineHeight + Ui::Space::cell)), baffleColumnWidth,
+                                 (float) captionLineHeight },
+                  mono (9.0f), i == 0 ? ink : Theme::phLabel(), juce::Justification::centred);
     }
 }
 

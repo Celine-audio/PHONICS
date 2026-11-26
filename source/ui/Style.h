@@ -8,7 +8,8 @@
 /**
     The page's typography and the handful of things every part of it draws the same way.
 
-    Two faces: Inter for every label and button, in Bold and ExtraBold, and the kit's
+    Two faces: Inter for every label and button, in Medium (ExtraBold for the two section titles),
+    and the kit's
     JetBrains Mono for every number -- numbers line up in columns, and a readout that
     shifts sideways as its value changes reads as a control that is jittering. Inter is
     embedded (assets/inter) for the reason the kit embeds Jura: a plugin cannot assume a
@@ -46,14 +47,24 @@ namespace Ui
         inline constexpr int sectionHeader = 18;
     }
 
+    /** How much larger every type on the page is drawn than the size its call names. The sizes in
+        `source/ui` were set for the design's first, smaller type; this raises them all at once, so
+        the page's proportions between titles, labels and numbers are kept. Rows and fields are
+        sized to the type they carry (`Space`), so raising this is followed by checking they hold it. */
+    inline constexpr float typeScale = 1.4f;
+
     /** Inter, 700. */
     juce::Font bold (float height);
+
+    /** Inter, 500: every label, heading, button and menu item on the page. At the page's type size
+        the Bold read heavier than the design meant, and Medium keeps the size without the weight. */
+    juce::Font medium (float height);
 
     /** Inter, 800. */
     juce::Font heavy (float height);
 
     /** JetBrains Mono. */
-    inline juce::Font mono (float height) { return Fonts::mono (height); }
+    inline juce::Font mono (float height) { return Fonts::mono (height * typeScale); }
 
     /** A font with letter-spacing in pixels, the way the design states it. */
     juce::Font spaced (juce::Font font, float letterSpacingPx);

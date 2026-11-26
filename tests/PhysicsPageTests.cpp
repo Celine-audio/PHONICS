@@ -423,7 +423,7 @@ TEST_CASE ("The model chooser lists the microphones by family")
     const auto& families = Ui::Mics::families();
     const auto& headings = Ui::Mics::familyHeadings();
 
-    REQUIRE (families[0].size() == 2);
+    REQUIRE (families[0].size() == 4);
     REQUIRE (families[1].size() == 2);
     REQUIRE (families[2].size() == 6);
 

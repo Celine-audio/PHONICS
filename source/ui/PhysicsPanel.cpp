@@ -43,7 +43,11 @@ namespace
     constexpr int titleTop = margin;
     constexpr int pageBottom = PhysicsPanel::designHeight - margin;
 
-    constexpr int leftX = margin, leftWidth = 722;
+    // The left half is the stage over the inspector; the right, the builder beside the cabinet's
+    // column. With the page's type at its size (`Ui::typeScale`) the inspectors need the width more
+    // than the builder does -- the builder's two views are sized by its height -- so the left half
+    // took 90 px of the builder's.
+    constexpr int leftX = margin, leftWidth = 812;
     constexpr int dividerX = leftX + leftWidth + gutter;
 
     constexpr int rightX = dividerX + gutter, rightWidth = PhysicsPanel::designWidth - margin - rightX;
@@ -424,7 +428,7 @@ void PhysicsPanel::paint (juce::Graphics& g)
     g.fillRect (juce::Rectangle<int> (leftX, inspectorTop, leftWidth, inspectorHeight));
 
     const auto sectionTitle = spaced (heavy (11.0f), 2.0f);
-    const auto note = spaced (bold (9.0f), 1.2f);
+    const auto note = spaced (medium (9.0f), 1.2f);
 
     textOnCaps (g, "MIC & ROOM", { (float) leftX, (float) titleTop, 360.0f, (float) heading }, sectionTitle, Theme::phInk());
 

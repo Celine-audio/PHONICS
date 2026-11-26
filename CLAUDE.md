@@ -88,6 +88,7 @@ to override; the option is cached, so a build folder keeps the answer it was fir
 | Parameters read as model settings | `source/plugin/ModelControls` |
 | The built cabinet between threads, and in a session | `source/plugin/SharedLayout.h`, `source/plugin/LayoutState` |
 | Bypass | `source/plugin/BypassCrossfade` |
+| The cabinet written out as an impulse response | `source/plugin/IrExport`, `source/ui/ExportPanel` (the toolbar's EXPORT IR) |
 | A cabinet as data | `Physics::CabinetLayout` in `physics/CabinetLayout.h`; `layoutFor` turns a preset into one, `constrain` holds one to the builder's rules |
 | The page: the zoom, the breadcrumb, which inspector is on it, the cabinet's column | `source/ui/PhysicsPanel` — the stage over the inspector on the left, the cabinet on the right |
 | The stage: the room, the cabinet, the microphones, the drags, the orbit | `source/ui/Stage` |
@@ -155,6 +156,22 @@ microphone A; a pair would put B where nobody hears it. So while the main output
 (`isMonoOutput`, read in `prepareToPlay`), the model's room is held to one microphone
 (`runningSettings`) whatever the parameter says, and the page holds MODE at MONO, greyed, with the
 reason in its tooltip. Back in stereo, the parameter's choice returns.
+
+## Exporting an IR
+
+**EXPORT IR**, in the toolbar, opens a small panel in a call-out, as AURA's export does: WHAT
+(the cab alone, mono -- every close microphone summed, no room -- or the cab and the room, stereo),
+RATE (the session's, 44.1, 48 or 96 kHz) and LEVEL (as heard, or normalised to -1 dBFS), then
+EXPORT… and a file chooser for a 32-bit float WAV (`ExportPanel`, `PluginEditor::chooseFileAndExport`).
+
+There is no curve to write: the IR is the model's own answer to an impulse, rendered offline on a
+fresh copy built from the settings in force, with the drive and the output trim in it
+(`IrExport::render`, `PluginProcessor::exportImpulseResponse`). The impulse is small, so the
+speaker stays in its linear range -- an IR is the answer to a quiet note, and cannot carry the
+compression a loud one gets, the one thing the model has and a file does not. A cab IR is a
+quarter of a second; a room IR runs as long as the room takes to fall 60 dB and half as long
+again. Each is cut where it has fallen 100 dB and faded over its last 5 ms. `tests/IrExportTests.cpp`
+convolves a quiet signal with an exported IR and holds it to the plugin's own output within 1%.
 
 ## Bypass
 
@@ -260,17 +277,35 @@ empty band and the stage is shorter.
 (`PluginEditor::defaultWindowSize`) is 85% of the screen's free area at the design's aspect,
 between the design's size and 1.4 times it; once the user sizes it, the session keeps their size.
 
+**Labels are Inter Medium** (`Ui::medium`, `assets/inter/Inter-Medium.ttf`, the same 4.001 release
+as the Bold beside it, from github.com/rsms/inter, OFL): at the page's type size the Bold read
+heavier than the design meant. Bold is left for a selected segment and a menu's headings, and
+ExtraBold for the two section titles.
+
+**The type is `Ui::typeScale` (1.4) times the size each call names.** The sizes in `source/ui`
+were set for a first, smaller type; every face goes through `Ui::bold`, `Ui::heavy` and `Ui::mono`
+(and `spaced`, whose letter-spacing grows with it), so one number raises the page's type and keeps
+its proportions. Raising it was paid for in width, not height: the left half took 90 px from the
+builder, whose two views are sized by its height and barely shrank, and ROOM PARAMETERS' groups
+were re-measured for the larger labels and numbers (a `static_assert` holds them to the
+inspector's width; every group shares one label column, `RoomList::labelColumn`, so a place's X
+field starts under the heading's X and over the fields below it, AMP alone having a column only
+as wide as "DRIVE"). A column's name in a heading's band is drawn by `Sheet::drawHint`, on the
+heading's own capitals, so the two read as one line. Text that sits in a fixed width measures itself rather than assuming a size
+(the output fader's label and readout). Change the scale, and render the page and the two
+inspector crops to see what no longer fits.
+
 **The spacing is `Ui::Space`** (`source/ui/Style.h`): outer 12, gutter 8, inner 8, cell 4,
 row 22, section header 18. Nothing on the page places itself with a spacing literal of its
 own, so a margin on the left half is the margin on the right, and an inspector's padding is
 the page's padding. A spacing that is not in that list is added to it first.
 
-The left half is a stage over an inspector, both 722 wide: the inspector is 148 px, the
+The left half is a stage over an inspector, both 812 wide: the inspector is 148 px, the
 height of the mic sheet and of ROOM PARAMETERS, and the stage takes the rest (470 px). The right half takes the left half as its model.
 The preset chooser is at the right end of the CABINET title row, a field's height, the way the
 breadcrumb sits in the left half's (a saved layout, or CUSTOM for the one you built; what the
 preset is, just before it). Under the title, from the stage's top to the page's foot, the builder
-(390 wide) and a column beside it (440 wide, `CabinetColumn`), top to bottom:
+(300 wide) and a column beside it (440 wide, `CabinetColumn`), top to bottom:
 
 - **ENCLOSURE** (`EnclosurePanel`): SIZE as W, H and D, three equal fields with their names in the
   heading over them; FRONT, STRAIGHT or SLANTED and its angle; BACK, CLOSED or OPEN and how much
@@ -399,7 +434,7 @@ for labels and the kit's JetBrains Mono for every number.
 · SM57*. Each slot's chooser is a menu grouped DYNAMIC, RIBBON, CONDENSER (from
 `MicSpec::kind`); the driver list's model menu says which speaker each model's numbers were
 taken from. **A new microphone goes at the end of the table** (`Physics::mics`, `micNames`), as
-the R-121 (*Ribbon 2*) did: sessions store a microphone as its index, so inserting one would
+the R-121 (*Ribbon 2*), the M88 (*Dynamic 3*) and the e906 (*Dynamic 4*) did: sessions store a microphone as its index, so inserting one would
 change what every later index means. Host automation of a choice is stored as a fraction of the
 list, so a lane recorded with nine microphones lands one off with ten -- the price of adding one.
 

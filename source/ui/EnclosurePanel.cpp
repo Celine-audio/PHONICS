@@ -192,14 +192,13 @@ void EnclosurePanel::paint (juce::Graphics& g)
     Sheet::drawHeading (g, { 0.0f, 0.0f, (float) getWidth(), (float) headingHeight }, "ENCLOSURE");
 
     // The three sizes' names, over their fields, in the heading's band.
-    const auto hint = spaced (bold (7.5f), 1.0f);
     const std::array<const char*, 3> names { "W CM", "H CM", "D CM" };
 
     for (int k = 0; k < 3; ++k)
     {
         const auto field = fieldIn (sizeRow, k);
-        text (g, names[(size_t) k], juce::Rectangle<int> (field.getX(), 0, field.getWidth(), headingHeight - 3).toFloat(),
-              hint, Theme::phFaint(), juce::Justification::centred);
+        Sheet::drawHint (g, { 0.0f, 0.0f, (float) getWidth(), (float) headingHeight }, (float) field.getX(), (float) field.getWidth(),
+                         names[(size_t) k]);
     }
 
     const std::array<const char*, rowCount> labels { "SIZE", "FRONT", "BACK", "PANELS" };

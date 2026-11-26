@@ -196,6 +196,10 @@ namespace Ui
 
         /** A section's heading: small capitals over a rule. */
         void drawHeading (juce::Graphics&, juce::Rectangle<float> area, const juce::String& heading);
+
+        /** A column's name in a heading's band (`band`, the heading's own area), over the field at
+            `x` and `width`: centred on the same capitals as the heading, so the two read as one line. */
+        void drawHint (juce::Graphics&, juce::Rectangle<float> band, float x, float width, const juce::String& hint);
     }
 
     //==========================================================================

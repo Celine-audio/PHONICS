@@ -63,7 +63,10 @@ public:
     /** The inspector's size in the design: the width of the left half, and the height of the title
         and a group heading over `rowsPerGroup` rows, with the page's inner padding. It is the same
         as `MicSheet::designHeight`. */
-    static constexpr int designWidth = 722;
+    static constexpr int designWidth = 812;
+
+    /** The label column's width, design pixels: as wide as the longest label, "POSITION". */
+    static constexpr float labelColumn = 64.0f;
     static constexpr int designHeight = 2 * Ui::Space::inner + Ui::Space::sectionHeader + Ui::Space::gutter
                                       + Ui::Space::sectionHeader + rowsPerGroup * Ui::Space::row;
 
@@ -80,7 +83,9 @@ private:
         juce::String label;
         juce::Component* control = nullptr;
         int readout = -1;
-        float labelWidth = 52.0f;
+        /** The label column: one width for the whole inspector, so every field in a group starts on
+            one vertical -- a place's X field under the heading's X and over ANGLE's field. */
+        float labelWidth = labelColumn;
         juce::String hint = {};
     };
 

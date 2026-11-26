@@ -319,7 +319,7 @@ void DriverList::paint (juce::Graphics& g)
 
     Sheet::drawHeading (g, { 0.0f, 0.0f, width, headingHeight }, "DRIVERS");
 
-    const auto header = spaced (bold (7.5f), 1.0f);
+    const auto header = spaced (medium (7.5f), 1.0f);
 
     for (int c = 0; c < columnCount; ++c)
         text (g, headerFor (c), { leftOf (c), headingHeight, widths[(size_t) c], headingHeight }, header, Theme::phLabel(),

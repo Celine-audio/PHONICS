@@ -15,11 +15,12 @@ namespace
 
     // The columns, left to right: the port's number, its shape, its width (a round port's bore),
     // a slot's height, its length, where its mouth is across and up its panel, which panel, and the
-    // button that takes it out. The first field starts where every row of the cabinet's column does.
+    // button that takes it out. The first field, SHAPE, starts where the driver sheet's SPEAKER does.
     enum Column { numberColumn, shapeColumn, widthColumn, heightColumn, lengthColumn, xColumn, yColumn, sideColumn,
                   removeColumn, columnCount };
 
-    constexpr std::array<float, columnCount> widths { 22.0f, 54.0f, 46.0f, 46.0f, 50.0f, 50.0f, 50.0f, 68.0f, 22.0f };
+    // SHAPE as wide as "ROUND" and its arrow at the page's type size; the numbers as wide as "-30.0".
+    constexpr std::array<float, columnCount> widths { 22.0f, 76.0f, 44.0f, 44.0f, 46.0f, 46.0f, 46.0f, 62.0f, 22.0f };
 
     float leftOf (int column)
     {
@@ -61,7 +62,8 @@ namespace
     juce::String sideName (bool rear) { return rear ? "BACK" : "FRONT"; }
 }
 
-static_assert ((int) (22 + 54 + 2 * 4) == CabinetColumn::fieldsLeft, "a port's first field starts on the column's line");
+static_assert ((int) (22 + 76 + 44 + 44 + 46 + 46 + 46 + 62 + 22 + 8 * 4) == CabinetColumn::width,
+               "the port sheet's columns fill the cabinet's column");
 
 //==============================================================================
 struct PortList::Row
@@ -361,7 +363,7 @@ void PortList::paint (juce::Graphics& g)
           juce::Rectangle<float> (0.0f, 0.0f, width, headingHeight - 1.0f), mono (9.0f), Theme::phDim(),
           juce::Justification::centredRight);
 
-    const auto header = spaced (bold (7.5f), 1.0f);
+    const auto header = spaced (medium (7.5f), 1.0f);
 
     for (int c = 0; c < columnCount; ++c)
         text (g, headerFor (c), { leftOf (c), headingHeight, widths[(size_t) c], headingHeight }, header, Theme::phLabel(),

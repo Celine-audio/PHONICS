@@ -366,6 +366,13 @@ void PluginProcessor::applyCabinetPreset (int index)
     setParameterAsGesture (apvts, ParamID::physBack, spec.backOff ? 1.0f : 0.0f);
 }
 
+juce::Result PluginProcessor::exportImpulseResponse (const juce::File& file, const IrExport::Options& options) const
+{
+    const auto settings = getPhysicsSettings();
+    const auto ir = IrExport::render (settings, controls.outputGainDb(), options, currentSampleRate.load());
+    return IrExport::writeWav (file, ir, exportRate (options));
+}
+
 //==============================================================================
 juce::AudioProcessorEditor* PluginProcessor::createEditor()
 {
