@@ -404,6 +404,27 @@ curve (`Room`, `physics/Diffraction.h`). What each piece rests on:
 - **The absorbers.** Porous absorbers take the top of a reflection first; each reflection is given the
   tail's own damping corner once per wall it meets.
 
+### The cone's fine structure, and no two speakers alike
+
+Compared a twelfth of an octave at a time from 700 Hz to 8 kHz, gated to the first 4 ms so the
+studio is not in it, Fractal's DynaCab captures (Rectifier 4x12 and Class A 2x12, SM57, cap to cone
+edge at the grille and 13 cm off) have about 2.3 dB of ripple about their own half-octave trend at
+every position; the model had about 1.0 on the cap. Gating changed nothing, so the roughness is the
+speaker's. A paper cone's measured breakup (Klippel's scanning-vibrometer pictures; Kolbrek and
+Dunker's *High Quality Horn Loudspeaker Systems* on paper cones' irregular modes) shows dozens of
+modes over the presence region, most of them neither axisymmetric nor evenly spaced, from the
+paper's grain, the glue joints and the cap's seat. The model takes sixteen narrow resonances for
+them (`Motor::numFine`), placed irregularly, each shaped across the cone, their level set against
+the captures (an ESTIMATE). Production-line response measurements of one speaker model scatter
+most above breakup, two or three decibels in narrow bands, which is what each speaker's three
+features (`Physics::coneSpread`) stand for.
+
+The same captures show what the model does not have yet: off the cap at the grille their top holds
+(3 to 6 kHz about level with 0.7 to 2 kHz), where the model's falls 10 to 15 dB, because each of the
+model's zones moves as one and close up a ring's far side cancels its near side. A real cone above
+breakup moves patch by patch, with little coherence across a ring, so a capsule close to it hears
+the patch under it. At 13 cm the two agree.
+
 ## Open Questions
 
 - Peer-reviewed status of the 2025 neural acoustic field papers (2507.06826, 2509.15210) was not confirmed; check their venue before relying on them.

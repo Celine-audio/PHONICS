@@ -28,6 +28,9 @@ void Motor::reset() noexcept
     for (auto& mode : azimuthalModes)
         mode.reset();
 
+    for (auto& mode : fineModes)
+        mode.reset();
+
     for (auto& section : azimuthalMassFilter)
         section.reset();
 
@@ -154,6 +157,22 @@ void Motor::build (const Physics::DriverSpec& spec, int conesOfThisSize, double 
         const auto q = juce::jlimit (0.7f, 12.0f, 1.8f * spec.breakupQ / (1.0f + 0.08f * (float) i));
         modes[(size_t) i] = Dsp::Biquad::bandPass (spec.breakupHz * ratios[(size_t) i], q, sampleRate);
         modeGains[(size_t) i] = lift * shares[(size_t) i] * 1.35f;
+    }
+
+    // The fine structure (`numFine`): narrow, irregular, each its own sign and its own shape across
+    // the cone, the shape's area-weighted mean taken out so the far field hears only its piston share.
+    for (size_t i = 0; i < (size_t) numFine; ++i)
+    {
+        fineModes[i] = Dsp::Biquad::bandPass (juce::jmin (spec.breakupHz * fineRatios[i], 0.45f * (float) sampleRate), fineQ, sampleRate);
+        fineGains[i] = lift * fineLevel * fineSigns[i];
+
+        auto mean = 0.0f;
+
+        for (size_t z = 0; z < (size_t) Zones::count; ++z)
+            mean += Zones::share[z] * fineShapes[i][z];
+
+        for (size_t z = 0; z < (size_t) Zones::count; ++z)
+            fineShape[i][z] = fineSpread * (fineShapes[i][z] - mean);
     }
 
     // The modes that go round the cone, between the radial ones (`numAzimuthal`), each lifted to a

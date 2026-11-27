@@ -326,7 +326,17 @@ profiler with extra steps, and the reason to have it is gone.
    flank's, and on the cap or on the line they turn about it hears none. Two capsules on opposite
    flanks of a Vintage 30, 8.5 cm off the cap, differ by up to 5 dB in a sixth of an octave of the
    presence region ("a capsule over one flank of a cone hears that flank's modes"). The level is
-   an ESTIMATE.
+   an ESTIMATE. **And sixteen narrow ones, the cone's fine structure** (`Motor::numFine`, from 0.42
+   to 4.4 times the first breakup, a Q of twelve, each its own sign and its own shape across the
+   cap and the rings): a paper cone is not the even shell the eight assume, and its grain, glue,
+   cap seat and surround each ring on their own. Four sit under the first breakup and are shaped
+   little across the cone, the rest among the breakup modes and shaped more. Without them the
+   model was half as rough, a twelfth of an octave at a time, as a real cabinet close up; with
+   them, against Fractal's DynaCab captures of a Rectifier 4x12 and a Class A 2x12 (SM57, cap to
+   edge, at the grille and 13 cm off), it is 2.3 dB against their 2.3 on average ("Reference: as
+   rough as a real cabinet close up", hidden, since it reads the captures from beside the
+   project: `./cmake-build-debug/Tests "[.reference]"`). Their level is set by that comparison
+   (`fineLevel`, an ESTIMATE); `docs/roughness-progress.svg` draws the three positions.
 6. **The box's walls**, ringing. The interior's pressure pushes on the baffle (the spring and the
    modes along the depth) and on the side (the spring and those with no half-wave up it), and each wall is a plate with its own fundamental — the clamped-plate formula in
    `MaterialSpec::firstModeHz`, from the material's E, density and thickness against this
@@ -381,8 +391,9 @@ profiler with extra steps, and the reason to have it is gone.
      weights, on the ring's second pair.
 
    **No two speakers are the same** (`Physics::coneSpread`, one entry per place in the cabinet):
-   each has its sensitivity (half a decibel of spread), a peak or a dip of a decibel or so in its
-   presence region at its own share of the breakup, and its modes round the cone lying its own way.
+   each has its sensitivity (half a decibel of spread), three peaks or dips of a decibel or two over a
+   third of an octave in its breakup region, each at its own share of the breakup (`features`), and
+   its modes round the cone lying its own way.
    Heard per cone, after its zones (`ConeTap::individual`, `sensitivity`), taken about its size's
    mean so the cabinet as a whole is still the published curve, and not at all for a size with one
    cone -- that speaker *is* the curve. It is why a 4x12's cones are not four copies, and why an
@@ -678,7 +689,7 @@ whether they read.
 ### The cab builder
 
 A cabinet the model runs is a `Physics::CabinetLayout`: a box (width, height, depth, the
-air in it, grille, how open the back is, a level trim, how far its front is slanted), up to
+air in it, grille, how open the back is, how far its front is slanted), up to
 eight speakers, each a size (8", 10", 12", 15") at a position on the baffle, and up to four
 ports (`LayoutPort`: round or a slot, its size and length, where its mouth is, front or back).
 The tuning is derived from the ports by `constrain` and stored only as what they come out to.
@@ -755,7 +766,7 @@ BP102, B15) are full published Thiele-Small sets; Celestion publishes only Fs, R
 (the Vintage 30, Greenback, Creamback, G12K-100 and the Blue), so the rest of those are estimates
 and say so. The
 sources and what was found are in RESEARCH.md, "Data sources". A figure changed from an estimate to
-a published one moves the levels: re-measure the trims.
+a published one moves the levels, which "how loud each cabinet comes out" prints.
 
 The caption under the baffle sits at the builder's foot, bottom-aligned on the page's margin, and
 the baffle keeps a gutter clear of it, so a speaker on the bottom edge is never drawn over the
@@ -889,8 +900,8 @@ All four are scaled by the speaker's `ratedPowerW`, so a 15 W Blue is cooked at 
 G12K takes cleanly. The top of the range is high because a mix's level is not an amplifier's:
 -18 dBFS of guitar at nought is a watt or two in a coil, and a 60 W twelve reaches its rating
 around +24. Measured at +30 with -18 dBFS of noise, a Vintage 30 sags about 1.6 dB over eight
-seconds and a Blue about 2.3; a -6 dBFS tone at 1 kHz is 0.24% distortion at nought, 0.9% at +12
-and 3.6% at +24.
+seconds and a Blue about 2.3; a -6 dBFS tone at 1 kHz is 0.17% distortion at nought, 0.7% at +12
+and 2.7% at +24.
 The heating, the inductance and the limits are ESTIMATES, the usual figures for a guitar speaker,
 and say so where they are set (`Motor::build`, `Motor.h`).
 
@@ -943,7 +954,7 @@ parts, so its corner stays at a kilohertz and the top rises earlier or later. Th
 same three (`Motor::setSpeakerShape`, walked like the amplifier, kept across a build), so the sound
 moves with the curve: FREQ at 150% takes 4.6 dB from a 4x12's 70 Hz through a valve amp and nothing
 from its 600 Hz; COIL at 250% takes 4.5 dB from its 6 kHz ("Speaker shape: the sound moves with the
-impedance curve"). At the defaults every motor constant is the table's, bit for bit, so no trim moved.
+impedance curve"). At the defaults every motor constant is the table's, bit for bit.
 
 **CURVE chooses a fit** (`Physics::speakerCurves`): STOCK, and UK COMBO, US TRAD, US TRAD SLANT and US
 SV -- the three ratios that bring this model's impedance, in that cabinet with its own speakers,
@@ -962,12 +973,14 @@ preamp's gain is then compensated by `1 / (0.0515 · Σ |polar| · ∫dS/R / Sd)
 low-frequency level of every zone of every cone (`makeupScale`) — the same law the model itself
 uses for the direct sound. The proximity lift is on top of it, as it is on a real preamp. The
 constant was re-measured when the cone became a surface and again when the capsule took each
-stretch on its own terms, so the default take kept its level (−37.34 dB on the scan the trims are
-measured with). Without it, moving the microphone from 7 cm to 22 cm
+stretch on its own terms, so the default take kept its level (−37.34 dB on the pink-noise scan
+"how loud each cabinet comes out" plays). Without it, moving the microphone from 7 cm to 22 cm
 would simply be ten decibels quieter and every comparison made with the control would be
 a comparison of loudness. With it, distance is a tone control, which is what it is on a
-real cabinet. A per-cabinet `levelTrimDb` (measured, in `physics/Cabinets.h`) sits on top, so
-switching from a 1x12 to a 4x12 is not a jump.
+real cabinet. **There is no level per cabinet**: a cabinet is as loud as its speakers and box make
+it, so a cabinet built or edited is never held to a number measured on another one. (Each preset
+carried a measured trim until 2026-11-27, which evened the cabinets out and stood between an edit
+and what it did; the default 4x12 kept its level as the model's own scale, `updateOutputScale`.)
 
 **Distance is measured from the cone, not from the cloth** (`ParamID::physDistance`,
 3–32 cm, default 7). The readout says what a tape measure would say; the engine subtracts
@@ -991,7 +1004,7 @@ microphones' places — is walked to
 
 **A built cabinet edited is the same cabinet with different numbers**, and is walked too: its
 size, its air, a speaker's place, a port's size and length (the tuning re-derived as they go),
-the slant, the openness, the trim (`settle`, then `retuneLayout`: the motors retuned keeping their
+the slant, the openness (`settle`, then `retuneLayout`: the motors retuned keeping their
 motion, `Motor::retune`, the walls, every microphone's geometry and the room re-derived). Only a
 change in what it is made of -- a speaker more or less, a size changed, a port added, taken out,
 reshaped or moved to the other panel (`Physics::sameMakeUp`) -- is a new model and fades, and
@@ -1077,6 +1090,11 @@ took one mic on a 4x12 from 156 µs to 195 µs and four mics from 313 µs to 434
 136 to 161 µs, the 8x10 from 193 to 264 µs -- a quarter to two-fifths more, the most where the
 cones and the modes are most. Four close mics on a 4x12 are still about 4% of a core.
 
+The cone's fine structure (sixteen narrow resonances in the motor) and each speaker's three
+features (2026-11-27, the same session with and without): one mic on a 4x12 from 199 to 233 µs,
+four mics from 447 to 484, the 1x12 from 168 to 193, the 8x10 from 268 to 301 -- about 15%, nearly
+all of it in the motor, which runs once a size.
+
 A room with a pair of room microphones (`physRoomMicMode` set to Pair) costs about 30% more
 than the same room in Mono. That is measured on 2026-11-25 and it is relative only: it is a
 ratio between two runs in one session, not a figure to hold a later build to.
@@ -1109,11 +1127,10 @@ port's polarity, every cone in the sum, the room following its size control, the
 lattice, the alignment readout — by `tests/dsp/PhysicalGeometryTests.cpp`, and the page by
 `tests/PhysicsPageTests.cpp`.
 
-**The cabinets' `levelTrimDb` are measurements, not settings.** "Every cabinet comes out
-at the same level" plays pink noise through each as it comes -- its own speaker, board and back --
-with the capsule on its first cone, and prints every cabinet's offset from the straight
-Traditional 4x12 (US Trad, the default). A change to the model that moves a cabinet's
-level moves its trim: subtract the printed offset and round to a tenth.
+**How loud each cabinet comes out** plays pink noise through each as it comes -- its own speaker,
+board and back -- with the capsule on its first cone, and prints every cabinet's level against the
+straight Traditional 4x12 (US Trad, the default). Nothing is corrected from it: it is there so a
+change that moves the cabinets' levels is seen.
 
 ### What is not modelled
 
@@ -1126,7 +1143,10 @@ per-cone correction to the shared motion); each speaker's own resonance and stif
 in `Physics::coneSpread` is in what each cone is heard to radiate, not in its motion, for the same
 reason); the slant's effect on the box's standing waves (the modes are a straight box's); the box's
 standing waves above its 32nd, and any lining; the panels past their first mode, the top and the
-back, and the wood driven through the frame by the motor rather than through the air; the floor
+back, and the wood driven through the frame by the motor rather than through the air; **the cone's motion above breakup as uneven across a ring**: each zone moves as one, so close up the
+far side of a ring cancels its near side at the top, and a capsule off the cap at the grille hears
+the 3 to 6 kHz region about 10 dB under its middle where a real cone's, moving patch by patch, gives
+it about the same (`[.reference]`'s "top" column; at 13 cm the two agree); the floor
 the cabinet stands on, which the room's image sources reflect but nothing couples to; the box as an
 obstacle leaning back with the tilt (it shades as though upright), and in the way of a reflection
 anywhere but its first leg and its last; the grille

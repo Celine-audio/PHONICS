@@ -314,31 +314,42 @@ namespace Physics
         speaker's own differences, taken from its driver's figures:
 
         - `sensitivityDb`: its level against the others';
-        - `breakupDb` at `breakupRatio` of the driver's first breakup mode: where its cone's paper,
-          glue and surround make its presence region a little hotter or a little duller;
+        - `features`: three places in its breakup region, each a share of the driver's first breakup
+          mode, where its cone's paper, glue and surround make it a little hotter or a little duller
+          than its neighbours, by a decibel or two over a third of an octave -- its own fingerprint,
+          so two speakers of the same model summed at a microphone are not one speaker twice;
         - `nodalDegrees`: which way across the cone its modes that go round it sit (`Motor`), since a
           real cone is never perfectly even and they settle where it is least so.
 
         ESTIMATES, of the spread a guitar speaker's production has: half a decibel of sensitivity,
-        a decibel and a half in the presence region. A size with one cone in the cabinet takes none
+        two or three decibels peak to peak in narrow bands above breakup, where production-line
+        measurements of one model scatter the most. A size with one cone in the cabinet takes none
         of it -- that one speaker is the published curve -- and a size with several has the spread
         taken about its own mean, so the cabinet as a whole is still that curve. */
+    struct ConeFeature
+    {
+        float ratio = 1.5f;
+        float db = 0.0f;
+    };
+
     struct ConeSpread
     {
         float sensitivityDb = 0.0f;
-        float breakupDb = 0.0f;
-        float breakupRatio = 1.5f;
+        std::array<ConeFeature, 3> features {};
         float nodalDegrees = 0.0f;
     };
 
+    /** The width of each speaker's own features, as a filter's Q: about a third of an octave. */
+    inline constexpr float coneFeatureQ = 4.0f;
+
     inline constexpr std::array<ConeSpread, 8> coneSpread {{
-        {  0.3f,  1.2f, 1.60f,  20.0f },
-        { -0.4f, -0.9f, 2.10f, 110.0f },
-        {  0.1f, -0.4f, 1.30f,  65.0f },
-        { -0.2f,  1.0f, 2.60f, 160.0f },
-        {  0.4f, -1.3f, 1.80f,  35.0f },
-        { -0.1f,  0.6f, 1.45f, 135.0f },
-        { -0.3f,  0.3f, 2.30f,  80.0f },
-        {  0.2f, -0.5f, 1.70f,   5.0f }
+        {  0.3f, {{ { 0.85f,  1.2f }, { 1.60f, -1.8f }, { 2.90f,  1.6f } }},  20.0f },
+        { -0.4f, {{ { 1.05f, -1.0f }, { 2.10f,  1.9f }, { 3.40f, -1.5f } }}, 110.0f },
+        {  0.1f, {{ { 0.95f,  0.8f }, { 1.30f, -1.4f }, { 2.50f,  2.0f } }},  65.0f },
+        { -0.2f, {{ { 1.20f, -1.6f }, { 2.60f,  1.3f }, { 3.10f, -1.1f } }}, 160.0f },
+        {  0.4f, {{ { 0.80f, -0.9f }, { 1.80f,  1.7f }, { 2.25f, -1.9f } }},  35.0f },
+        { -0.1f, {{ { 1.10f,  1.5f }, { 1.45f, -1.2f }, { 3.60f,  1.4f } }}, 135.0f },
+        { -0.3f, {{ { 0.90f, -1.3f }, { 2.30f, -1.6f }, { 2.75f,  1.8f } }},  80.0f },
+        {  0.2f, {{ { 1.35f,  1.1f }, { 1.70f,  1.5f }, { 3.25f, -1.7f } }},   5.0f }
     }};
 } // namespace Physics

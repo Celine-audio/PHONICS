@@ -188,8 +188,6 @@ namespace Physics
         /** How open the back is when it is taken off -- see CabinetSpec::openBack. */
         float openBack = 0.40f;
 
-        /** The measured level trim of the preset this was built from. */
-        float levelTrimDb = 0.0f;
 
         int count = 0;
         std::array<LayoutDriver, maxLayoutDrivers> drivers {};
@@ -232,7 +230,7 @@ namespace Physics
             if (! exactlyEqual (widthM, o.widthM) || ! exactlyEqual (heightM, o.heightM) || ! exactlyEqual (depthM, o.depthM)
                 || ! exactlyEqual (boxLitres, o.boxLitres) || ! exactlyEqual (tuningHz, o.tuningHz)
                 || ! exactlyEqual (grilleDepthM, o.grilleDepthM) || ! exactlyEqual (openBack, o.openBack)
-                || ! exactlyEqual (levelTrimDb, o.levelTrimDb) || count != o.count
+                || count != o.count
                 || ! exactlyEqual (slantDegrees, o.slantDegrees) || portCount != o.portCount)
                 return false;
 
@@ -282,7 +280,6 @@ namespace Physics
         layout.tuningHz = cabinet.tuningHz;
         layout.grilleDepthM = cabinet.grilleDepthM;
         layout.openBack = cabinet.openBack > 0.0f ? cabinet.openBack : 0.25f;
-        layout.levelTrimDb = cabinet.levelTrimDb;
         layout.count = juce::jlimit (0, maxLayoutDrivers, cabinet.driverCount);
         layout.slantDegrees = cabinet.slantDegrees;
 
@@ -424,7 +421,6 @@ namespace Physics
                                                                                    layout.slantDegrees)));
         layout.grilleDepthM = juce::jlimit (0.005f, 0.04f, finite (layout.grilleDepthM, 0.02f));
         layout.openBack = juce::jlimit (0.05f, 1.0f, finite (layout.openBack, 0.4f));
-        layout.levelTrimDb = juce::jlimit (-12.0f, 12.0f, finite (layout.levelTrimDb, 0.0f));
         layout.count = juce::jlimit (0, maxLayoutDrivers, layout.count);
 
         for (int i = 0; i < layout.count; ++i)

@@ -16,7 +16,6 @@ void LayoutState::write (juce::ValueTree& state, const Physics::CabinetLayout& l
     tree.setProperty ("litres", layout.boxLitres, nullptr);
     tree.setProperty ("grille", layout.grilleDepthM, nullptr);
     tree.setProperty ("openBack", layout.openBack, nullptr);
-    tree.setProperty ("trim", layout.levelTrimDb, nullptr);
     tree.setProperty ("slant", layout.slantDegrees, nullptr);
 
     for (int i = 0; i < layout.count; ++i)
@@ -63,7 +62,6 @@ std::optional<Physics::CabinetLayout> LayoutState::read (const juce::ValueTree& 
     layout.boxLitres = (float) tree.getProperty ("litres", layout.boxLitres);
     layout.grilleDepthM = (float) tree.getProperty ("grille", layout.grilleDepthM);
     layout.openBack = (float) tree.getProperty ("openBack", layout.openBack);
-    layout.levelTrimDb = (float) tree.getProperty ("trim", layout.levelTrimDb);
     layout.slantDegrees = (float) tree.getProperty ("slant", 0.0f);
     layout.count = 0;
     layout.portCount = 0;

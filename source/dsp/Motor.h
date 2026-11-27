@@ -288,6 +288,42 @@ private:
         unevenness of its paper and its glue). */
     static constexpr int numAzimuthal = 3;
 
+    /** The cone's fine structure: sixteen narrower resonances below, between and above the eight radial
+        modes (`fineRatios`), irregularly spaced, each with its own shape across the cap and the rings
+        (`fineShapes`) and its own sign. A paper cone is not the even shell the eight assume: its
+        paper's grain, its glue joint, the cap's seat, the coil's former and the surround's lip each
+        ring on their own, dozens of narrow peaks and dips over the presence region that a capsule
+        close to the cone hears as roughness and that move as it moves (ESTIMATES: their place, Q and
+        level are set so a SM57 at the grille is as rough, a twelfth of an octave at a time, as
+        Fractal's DynaCab captures of a Rectifier 4x12 and a Class A 2x12 are, cap to edge). Four are
+        under the first breakup, where the captures have the same peaks and dips at every position --
+        the cone's rim and the surround's lip, not yet the paper's breakup -- and so are shaped little
+        across the cone; the rest are among the breakup modes, and shaped more. They add
+        to the far field as the radial modes do, a few tenths of a decibel. */
+    static constexpr int numFine = 16;
+    static constexpr std::array<float, numFine> fineRatios { 0.42f, 0.55f, 0.68f, 0.83f,
+                                                             1.08f, 1.21f, 1.47f, 1.71f, 1.86f, 2.13f,
+                                                             2.44f, 2.61f, 2.97f, 3.38f, 3.84f, 4.37f };
+    static constexpr std::array<float, numFine> fineSigns { -1.0f, 1.0f, -1.0f, 1.0f,
+                                                            1.0f, -1.0f, 1.0f, -1.0f, -1.0f, 1.0f,
+                                                            -1.0f, 1.0f, 1.0f, -1.0f, 1.0f, -1.0f };
+
+    /** Each fine resonance across the cap, the inner ring and the outer ring, before its
+        area-weighted mean is taken out (`build`), so like a radial mode it sums to nothing across
+        the cone and is heard only as a capsule nears one part of it. */
+    static constexpr std::array<std::array<float, 3>, numFine> fineShapes {{
+        {{ 0.3f, -0.2f, 0.1f }}, {{ -0.2f, 0.3f, -0.2f }}, {{ 0.4f, 0.1f, -0.2f }}, {{ -0.3f, -0.2f, 0.3f }},
+        {{ 1.0f, -0.4f, 0.3f }}, {{ -0.6f, 0.8f, -0.5f }}, {{ 1.2f, 0.2f, -0.6f }}, {{ 0.3f, -0.9f, 0.7f }},
+        {{ -1.0f, 0.5f, 0.1f }}, {{ 0.8f, -0.2f, -0.4f }}, {{ -0.4f, -0.6f, 0.9f }}, {{ 1.1f, -0.7f, 0.2f }},
+        {{ -0.9f, 0.9f, -0.3f }}, {{ 0.5f, 0.4f, -0.8f }}, {{ -1.1f, -0.1f, 0.6f }}, {{ 0.7f, -0.8f, 0.4f }}
+    }};
+
+    /** The fine resonances' level against the presence lift, their Q, and how much of their motion
+        is their shape rather than the piston's (ESTIMATES, see `numFine`). */
+    static constexpr float fineLevel = 0.5f;
+    static constexpr float fineQ = 12.0f;
+    static constexpr float fineSpread = 0.5f;
+
     /** A sample of a zone's ring: its velocity and its integral, and the modes that go round the
         cone's, at the zone's share of them. */
     static constexpr int zoneFrame = 4;
@@ -334,6 +370,10 @@ private:
         the presence lift. */
     std::array<Dsp::Biquad, numModes> modes {};
     std::array<float, numModes> modeGains {};
+
+    std::array<Dsp::Biquad, numFine> fineModes {};
+    std::array<float, numFine> fineGains {};
+    std::array<std::array<float, Zones::count>, numFine> fineShape {};
 
     std::array<Dsp::Biquad, numAzimuthal> azimuthalModes {};
     std::array<float, numAzimuthal> azimuthalGains {};
@@ -465,6 +505,15 @@ inline void Motor::step (float voltage, float backPressure, float& peak) noexcep
         modal += mode[i];
     }
 
+    // The fine structure (`numFine`): the same, narrower, and shaped across the cone on its own terms.
+    std::array<float, numFine> fine {};
+
+    for (size_t i = 0; i < (size_t) numFine; ++i)
+    {
+        fine[i] = c.breakupLimit * softLimit (fineGains[i] * fineModes[i].process (acceleration) / c.breakupLimit);
+        modal += fine[i];
+    }
+
     // Positive velocity here is the cone moving *into* the box -- it is what raises the box's
     // pressure -- and the cone keeps that sign in front, so the output's polarity is the input's;
     // the ports' air, which leaves the box, is negated to match (`Enclosure::step`).
@@ -516,6 +565,9 @@ inline void Motor::step (float voltage, float backPressure, float& peak) noexcep
 
         for (int i = 0; i < numModes; ++i)
             zoneAcceleration += Zones::modeShape (i, (int) z) * mode[(size_t) i];
+
+        for (size_t i = 0; i < (size_t) numFine; ++i)
+            zoneAcceleration += fineShape[i][z] * fine[i];
 
         if (z == (size_t) Zones::cap)
             zoneAcceleration += cap * (1.0f / Zones::share[(size_t) Zones::cap]);

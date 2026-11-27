@@ -178,9 +178,9 @@ private:
         int motor = Physics::size12;
 
         /** This speaker's own differences from the others of its size (`Physics::coneSpread`): its
-            sensitivity, and a peak or a dip in its presence region, on what its cone is heard to
+            sensitivity, and three peaks or dips in its breakup region, on what its cone is heard to
             radiate. Flat, and a gain of one, for a size with one cone. */
-        Dsp::Biquad individual;
+        std::array<Dsp::Biquad, 3> individual {};
         float sensitivity = 1.0f;
     };
 
@@ -308,7 +308,7 @@ private:
     void rebuildRoom() noexcept;
 
     /** The same cabinet with different numbers, a step of a walk: the motors retuned keeping their
-        motion, the walls and every microphone's geometry re-derived, the room and the trim. */
+        motion, the walls and every microphone's geometry re-derived, and the room. */
     void retuneLayout() noexcept;
 
     /** The output's normalisation for the layout in force: see `rebuild`. */

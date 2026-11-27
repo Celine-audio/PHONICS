@@ -190,13 +190,13 @@ TEST_CASE ("Physics: the tables agree with themselves")
     REQUIRE (outlines.size() == (size_t) Physics::numMics);
 }
 
-TEST_CASE ("Physics: every cabinet comes out at the same level")
+TEST_CASE ("Physics: how loud each cabinet comes out")
 {
-    // The trims in physics/Cabinets.h are measured, not dialled in, and this is the measurement:
-    // pink noise with the capsule seven centimetres off each cabinet's first cone has to
-    // come back at the same RMS. It is what makes the cabinet menu a comparison of tone
-    // rather than of loudness, and it is the reason a trim that stops being right is a
-    // test failure rather than a sound somebody has to notice.
+    // A cabinet is as loud as its speakers and its box make it: there is no trim per cabinet. This
+    // plays pink noise with the capsule seven centimetres off each cabinet's first cone, as it comes,
+    // and prints each one's level against the Traditional 4x12, the take the page is calibrated on --
+    // so a change to the model that moves the cabinets' levels is seen. It holds them only to being
+    // in the same world as each other.
     const auto levelOf = [] (int cabinet)
     {
         const auto& spec = Physics::cabinets[(size_t) cabinet];
@@ -249,18 +249,14 @@ TEST_CASE ("Physics: every cabinet comes out at the same level")
         levels.push_back (level);
     }
 
-    // Against the 4x12, which is the reference the whole page is calibrated on, and to a
-    // decibel: the trims are rounded to a tenth.
     const auto reference = levels[(size_t) Physics::Preset::usTrad];
 
     for (int cabinet = 0; cabinet < Physics::numCabinets; ++cabinet)
     {
         const auto offsetDb = 20.0f * std::log10 (levels[(size_t) cabinet] / reference);
 
-        // Printed every run, so a trim can be re-measured from the output when the model
-        // changes rather than found one failure at a time.
         WARN (Physics::cabinets[(size_t) cabinet].name << " is " << offsetDb << " dB from the 4x12");
-        CHECK (std::abs (offsetDb) < 1.0f);
+        CHECK (std::abs (offsetDb) < 10.0f);
     }
 }
 

@@ -61,7 +61,8 @@ void PhysicalCabinet::CloseMic::reset() noexcept
         for (auto& edge : tap.edges)
             edge.gain = 0.0f;
 
-        tap.individual.reset();
+        for (auto& feature : tap.individual)
+            feature.reset();
     }
 
     for (auto& port : portTaps)
@@ -323,7 +324,6 @@ void PhysicalCabinet::settle() noexcept
         walkedLayout.boxLitres = approach (was.boxLitres, goal.boxLitres);
         walkedLayout.grilleDepthM = approach (was.grilleDepthM, goal.grilleDepthM);
         walkedLayout.openBack = approach (was.openBack, goal.openBack);
-        walkedLayout.levelTrimDb = approach (was.levelTrimDb, goal.levelTrimDb);
         walkedLayout.slantDegrees = approach (was.slantDegrees, goal.slantDegrees);
 
         for (int i = 0; i < goal.count; ++i)
@@ -502,11 +502,12 @@ void PhysicalCabinet::updateOutputScale() noexcept
     // Normalise the model to something a bus can carry: a full-scale input a kilohertz
     // away from the cone should come out at roughly a third of full scale. The level
     // compensation then keeps that true wherever the microphone is put, which is what a
-    // real engineer's preamp knob does while they move it.
+    // real engineer's preamp knob does while they move it. Nothing per cabinet: a cabinet is as
+    // loud as its speakers and its box make it. (The 1.9 dB is where the default take was
+    // calibrated, the Traditional 4x12's level when each cabinet carried a trim of its own.)
     const auto& reference = motors[(size_t) referenceMotor];
     const auto p = pressurePerVoltAtOneMetre (*reference.spec());
-    outputScale = 0.35f / juce::jmax (1.0e-6f, p * Physics::voltsAtFullScale / referenceDistanceM);
-    outputScale *= std::pow (10.0f, layout.levelTrimDb / 20.0f);
+    outputScale = 0.35f * std::pow (10.0f, 1.9f / 20.0f) / juce::jmax (1.0e-6f, p * Physics::voltsAtFullScale / referenceDistanceM);
 }
 
 void PhysicalCabinet::retuneLayout() noexcept
@@ -622,13 +623,16 @@ void PhysicalCabinet::rebuildMic (int slot) noexcept
     for (int s = 0; s < Physics::numSizes; ++s)
     {
         const auto cones = layout.conesOfSize (s);
-        auto meanLevel = 0.0f, meanBreakup = 0.0f;
+        auto meanLevel = 0.0f;
+        std::array<float, 3> meanFeature {};
 
         for (int d = 0; d < activeCones; ++d)
             if (layout.drivers[(size_t) d].size == s)
             {
                 meanLevel += Physics::coneSpread[(size_t) d].sensitivityDb / (float) cones;
-                meanBreakup += Physics::coneSpread[(size_t) d].breakupDb / (float) cones;
+
+                for (size_t f = 0; f < meanFeature.size(); ++f)
+                    meanFeature[f] += Physics::coneSpread[(size_t) d].features[f].db / (float) cones;
             }
 
         for (int d = 0; d < activeCones; ++d)
@@ -642,8 +646,12 @@ void PhysicalCabinet::rebuildMic (int slot) noexcept
             const auto several = cones > 1;
 
             tap.sensitivity = several ? std::pow (10.0f, (spread.sensitivityDb - meanLevel) / 20.0f) : 1.0f;
-            tap.individual.setShape (Dsp::Biquad::peak (juce::jmin (spec.breakupHz * spread.breakupRatio, 0.4f * (float) sampleRate),
-                                                        several ? spread.breakupDb - meanBreakup : 0.0f, 1.4f, sampleRate));
+            for (size_t f = 0; f < tap.individual.size(); ++f)
+            {
+                const auto& feature = spread.features[f];
+                tap.individual[f].setShape (Dsp::Biquad::peak (juce::jmin (spec.breakupHz * feature.ratio, 0.4f * (float) sampleRate),
+                                                               several ? feature.db - meanFeature[f] : 0.0f, Physics::coneFeatureQ, sampleRate));
+            }
         }
     }
 
@@ -1091,7 +1099,7 @@ float PhysicalCabinet::readCones (CloseMic& mic, const Dsp::Ramps& ramps) noexce
             cone += zone.lpState;
         }
 
-        sum += tap.individual.process (cone) * tap.sensitivity;
+        sum += tap.individual[2].process (tap.individual[1].process (tap.individual[0].process (cone))) * tap.sensitivity;
 
         for (auto& edge : tap.edges)
         {
