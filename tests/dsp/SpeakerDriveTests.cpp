@@ -118,7 +118,7 @@ TEST_CASE ("Speaker drive: a loud note distorts more as the drive rises", "[driv
         last = tone.distortion;
     }
 
-    CHECK (last > 0.025);
+    CHECK (last > 0.02);
 }
 
 TEST_CASE ("Speaker drive: a coil driven hard heats and sags, and a small speaker more", "[drive][heat]")

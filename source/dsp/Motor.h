@@ -91,6 +91,25 @@ public:
             far field -- the published curve, and the room -- never hears them; a capsule over one
             flank does, with that flank's sign, and one on the cap does not. */
         static constexpr std::array<float, count> azimuthalShape { 0.1f, 0.6f, 1.2f };
+
+        /** **Above breakup a cone does not move as one.** Its paper carries bending waves whose
+            length shrinks as the frequency rises, so patches a few centimetres apart move on their
+            own, and their sound adds in power rather than in step. Far off that changes nothing --
+            the published curve is what it is -- but it means each patch moves more than a zone
+            moving as one would, by the square root of how many patches there are, and a capsule
+            close to the cone hears the patch under it at that strength. Summed in power over the
+            zone, patch by patch, the pressure above breakup is `rho a / 2 pi` times
+            `sqrt(A * integral of dA / R^2)`, A the zone's area: whatever the patches' size, and
+            `A / R` -- the zone moving as one -- once the capsule is far off. So each zone's motion
+            above `incoherenceCorner` times the first breakup (`ZoneRead::high`, `highPressure`) is
+            taken out of the Rayleigh integral and heard that way instead, at the distance its
+            power comes from (`PhysicalCabinet::rebuildMicGeometry`). The corner is an ESTIMATE:
+            breakup, where the cone stops following the coil as a piston. */
+        static constexpr float incoherenceCorner = 1.0f;
+
+        /** How much of a ring's motion above the corner stays in step across it, as an amplitude:
+            the standing part of its bending waves. The rest goes patch by patch (ESTIMATE). */
+        static constexpr float coherentShare = 0.5f;
     };
 
     /** A zone's velocity and its integral, `delaySamples` ago, both in the ring's scale; and the
@@ -102,6 +121,11 @@ public:
         float displacement = 0.0f;
         float oddVelocity = 0.0f;
         float oddDisplacement = 0.0f;
+
+        /** The velocity's part above breakup, and the pressure's (the zone's acceleration, in the
+            ring's scale), where the zone's patches move on their own (`Zones::incoherenceCorner`). */
+        float high = 0.0f;
+        float highPressure = 0.0f;
     };
 
     /** Message thread: sizes the ring. Every size gets one, whether or not the cabinet
@@ -168,7 +192,9 @@ public:
         return { frames[a] + fraction * (frames[b] - frames[a]),
                  frames[a + 1] + fraction * (frames[b + 1] - frames[a + 1]),
                  frames[a + 2] + fraction * (frames[b + 2] - frames[a + 2]),
-                 frames[a + 3] + fraction * (frames[b + 3] - frames[a + 3]) };
+                 frames[a + 3] + fraction * (frames[b + 3] - frames[a + 3]),
+                 frames[a + 4] + fraction * (frames[b + 4] - frames[a + 4]),
+                 frames[a + 5] + fraction * (frames[b + 5] - frames[a + 5]) };
     }
 
     /** The same pressure, read for the rear of the cone, where the top octave is gone. */
@@ -222,6 +248,11 @@ private:
         std::array<float, 3> zoneDisplacement {};
         std::array<float, 3> lastZonePressure {};
         std::array<float, 3> lastZoneVelocity {};
+
+        /** Each zone's velocity low-passed at the incoherence corner: what is left above it is the
+            part a capsule hears patch by patch. */
+        std::array<float, 3> zoneLow {};
+        std::array<float, 3> zonePressureLow {};
 
         /** The modes that go round the cone, summed, integrated once and twice, as the zones are. */
         float oddVelocity = 0.0f, oddDisplacement = 0.0f;
@@ -278,6 +309,9 @@ private:
 
         /** One-pole coefficients for the inner and the outer ring's corners. */
         std::array<float, 2> zoneCoefficient { 1.0f, 1.0f };
+
+        /** The one-pole that splits a zone's velocity at the incoherence corner. */
+        float incoherentCoefficient = 1.0f;
     };
 
     static constexpr int numModes = 8;
@@ -326,7 +360,7 @@ private:
 
     /** A sample of a zone's ring: its velocity and its integral, and the modes that go round the
         cone's, at the zone's share of them. */
-    static constexpr int zoneFrame = 4;
+    static constexpr int zoneFrame = 6;
 
     /** How the motor's three curves bend with the coil's travel `u` in xmax (ESTIMATES, the shapes
         Klippel's measurements of guitar and bass speakers have, none published for these ones):
@@ -587,6 +621,12 @@ inline void Motor::step (float voltage, float backPressure, float& peak) noexcep
         frame[1] = s.zoneDisplacement[z];
         frame[2] = Zones::azimuthalShape[z] * s.oddVelocity;
         frame[3] = Zones::azimuthalShape[z] * s.oddDisplacement;
+
+        s.zoneLow[z] += c.incoherentCoefficient * (s.zoneVelocity[z] - s.zoneLow[z]);
+        frame[4] = s.zoneVelocity[z] - s.zoneLow[z];
+
+        s.zonePressureLow[z] += c.incoherentCoefficient * (zonePressure - s.zonePressureLow[z]);
+        frame[5] = zonePressure - s.zonePressureLow[z];
     }
 
     write = (write + 1) & ringMask;

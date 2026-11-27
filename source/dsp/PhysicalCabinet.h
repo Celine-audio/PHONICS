@@ -148,6 +148,18 @@ private:
         std::array<float, points> oddNearWeight {};
         std::array<float, points> targetOddNearWeight {};
 
+        /** The zone above breakup, patch by patch (`Motor::Zones::incoherenceCorner`): the weights
+            above read only the part below it, and this is the rest -- one read of the zone's
+            pressure above it, at the distance its power comes from, by `sqrt(A * sum dA / R^2)` with
+            the capsule's pattern in it, over Sd. */
+        float highGain = 0.0f;
+        float targetHighGain = 0.0f;
+        float highDelay = 1.0f;
+        float targetHighDelay = 1.0f;
+
+        /** Whether this zone is heard patch by patch above breakup: the rings are, the cap is not. */
+        bool patchwise = false;
+
         /** The diaphragm heard off its axis: a one-pole whose corner falls as the zone is heard
             from further to the side, where a diaphragm the size it is starts to cancel itself. */
         float lpCoefficient = 1.0f;

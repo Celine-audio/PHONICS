@@ -89,6 +89,7 @@ TEST_CASE ("Reference: as rough as a real cabinet close up", "[.reference]")
     if (! fractal.isDirectory())
         SKIP ("the captures are not beside the project");
 
+    auto totalTopError = 0.0;
     struct Case { const char* folder; int preset; };
     for (const auto& [folder, preset] : { Case { "4x12_RECTO_STRAIGHT", Physics::Preset::usTrad }, Case { "2x12_CLASS-A 30W", Physics::Preset::ukCombo },
                                          Case { "8x10_SV_BASS", Physics::Preset::usSv810 } })
@@ -125,7 +126,16 @@ TEST_CASE ("Reference: as rough as a real cabinet close up", "[.reference]")
             report (("Fractal " + label).toRawUTF8(), real, rr, rs);
             report (("Model   " + label).toRawUTF8(), model, mr, ms);
 
+            // How far the model's top against its middle is from the real one's, position by position.
+            double topError = 0.0;
+            for (size_t p = 0; p < real.size(); ++p)
+                topError += std::pow (topOf (model[p]) - topOf (real[p]), 2.0) / (double) real.size();
+            topError = std::sqrt (topError);
+            totalTopError += topError / 6.0;
+            WARN ("  top off by " << juce::String (topError, 2) << " dB RMS");
+
             // As rough as the real one, within about a quarter of what each has.
             CHECK (std::abs (mr - rr) < 0.6);
         }
+    WARN ("top off by " << juce::String (totalTopError, 2) << " dB RMS on average over the six");
 }

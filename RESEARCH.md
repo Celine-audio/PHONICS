@@ -404,7 +404,7 @@ curve (`Room`, `physics/Diffraction.h`). What each piece rests on:
 - **The absorbers.** Porous absorbers take the top of a reflection first; each reflection is given the
   tail's own damping corner once per wall it meets.
 
-### The cone's fine structure, and no two speakers alike
+### The cone's fine structure, no two speakers alike, and its patches
 
 Compared a twelfth of an octave at a time from 700 Hz to 8 kHz, gated to the first 4 ms so the
 studio is not in it, Fractal's DynaCab captures (Rectifier 4x12 and Class A 2x12, SM57, cap to cone
@@ -419,11 +419,19 @@ the captures (an ESTIMATE). Production-line response measurements of one speaker
 most above breakup, two or three decibels in narrow bands, which is what each speaker's three
 features (`Physics::coneSpread`) stand for.
 
-The same captures show what the model does not have yet: off the cap at the grille their top holds
-(3 to 6 kHz about level with 0.7 to 2 kHz), where the model's falls 10 to 15 dB, because each of the
-model's zones moves as one and close up a ring's far side cancels its near side. A real cone above
-breakup moves patch by patch, with little coherence across a ring, so a capsule close to it hears
-the patch under it. At 13 cm the two agree.
+The same captures showed what the model did not have: off the cap at the grille their top holds
+(3 to 6 kHz about level with 0.7 to 2 kHz), where the model's fell 10 to 15 dB, because each of the
+model's zones moved as one and close up a ring's far side cancelled its near side. A real cone above
+breakup moves patch by patch, with little coherence across a ring (Klippel's vibrometer scans; the
+partially coherent radiator of Kinsler et al.'s chapter on radiation from extended sources), so a
+capsule close to it hears the patch under it. For incoherent patches small against their distance,
+the pressure summed in power is `rho a / 2 pi * sqrt(A * integral of dA / R^2)` -- independent of the
+patches' size, and the coherent `A / R` far off, so the published curve is untouched. The model now
+hears half of each ring's motion above breakup that way and half as before (the share chosen against
+the captures; the cap, a stiff dome, moves as one). Over the Rectifier, the Class A and the SVT, at
+the grille and 13 cm off, the top's error position by position went from 7.3 dB RMS to 5.2; the
+Class A at 13 cm was right before and is now a few decibels bright off the cap, which a coherence that
+falls with frequency and rises with distance would be the next step for.
 
 ## Open Questions
 

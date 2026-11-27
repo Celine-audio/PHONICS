@@ -216,6 +216,8 @@ void Motor::build (const Physics::DriverSpec& spec, int conesOfThisSize, double 
     for (size_t i = 0; i < 2; ++i)
         c.zoneCoefficient[i] = Dsp::onePoleCoefficient (Zones::corner[i] * spec.breakupHz, sampleRate);
 
+    c.incoherentCoefficient = Dsp::onePoleCoefficient (Zones::incoherenceCorner * spec.breakupHz, sampleRate);
+
     for (auto& zone : zoneRings)
         std::fill (zone.begin(), zone.end(), 0.0f);
 }

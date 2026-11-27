@@ -55,6 +55,7 @@ void PhysicalCabinet::CloseMic::reset() noexcept
             zone.nearWeight = {};
             zone.oddWeight = {};
             zone.oddNearWeight = {};
+            zone.highGain = 0.0f;
             zone.lpState = 0.0f;
         }
 
@@ -100,6 +101,8 @@ void PhysicalCabinet::CloseMic::landOnTargets() noexcept
             zone.nearWeight = zone.targetNearWeight;
             zone.oddWeight = zone.targetOddWeight;
             zone.oddNearWeight = zone.targetOddNearWeight;
+            zone.highGain = zone.targetHighGain;
+            zone.highDelay = zone.targetHighDelay;
             zone.delaySamples = zone.targetDelay;
             zone.lpCoefficient = zone.targetLp;
         }
@@ -789,6 +792,7 @@ void PhysicalCabinet::rebuildMicGeometry (int slot) noexcept
                 zone.targetNearWeight = {};
                 zone.targetOddWeight = {};
                 zone.targetOddNearWeight = {};
+                zone.targetHighGain = 0.0f;
             }
 
             for (auto& edge : tap.edges)
@@ -900,6 +904,10 @@ void PhysicalCabinet::rebuildMicGeometry (int slot) noexcept
             // stretch's middle distance. The pressure the capsule takes from it is theta times its
             // pattern; the gradient's near field is theta times g cos over R.
             std::array<float, zoneBins> pressureArc {}, nearArc {}, oddArc {}, oddNearArc {};
+
+            // Above breakup, patch by patch: the zone's area, and the sum of each stretch's area over
+            // its distance squared, the capsule's pattern squared in it, and where that power comes from.
+            auto area = 0.0f, power = 0.0f, powerDistance = 0.0f;
             auto lowFrequencyGain = 0.0f, sideways = 0.0f, weightSum = 0.0f;
 
             for (size_t k = 0; k < (size_t) zoneBins; ++k)
@@ -911,6 +919,11 @@ void PhysicalCabinet::rebuildMicGeometry (int slot) noexcept
                 const auto pattern = omni + gradient * mid.cosine;
 
                 pressureArc[k] = theta * pattern;
+                const auto stretchArea = theta * middle * step;
+                const auto heardThere = stretchArea * pattern * pattern / (middle * middle);
+                area += stretchArea;
+                power += heardThere;
+                powerDistance += heardThere * middle;
                 nearArc[k] = theta * gradient * mid.cosine * Physics::speedOfSound / juce::jmax (1.0e-3f, middle);
                 oddArc[k] = facing * mid.odd * pattern;
                 oddNearArc[k] = facing * mid.odd * gradient * mid.cosine * Physics::speedOfSound / juce::jmax (1.0e-3f, middle);
@@ -944,6 +957,13 @@ void PhysicalCabinet::rebuildMicGeometry (int slot) noexcept
                 zone.targetOddNearWeight[k] = ((k < (size_t) zoneBins ? oddNearArc[k] : 0.0f) - (k > 0 ? oddNearArc[k - 1] : 0.0f)) * scale;
                 zone.targetDelay[k] = juce::jmax (1.0f, (shortest + (float) k * step) * toSamples);
             }
+
+            // The cap is a stiff dome glued on, and moves as one: only the paper rings go patch by patch.
+            const auto patchwise = z != (size_t) Motor::Zones::cap;
+            constexpr auto coherent = Motor::Zones::coherentShare;
+            zone.targetHighGain = patchwise ? std::sqrt ((1.0f - coherent * coherent) * area * power) / spec.sd : 0.0f;
+            zone.patchwise = patchwise;
+            zone.targetHighDelay = juce::jmax (1.0f, (power > 0.0f ? powerDistance / power : shortest) * toSamples);
 
             // A diaphragm of radius a heard at an angle theta starts to cancel itself where its two
             // edges are a radian apart: k a sin(theta) of one, c / (2 pi a sin theta).
@@ -1090,9 +1110,14 @@ float PhysicalCabinet::readCones (CloseMic& mic, const Dsp::Ramps& ramps) noexce
                 zone.oddNearWeight[k] += ramps.gain * (zone.targetOddNearWeight[k] - zone.oddNearWeight[k]);
 
                 const auto read = motor.readZone (z, zone.delaySamples[k]);
-                heard += read.velocity * zone.weight[k] + read.displacement * zone.nearWeight[k]
+                heard += (zone.patchwise ? read.velocity - (1.0f - Motor::Zones::coherentShare) * read.high : read.velocity) * zone.weight[k] + read.displacement * zone.nearWeight[k]
                        + read.oddVelocity * zone.oddWeight[k] + read.oddDisplacement * zone.oddNearWeight[k];
             }
+
+            // Above breakup, patch by patch: one read, at the distance the zone's power comes from.
+            zone.highGain += ramps.gain * (zone.targetHighGain - zone.highGain);
+            zone.highDelay += ramps.delay * (zone.targetHighDelay - zone.highDelay);
+            heard += motor.readZone (z, zone.highDelay).highPressure * zone.highGain;
 
             zone.lpCoefficient += ramps.gain * (zone.targetLp - zone.lpCoefficient);
             zone.lpState += zone.lpCoefficient * (heard - zone.lpState);

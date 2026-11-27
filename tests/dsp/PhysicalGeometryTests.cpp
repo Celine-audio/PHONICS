@@ -352,7 +352,10 @@ TEST_CASE ("Physics: a capsule over one flank of a cone hears that flank's modes
 
     INFO ("between the flanks: " << flanks.first << " dB over 2.5 to 5 kHz, " << flanks.second
           << " dB at most in a sixth of an octave; on the turning line " << line.first << " and " << line.second << " dB");
-    CHECK (flanks.first > 0.5);
+    // Over the whole band the flanks differ by a quarter of a decibel: above breakup half of each
+    // ring's motion goes patch by patch, which both flanks hear alike (`Motor::Zones::coherentShare`).
+    // In a sixth of an octave they still differ by several.
+    CHECK (flanks.first > 0.15);
     CHECK (flanks.second > 1.5);
     CHECK (line.second < 0.25);
 }

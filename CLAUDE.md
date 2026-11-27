@@ -390,6 +390,23 @@ profiler with extra steps, and the reason to have it is gone.
      speaker's own orientation (Simpson over the arc, both halves): their own pressure and near-field
      weights, on the ring's second pair.
 
+   **Above breakup, the rings move half in step and half patch by patch** (`Motor::Zones::incoherenceCorner`,
+   `coherentShare`). A paper cone above its first breakup carries bending waves, and patches a few
+   centimetres apart move on their own; their sound adds in power, not in step. The far field -- the
+   published curve -- is unchanged by that, which means each patch moves harder than a ring moving as
+   one would, and a capsule close to the cone hears the patch under it at that strength. Summed in
+   power the pressure is `rho a / 2 pi * sqrt(A * integral of dA / R^2)` over a zone of area A, whatever
+   the patches' size, and `A / R` -- the zone moving as one -- from far off. Each ring's motion above
+   breakup (`ZoneRead::high`, `highPressure`, high-passed in the motor) is therefore split: half its
+   amplitude in the Rayleigh integral as before, the rest one read at the distance its power comes
+   from (`ZoneTap::highGain`, `highDelay`); the cap, a stiff dome, moves as one. Before, the rings
+   moved as one all the way up, so close to the cone the far side of a ring cancelled its near side
+   and an SM57 at the grille off the cap lost 10 to 15 dB of its 3 to 6 kHz against real cabinets
+   (Fractal's DynaCabs); the share was chosen against them, the top's error, position by position over
+   the Rectifier, the Class A and the SVT at the grille and 13 cm off, going from 7.3 dB RMS to 5.2
+   (`[.reference]`, "top off by"). The Class A at 13 cm off was right before and is now a few decibels
+   too bright off the cap: the one case it worsens. An ESTIMATE, half.
+
    **No two speakers are the same** (`Physics::coneSpread`, one entry per place in the cabinet):
    each has its sensitivity (half a decibel of spread), three peaks or dips of a decibel or two over a
    third of an octave in its breakup region, each at its own share of the breakup (`features`), and
@@ -900,8 +917,8 @@ All four are scaled by the speaker's `ratedPowerW`, so a 15 W Blue is cooked at 
 G12K takes cleanly. The top of the range is high because a mix's level is not an amplifier's:
 -18 dBFS of guitar at nought is a watt or two in a coil, and a 60 W twelve reaches its rating
 around +24. Measured at +30 with -18 dBFS of noise, a Vintage 30 sags about 1.6 dB over eight
-seconds and a Blue about 2.3; a -6 dBFS tone at 1 kHz is 0.17% distortion at nought, 0.7% at +12
-and 2.7% at +24.
+seconds and a Blue about 2.3; a -6 dBFS tone at 1 kHz is 0.15% distortion at nought, 0.6% at +12
+and 2.4% at +24.
 The heating, the inductance and the limits are ESTIMATES, the usual figures for a guitar speaker,
 and say so where they are set (`Motor::build`, `Motor.h`).
 
@@ -1093,7 +1110,9 @@ cones and the modes are most. Four close mics on a 4x12 are still about 4% of a 
 The cone's fine structure (sixteen narrow resonances in the motor) and each speaker's three
 features (2026-11-27, the same session with and without): one mic on a 4x12 from 199 to 233 µs,
 four mics from 447 to 484, the 1x12 from 168 to 193, the 8x10 from 268 to 301 -- about 15%, nearly
-all of it in the motor, which runs once a size.
+all of it in the motor, which runs once a size. The rings heard patch by patch above breakup (one
+more read a zone, a cone and a microphone, and two more floats a frame) took them, in the same
+session, from 233 to 259 µs, 484 to 537, 193 to 209 and 301 to 333 -- about 10%.
 
 A room with a pair of room microphones (`physRoomMicMode` set to Pair) costs about 30% more
 than the same room in Mono. That is measured on 2026-11-25 and it is relative only: it is a
@@ -1143,10 +1162,11 @@ per-cone correction to the shared motion); each speaker's own resonance and stif
 in `Physics::coneSpread` is in what each cone is heard to radiate, not in its motion, for the same
 reason); the slant's effect on the box's standing waves (the modes are a straight box's); the box's
 standing waves above its 32nd, and any lining; the panels past their first mode, the top and the
-back, and the wood driven through the frame by the motor rather than through the air; **the cone's motion above breakup as uneven across a ring**: each zone moves as one, so close up the
-far side of a ring cancels its near side at the top, and a capsule off the cap at the grille hears
-the 3 to 6 kHz region about 10 dB under its middle where a real cone's, moving patch by patch, gives
-it about the same (`[.reference]`'s "top" column; at 13 cm the two agree); the floor
+back, and the wood driven through the frame by the motor rather than through the air; the cone's motion above breakup as anything finer than half in step and half patch by patch (a
+coherence that changes with frequency and with distance would close the Class A at 13 cm, which the
+one share leaves a few decibels bright); the box's sound passing through the paper cone to the
+microphone, which real cabinets' roughness under 2 kHz suggests and which the cone's four lowest fine
+resonances stand in for; the floor
 the cabinet stands on, which the room's image sources reflect but nothing couples to; the box as an
 obstacle leaning back with the tilt (it shades as though upright), and in the way of a reflection
 anywhere but its first leg and its last; the grille
