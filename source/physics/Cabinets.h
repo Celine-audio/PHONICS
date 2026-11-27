@@ -140,6 +140,7 @@ namespace Physics
     inline constexpr const DriverSpec& c12k = speakers[6];
     inline constexpr const DriverSpec& legendB102 = tens[0];
     inline constexpr const DriverSpec& legendBP102 = tens[1];
+    inline constexpr const DriverSpec& legendB810 = tens[2];
 
     inline constexpr std::array<CabinetSpec, 17> cabinets
     {{
@@ -276,9 +277,10 @@ namespace Physics
 
         // Ampeg SVT-810E. PUBLISHED: 26 W x 48 H x 16 D in (retailers), 15 mm poplar ply, eight
         // custom Eminence tens, sealed -- "each pair of 10" drivers sealed in its own chamber", which
-        // gives each cone an eighth of the box, as the model shares one chamber among its cones. The
-        // Legend BP102 is Eminence's named replacement for these drivers. DERIVED: 282 L.
-        { .name = "US SV", .description = "8x10 sealed", .driverCount = 8, .driver = &legendBP102, .positions = svtEight.data(),
+        // gives each cone an eighth of the box, as the model shares one chamber among its cones --
+        // 58 Hz-5 kHz within 3 dB, 2 in coils (the manual). 4 ohms, or two halves of 8: eight 32 ohm
+        // tens in parallel, which Eminence's Legend B810 is, sold as the 8x10's replacement. DERIVED: 282 L.
+        { .name = "US SV", .description = "8x10 sealed", .driverCount = 8, .driver = &legendB810, .positions = svtEight.data(),
           .baffleWidthM = 0.66f, .baffleHeightM = 1.219f, .depthM = 0.406f, .boxVolumeLitres = 281.7f,
           .grilleDepthM = 0.022f, .material = poplar15, .inspiredBy = "Ampeg SVT-810E" }
     }};

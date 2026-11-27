@@ -736,8 +736,9 @@ back (`backOff`: the combos come open). A host moving `physCabinet` on its own c
 box. `Physics::Preset` names the table's indices for code and tests.
 
 What could not be found is an estimate and says so: the Marshall DBS drivers were custom and
-unnamed (the Legend B15 and B102 stand in), as are Ampeg's (Eminence names the Legend BP102 as
-the 810E's replacement) and Markbass's B&C fifteen; no maker publishes a slant's angle (12°, except
+unnamed (the Legend B15 and B102 stand in), as are Ampeg's and Markbass's B&C fifteen (the 810E
+takes Eminence's Legend B810, the 32 ohm ten Eminence sells as an 8x10's replacement, which its
+wiring and Ampeg's 5 kHz and 2 in coils say it is; the 410HLF and 610HLF the darker BP102); no maker publishes a slant's angle (12°, except
 Zilla's, derived from its published top depth), a port's bore, or most tunings; the 7115's size is
 the DBS 1x15 of the earlier handbook. Horns and tweeters are not modelled.
 
@@ -763,7 +764,7 @@ starts from the preset if the builder holds nothing of your own. A changed dimen
 replaces the preset's measured volume with `internalLitres` of the new box (18 mm walls).
 
 Which speaker a size is: the twelve takes `physSpeaker` (seven models), the ten `physSpeaker10`
-(two); the 8" and the 15" have one model each. Every one is a real speaker. **The model belongs to the size, not to a cone**: every cone of a size is
+(three); the 8" and the 15" have one model each. Every one is a real speaker. **The model belongs to the size, not to a cone**: every cone of a size is
 the one driver the model integrates once, so picking a model in the driver list's speaker menu
 changes every speaker of that size; picking
 one of another size makes that row that size, where it fits, and that size's model the one picked. An edit in the driver list that the
@@ -779,7 +780,7 @@ dashed there and moved in the list.
 **Every driver and microphone says where its numbers come from**, in the table itself:
 PUBLISHED (the maker's datasheet or page, as printed), DERIVED, CURVE (read off the maker's
 response curve) or ESTIMATE. The Jensens (C8R, C12N, C12K) and the Eminences (Legend B102,
-BP102, B15) are full published Thiele-Small sets; Celestion publishes only Fs, Re and sensitivity
+BP102, B810, B15) are full published Thiele-Small sets; Celestion publishes only Fs, Re and sensitivity
 (the Vintage 30, Greenback, Creamback, G12K-100 and the Blue), so the rest of those are estimates
 and say so. The
 sources and what was found are in RESEARCH.md, "Data sources". A figure changed from an estimate to
@@ -955,7 +956,8 @@ against solid state, a valve amp at 100% gives a 4x12 of Vintage 30s 4.9 dB more
 3.2 dB more at 5 kHz, the midrange within half a decibel ("a valve amp's output impedance lets the
 speaker's own curve through"). The resonance's extra current is extra excursion, so a valve amp's
 low end also compresses and sags sooner with the drive, as a real one's does. The nominal
-impedance is the 4, 8 or 16 ohms `Re` implies (`Physics::nominalOhms`). Several speakers wired to
+impedance is the 4, 8, 16 or 32 ohms `Re` implies (`Physics::nominalOhms`); the plot's axis is an
+eighth of it to sixteen times, so a 32 ohm ten's 445 ohm resonance is drawn whole. Several speakers wired to
 one amp share it in proportion, so each coil sees the same share of its own impedance. Walked, not
 a rebuild: the motion carries on.
 
@@ -980,7 +982,9 @@ Class-A 2x12, a Recto 4x12 straight and slanted and an SV 8x10, in `speaker_impe
 the log of the ohms from 20 Hz to 10 kHz, the bottom octaves weighted double). Three numbers
 each, not a curve: what the page draws and the model plays is still the speaker in its box. The
 fits and what they reach are written beside the table. The UK Combo's needs no move of the
-resonance at all: the open back's hole puts it at 70 Hz on its own. Changing a slider makes the menu
+resonance at all: the open back's hole puts it at 70 Hz on its own. The US SV's was refitted for the
+8x10's 32 ohm B810s on the three figures its first fit recorded, the curves no longer being beside
+the project, and its peak stops at PEAK's floor, 144 ohms against 124. Changing a slider makes the menu
 read CUSTOM; choosing a cabinet does not choose a curve.
 
 ### Level, and why the microphone does not change it

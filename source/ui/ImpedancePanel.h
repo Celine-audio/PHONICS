@@ -56,8 +56,8 @@ public:
     static constexpr int columnWidth = labelWidth + fieldWidth;
     static constexpr int controlsWidth = 2 * columnWidth + Ui::Space::gutter;
 
-    /** The ohms the plot spans, on a log axis. */
-    static constexpr float lowestOhms = 1.0f, highestOhms = 128.0f;
+    /** The ohms the plot spans, on a log axis, as shares of the speaker's nominal impedance. */
+    static constexpr float lowestShare = 0.125f, highestShare = 16.0f;
 
     /** What is drawn, for the tests: the speaker's and the amp's impedance in ohms, at
         `frequencies()`; where the speaker's peaks, and the nominal impedance. */

@@ -170,7 +170,8 @@ with what is).
 | American | Jensen C12N, 8 ohm | Full Thiele-Small set: Fs 113 Hz, Re 6.05 ohm, Le 0.9 mH, Qms 7.52, Qes 1.25, Qts 1.02, Mms 29.9 g, Cms 66 µm/N, Sd 490.9 cm², Vas 22.6 L, Bl 10.46 Tm, Xmax ±1 mm, 97.7 dB | [jensentone.com/vintage-ceramic/c12n](https://www.jensentone.com/vintage-ceramic/c12n) |
 | Blue | Celestion Blue (the Alnico Blue, T.530, in the Vox AC30), 8 ohm | Fs 75 Hz, Re 6.4 ohm, 100 dB, 75 Hz-5 kHz, 15 W | [celestion.com/product/celestion-blue](https://celestion.com/product/celestion-blue/) |
 | Blackface | Jensen C12K, 8 ohm (Fender '65 Deluxe and Twin Reverb reissues) | Full set: Fs 115 Hz, Re 6.75 ohm, Le 0.84 mH, Qms 16.4, Qes 0.90, Qts 0.82, Mms 33.4 g, Cms 57 µm/N, Sd 490.9 cm², Vas 19.6 L, Bl 13.7 Tm, Xmax ±1 mm, 99 dB | [jensentone.com/vintage-ceramic/c12k](https://www.jensentone.com/vintage-ceramic/c12k) |
-| Deep 10 | Eminence Legend BP102, 8 ohm | Full set: Fs 35 Hz, Re 5.59 ohm, Le 0.83 mH, Qms 5.36, Qes 0.47, Qts 0.43, Vas 91.2 L, Cms 0.54 mm/N, Bl 10 Tm, Mms 38 g, Xmax 6.2 mm, Sd 334.5 cm², 91.8 dB, 40 Hz-2 kHz. Eminence names it the direct replacement for the Ampeg SVT-810E's drivers | Eminence datasheet `LEGEND_BP102-8.pdf` (toutlehautparleur.com) |
+| Deep 10 | Eminence Legend BP102, 8 ohm | Full set: Fs 35 Hz, Re 5.59 ohm, Le 0.83 mH, Qms 5.36, Qes 0.47, Qts 0.43, Vas 91.2 L, Cms 0.54 mm/N, Bl 10 Tm, Mms 38 g, Xmax 6.2 mm, Sd 334.5 cm², 91.8 dB, 40 Hz-2 kHz, response curve (a peak at 1.6 kHz, 17 dB down by 3 kHz). A retailer, not Eminence, calls it the SVT-810E's replacement; at 8 ohm and that dark it is not what an 810E is built from | Eminence datasheet `LEGEND_BP102-8.pdf` (toutlehautparleur.com); [eminence.com/products/legend_bp102](https://eminence.com/products/legend_bp102) |
+| Classic 10 | Eminence Legend B810, 32 ohm | Full set: Fs 52 Hz, Re 27.5 ohm, Le 2.72 mH, Qms 13.91, Qes 0.68, Qts 0.65, Vas 66.4 L, Cms 0.39 mm/N, Bl 17.7 Tm, Mms 24 g, Xmax 4.7 mm, Sd 350.1 cm², 92.7 dB, 49 Hz-5.1 kHz, 150 W, 2 in coil, response curve. Sold as "a perfect replacement for your 8x10 cabinet": the SVT-810E is 4 ohm or two halves of 8, eight 32 ohm tens in parallel, 58 Hz-5 kHz and 2 in coils by Ampeg's manual | [eminence.com/products/legend_b810](https://eminence.com/products/legend_b810), read 2026-11-27 |
 | Vintage 8 | Jensen C8R, 8 ohm | Full set: Fs 126 Hz, Re 6.73 ohm, Le 0.43 mH, Qms 10.29, Qes 2.18, Qts 1.8, Mms 9 g, Cms 176 µm/N, Sd 213.8 cm², Vas 11.4 L, Bl 4.7 Tm, Xmax ±1 mm, 93 dB | [jensentone.com/vintage-ceramic/c8r](https://www.jensentone.com/vintage-ceramic/c8r) |
 | Bass 10 | Eminence Legend B102, 8 ohm | Full set (rev. 2005 sheet): Fs 48 Hz, Re 6.89 ohm, Le 0.67 mH, Qms 5.31, Qes 0.42, Qts 0.39, Vas 65 L, Cms 0.40 mm/N, Bl 11.8 Tm, Mms 28 g, Xmax 3.0 mm, Sd 344.9 cm², 93 dB, 44 Hz-4 kHz, response curve | Eminence datasheet `LEGEND_B102-8.pdf` (as hosted by retailers; the eminence.com URLs tried returned 404) |
 | Bass 15 | Eminence Legend B15, 8 ohm | Full set (form 96180): Fs 40 Hz, Re 6.55 ohm, Le 0.51 mH, Qes 0.47, Qms 11.44, Qts 0.45, Vas 215.1 L, Cms 0.21 mm/N, Bl 16.2 Tm, Mms 74 g, Sd 856.34 cm², 102 dB, 48 Hz-4 kHz, Xmax printed as 0.3 mm, response curve | [pispeakers.com/Components/LegendB15.pdf](https://pispeakers.com/Components/LegendB15.pdf) |
@@ -178,7 +179,10 @@ with what is).
 What is not published, and so is an estimate: the Celestions' Mms, Qts, Le, Bl and Xmax (Celestion
 prints only Fs, Re and sensitivity on its pages); every speaker's breakup
 frequency, breakup Q and top roll-off, except where they are read off a printed curve (the
-Vintage 30, the B102 and the B15). The B15's printed Xmax of 0.3 mm is taken as 3 mm, which is what
+Vintage 30, the B102, the B810 and the B15). The B810's were fitted to Eminence's plot by running
+the motor alone into the far field (its breakup at 2.5 kHz, Q 5, the presence 7 dB, the roll-off
+4.8 kHz, the surround's dip at 1.95 kHz and the cap's notch at 6.8 kHz): within 2.9 dB RMS of the
+plot from 1.5 to 7 kHz, most of the rest the cone's fine structure, which is the model's own. The B15's printed Xmax of 0.3 mm is taken as 3 mm, which is what
 the B102 prints on the same series' sheet: at 0.3 mm the model would compress at a whisper. The
 older B102 sheet (form 96167) prints a different set (Re 5.66, Qts 0.23, Bl 13.76); the newer one
 is used.
@@ -206,7 +210,7 @@ slant's wedge, and for a combo an estimated chassis.
 | 4x10 Brit DBS | Marshall DBS 7410 | 698 × 698 × 380 mm, 800 W, 4 ohm, ported, horn | driver (Legend B102), tuning 50 Hz, two 9 cm ports | Marshall DBS 7400 handbook |
 | 4x10 US SV | Ampeg SVT-410HLF | 24 × 30 × 19 in (retailers), 15 mm poplar ply, four Eminence tens + horn, 3-hole front port, 500 W | driver (Legend BP102), tuning 45 Hz, ports 8 cm | Ampeg Classic Series chart, Sweetwater, GAK |
 | 6x10 US SV | Ampeg SVT-610HLF | 24 × 40 × 16 in (retailers), 15 mm poplar, six tens + horn, 3-hole front port, 53 Hz-18 kHz ±3 dB | driver, tuning 50 Hz, ports 8 cm | Ampeg chart and manual |
-| 8x10 US SV | Ampeg SVT-810E | 26 × 48 × 16 in (retailers), 15 mm poplar, eight tens, sealed in pairs | driver (Legend BP102, Eminence's named replacement) | ampeg.com, Ampeg chart |
+| 8x10 US SV | Ampeg SVT-810E | 26 × 48 × 16 in (retailers), 15 mm poplar, eight tens, sealed in pairs | driver (Legend B810, Eminence's 32 ohm 8x10 replacement; 58 Hz-5 kHz and 2 in coils, the manual) | ampeg.com, the SVT-810E owner's manual, Ampeg chart |
 
 Horns and tweeters are not modelled. Cone places and port places are read from photographs.
 

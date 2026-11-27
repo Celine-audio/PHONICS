@@ -216,10 +216,20 @@ namespace Physics
 
         Eminence Legend BP102, 8 ohm, from its datasheet. PUBLISHED, all of it: Fs 35 Hz,
         Re 5.59 ohm, Le 0.83 mH, Qts 0.43 (Qms 5.36, Qes 0.47), Mms 38 g, Sd 334.5 cm2,
-        Bl 10 Tm, Xmax 6.2 mm, 91.8 dB, 40 Hz-2 kHz. Eminence names it the direct replacement for
-        the drivers in Ampeg's SVT-810E, whose own custom tens Ampeg does not publish. No whizzer:
-        its curve falls from 2 kHz, read as the roll-off. */
-    inline constexpr std::array<DriverSpec, 2> tens
+        Bl 10 Tm, Xmax 6.2 mm, 91.8 dB, 40 Hz-2 kHz. No whizzer: its curve peaks at 1.6 kHz and
+        falls from 2 kHz, 17 dB down by 3 kHz, read as the roll-off. A dark ten.
+
+        Eminence Legend B810, 32 ohm, from eminence.com (read 2026-11-27). PUBLISHED, all of it:
+        Fs 52 Hz, Re 27.5 ohm, Le 2.72 mH, Qts 0.65 (Qms 13.91, Qes 0.68), Mms 24 g, Cms 0.39 mm/N,
+        Sd 350.1 cm2, Bl 17.7 Tm, Xmax 4.7 mm, 92.7 dB, 49 Hz-5.1 kHz, 150 W, a 2 in coil, paper
+        cone, cloth surround. Its own figures agree: Fs from Mms and Cms is 52.0 Hz, Qes from Mms, Re
+        and Bl 0.69. Eminence sells it as "a perfect replacement for your 8x10 cabinet": an SVT-810E
+        is 4 ohms, or two halves of 8, which is eight 32 ohm tens in parallel, and Ampeg gives the
+        cabinet 58 Hz-5 kHz within 3 dB and a 2 in coil, which this is and the BP102 is not.
+        CURVE, read off Eminence's plot: flat from 150 Hz to 1.5 kHz, a dip of 4 dB at 2 kHz (the
+        surround's), the first breakup a sharp peak at 2.5 kHz, 6 dB over the midrange, a plateau to
+        5 kHz and a cliff from 5.6 kHz, 23 dB down by 7 kHz (the roll-off and the cap's notch). */
+    inline constexpr std::array<DriverSpec, 3> tens
     {{
         { "Bass 10", 0.254f, 0.03449f,
           0.028f, 48.0f, 0.39f, 6.89f, 0.00067f, 11.8f, 0.0030f,
@@ -227,7 +237,12 @@ namespace Physics
 
         { "Deep 10", 0.254f, 0.03345f,
           0.038f, 35.0f, 0.43f, 5.59f, 0.00083f, 10.0f, 0.0062f,
-          1500.0f, 2.6f, 2800.0f, 91.8f, "Legend BP102", 1.0f, 200.0f }
+          1500.0f, 2.6f, 2800.0f, 91.8f, "Legend BP102", 1.0f, 200.0f },
+
+        { "Classic 10", 0.254f, 0.03501f,
+          0.024f, 52.0f, 0.65f, 27.5f, 0.00272f, 17.7f, 0.0047f,
+          2500.0f, 5.0f, 4800.0f, 92.7f, "Legend B810", 7.0f, 150.0f,
+          1950.0f, -8.0f, 6500.0f, -20.0f }
     }};
 
     inline constexpr int numTens = (int) tens.size();

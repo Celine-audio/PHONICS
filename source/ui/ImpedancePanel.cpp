@@ -240,16 +240,21 @@ void ImpedancePanel::paint (juce::Graphics& g)
     FrequencyPlot::drawGround (g, area);
     const auto plot = FrequencyPlot::plotIn (area);
 
-    const auto toY = [plot] (float ohms)
+    // The axis follows the speaker's nominal impedance, an eighth of it to sixteen times: a 32 ohm
+    // ten's resonance stands at several hundred ohms, and an 8 ohm twelve's under a hundred.
+    const auto lowest = nominal * lowestShare, highest = nominal * highestShare;
+
+    const auto toY = [plot, lowest, highest] (float ohms)
     {
-        const auto shown = juce::jlimit (lowestOhms, highestOhms, ohms);
-        return plot.getBottom() - plot.getHeight() * std::log (shown / lowestOhms) / std::log (highestOhms / lowestOhms);
+        const auto shown = juce::jlimit (lowest, highest, ohms);
+        return plot.getBottom() - plot.getHeight() * std::log (shown / lowest) / std::log (highest / lowest);
     };
 
     // A line every octave, named every other one: an octave is only a dozen pixels tall here.
-    for (const auto ohms : { 2.0f, 4.0f, 8.0f, 16.0f, 32.0f, 64.0f })
+    for (const auto share : { 0.25f, 0.5f, 1.0f, 2.0f, 4.0f, 8.0f })
     {
-        const auto named = juce::exactlyEqual (ohms, 2.0f) || juce::exactlyEqual (ohms, 8.0f) || juce::exactlyEqual (ohms, 32.0f);
+        const auto ohms = nominal * share;
+        const auto named = juce::exactlyEqual (share, 0.25f) || juce::exactlyEqual (share, 1.0f) || juce::exactlyEqual (share, 4.0f);
         FrequencyPlot::drawLevel (g, plot, toY (ohms), named ? juce::String ((int) ohms) + juce::String::fromUTF8 (" \xce\xa9") : juce::String());
     }
 

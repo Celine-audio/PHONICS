@@ -112,6 +112,7 @@ TEST_CASE ("Reference: as rough as a real cabinet close up", "[.reference]")
                 s.material = spec.material;
                 s.openBack = spec.backOff;
                 s.speaker = Physics::modelIndexOf (*spec.driver);
+                s.speaker10 = Physics::modelIndexOf (*spec.driver);
                 s.roomMix = 0.0f;
                 const auto layout = Physics::layoutFor (preset);
                 s.mics[0].model = 0;

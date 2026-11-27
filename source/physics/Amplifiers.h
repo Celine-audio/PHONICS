@@ -79,8 +79,8 @@ namespace Physics
         return -1;
     }
 
-    /** The speaker's nominal impedance, ohms, from its resistance: the 4, 8 or 16 it is sold as. */
-    inline float nominalOhms (float re) noexcept { return re < 5.0f ? 4.0f : (re < 11.0f ? 8.0f : 16.0f); }
+    /** The speaker's nominal impedance, ohms, from its resistance: the 4, 8, 16 or 32 it is sold as. */
+    inline float nominalOhms (float re) noexcept { return re < 5.0f ? 4.0f : (re < 11.0f ? 8.0f : (re < 22.0f ? 16.0f : 32.0f)); }
 
     /** The amplifier's output impedance at `hz`, ohms, against a speaker of `nominal` ohms: the
         same three terms the motor solves with. */
@@ -149,13 +149,16 @@ namespace Physics
     //   US Trad        97 -> 87 Hz, 43 -> 39 ohms; 20 -> 31 ohms at 10 kHz.
     //   US Trad Slant  102 -> 127 Hz, 42 -> 24 ohms; the top as it was. A known slant's curve is
     //                  lower and higher than a straight one's, which the box alone does not give.
-    //   US SV          66 -> 87 Hz, 66 -> 31 ohms; 21 -> 30 ohms at 10 kHz.
+    //   US SV          On its 32 ohm B810s, the known curve's 31 and 30 ohms on 8 being 124 and 120:
+    //                  89 -> 87 Hz, 494 -> 144 ohms (PEAK at its floor: the B810's suspension loses
+    //                  so little that a quarter of its losses' Q is as low as it goes); 73 -> 120
+    //                  ohms at 10 kHz.
     inline constexpr std::array<SpeakerCurveSpec, 5> speakerCurves {{
         { "Stock",         "The speaker as published", { 1.0f, 1.0f, 1.0f } },
         { "UK Combo",      "Vox AC30 2x12, open back", { 1.03f, 1.17f, 2.81f } },
         { "US Trad",       "Mesa Rectifier 4x12 straight", { 0.76f, 0.89f, 1.7f } },
         { "US Trad Slant", "Mesa Rectifier 4x12 slanted", { 1.42f, 0.47f, 0.96f } },
-        { "US SV",         "Ampeg SVT-810E 8x10", { 1.86f, 0.41f, 1.52f } }
+        { "US SV",         "Ampeg SVT-810E 8x10", { 0.94f, 0.25f, 1.79f } }
     }};
 
     inline constexpr int numSpeakerCurves = (int) speakerCurves.size();

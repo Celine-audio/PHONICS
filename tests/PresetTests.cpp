@@ -52,7 +52,7 @@ TEST_CASE ("Presets: choosing one sets its speakers, its board and its back", "[
 
     // The 8x10: its tens, poplar, closed -- and the twelve-inch model left where it was.
     plugin.applyCabinetPreset (Physics::Preset::usSv810);
-    CHECK_THAT (valueOf (plugin, ParamID::physSpeaker10), Catch::Matchers::WithinAbs (Physics::modelIndexOf (Physics::legendBP102), 1.0e-4));
+    CHECK_THAT (valueOf (plugin, ParamID::physSpeaker10), Catch::Matchers::WithinAbs (Physics::modelIndexOf (Physics::legendB810), 1.0e-4));
     CHECK_THAT (valueOf (plugin, ParamID::physSpeaker), Catch::Matchers::WithinAbs (Physics::modelIndexOf (Physics::alnicoBlue), 1.0e-4));
     CHECK_THAT (valueOf (plugin, ParamID::physMaterial), Catch::Matchers::WithinAbs (Physics::poplar15, 1.0e-4));
     CHECK (valueOf (plugin, ParamID::physBack) < 0.5f);
@@ -60,7 +60,7 @@ TEST_CASE ("Presets: choosing one sets its speakers, its board and its back", "[
     // And the model runs what was chosen.
     const auto settings = plugin.getPhysicsSettings();
     CHECK (settings.effectiveLayout().count == 8);
-    CHECK (&Physics::driverForSize (Physics::size10, settings.speaker, settings.speaker10) == &Physics::legendBP102);
+    CHECK (&Physics::driverForSize (Physics::size10, settings.speaker, settings.speaker10) == &Physics::legendB810);
 }
 
 TEST_CASE ("Presets: choosing one does not jump in level", "[presets][level]")
