@@ -65,9 +65,11 @@ namespace
         return stage.createComponentSnapshot (stage.getLocalBounds(), true, 1.0f);
     }
 
-    juce::File save (const juce::Image& image, const juce::String& path)
+    /** Writes a picture to the temp folder under `name`, and a copy to /tmp where that is
+        somewhere else (macOS; on Linux it is the temp folder, and Windows has none). */
+    juce::File save (const juce::Image& image, const juce::String& name)
     {
-        const juce::File file (path);
+        const auto file = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile (name);
         file.deleteFile();
 
         if (auto stream = file.createOutputStream())
@@ -75,6 +77,14 @@ namespace
             juce::PNGImageFormat format;
             format.writeImageToStream (image, *stream);
         }
+
+       #if ! JUCE_WINDOWS
+        if (const auto copy = juce::File ("/tmp").getChildFile (name); copy != file)
+        {
+            copy.deleteFile();
+            file.copyFileTo (copy);
+        }
+       #endif
 
         return file;
     }
@@ -146,7 +156,7 @@ TEST_CASE ("The stage is drawn in both views at the page's sizes, and saved for 
         stage.setMode (Stage::Mode::close, false);
 
         const auto close = snapshot (stage, width, 430);
-        const auto closeFile = save (close, "/tmp/phonics-stage-close" + suffix + ".png");
+        const auto closeFile = save (close, "phonics-stage-close" + suffix + ".png");
         REQUIRE (closeFile.getSize() > 0);
 
         // A three-times crop round each of the three microphones in the picture, one per family, for the
@@ -160,7 +170,7 @@ TEST_CASE ("The stage is drawn in both views at the page's sizes, and saved for 
                 auto crop = close.getClippedImage (area.getIntersection (close.getBounds()));
                 crop = crop.rescaled (crop.getWidth() * 3, crop.getHeight() * 3, juce::Graphics::highResamplingQuality);
 
-                const auto cropFile = save (crop, "/tmp/phonics-stage-close-crop" + (slot == 1 ? juce::String() : "-mic" + juce::String (slot + 1)) + ".png");
+                const auto cropFile = save (crop, "phonics-stage-close-crop" + (slot == 1 ? juce::String() : "-mic" + juce::String (slot + 1)) + ".png");
                 REQUIRE (cropFile.getSize() > 0);
             }
         }
@@ -172,7 +182,7 @@ TEST_CASE ("The stage is drawn in both views at the page's sizes, and saved for 
         stage.setState (room, layout, 1);
         stage.setMode (Stage::Mode::room, false);
 
-        const auto roomFile = save (snapshot (stage, width, 430), "/tmp/phonics-stage-room" + suffix + ".png");
+        const auto roomFile = save (snapshot (stage, width, 430), "phonics-stage-room" + suffix + ".png");
         REQUIRE (roomFile.getSize() > 0);
 
         if (width != 716)
@@ -184,7 +194,7 @@ TEST_CASE ("The stage is drawn in both views at the page's sizes, and saved for 
         treated.roomDamping = 0.85f;
         stage.setState (treated, layout, 1);
 
-        const auto tiltFile = save (snapshot (stage, width, 430), "/tmp/phonics-stage-room-tilt.png");
+        const auto tiltFile = save (snapshot (stage, width, 430), "phonics-stage-room-tilt.png");
         REQUIRE (tiltFile.getSize() > 0);
 
         // The close view turned round to the cabinet's side, as a right-drag leaves it.
@@ -200,7 +210,7 @@ TEST_CASE ("The stage is drawn in both views at the page's sizes, and saved for 
         stage.mouseDrag ({ source, to, right, 1.0f, 0.0f, 0.0f, 0.0f, 0.0f, &stage, &stage, now, from, now, 1, true });
         stage.mouseUp ({ source, to, right, 1.0f, 0.0f, 0.0f, 0.0f, 0.0f, &stage, &stage, now, from, now, 1, true });
 
-        const auto orbitFile = save (snapshot (stage, width, 430), "/tmp/phonics-stage-close-orbit.png");
+        const auto orbitFile = save (snapshot (stage, width, 430), "phonics-stage-close-orbit.png");
         REQUIRE (orbitFile.getSize() > 0);
 
         // Round the back, with the back taken off: the hole and the speakers' magnets through it.
@@ -215,7 +225,7 @@ TEST_CASE ("The stage is drawn in both views at the page's sizes, and saved for 
         stage.mouseDrag ({ source, round, right, 1.0f, 0.0f, 0.0f, 0.0f, 0.0f, &stage, &stage, now, start, now, 1, true });
         stage.mouseUp ({ source, round, right, 1.0f, 0.0f, 0.0f, 0.0f, 0.0f, &stage, &stage, now, start, now, 1, true });
 
-        const auto backFile = save (snapshot (stage, width, 430), "/tmp/phonics-stage-close-back.png");
+        const auto backFile = save (snapshot (stage, width, 430), "phonics-stage-close-back.png");
         REQUIRE (backFile.getSize() > 0);
 
         // Round the back of the front-ported 1x15, from lower down and with the back fully off: the
@@ -231,7 +241,7 @@ TEST_CASE ("The stage is drawn in both views at the page's sizes, and saved for 
         stage.mouseDrag ({ source, low, right, 1.0f, 0.0f, 0.0f, 0.0f, 0.0f, &stage, &stage, now, start, now, 1, true });
         stage.mouseUp ({ source, low, right, 1.0f, 0.0f, 0.0f, 0.0f, 0.0f, &stage, &stage, now, start, now, 1, true });
 
-        const auto portsFile = save (snapshot (stage, width, 430), "/tmp/phonics-stage-close-back-ports.png");
+        const auto portsFile = save (snapshot (stage, width, 430), "phonics-stage-close-back-ports.png");
         REQUIRE (portsFile.getSize() > 0);
     }
 }

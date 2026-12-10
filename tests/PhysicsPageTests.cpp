@@ -85,8 +85,9 @@ namespace
         juce::AudioProcessorEditor* editor = nullptr;
     };
 
-    /** Writes a picture to the temp folder under `name`, copies it to /tmp, and returns the
-        temp folder's copy. */
+    /** Writes a picture to the temp folder under `name`, copies it to /tmp where that is
+        somewhere else (macOS; on Linux it is the temp folder, and Windows has none), and
+        returns the temp folder's copy. */
     juce::File savePicture (const juce::Image& image, const juce::String& name)
     {
         const auto file = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile (name);
@@ -98,9 +99,13 @@ namespace
             format.writeImageToStream (image, *stream);
         }
 
-        const auto copy = juce::File ("/tmp").getChildFile (name);
-        copy.deleteFile();
-        file.copyFileTo (copy);
+       #if ! JUCE_WINDOWS
+        if (const auto copy = juce::File ("/tmp").getChildFile (name); copy != file)
+        {
+            copy.deleteFile();
+            file.copyFileTo (copy);
+        }
+       #endif
 
         return file;
     }
@@ -466,7 +471,7 @@ TEST_CASE ("The model chooser lists the microphones by family")
         }
     }
 
-    const auto file = juce::File ("/tmp/phonics-mic-menu.png");
+    const auto file = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("phonics-mic-menu.png");
     file.deleteFile();
 
     if (auto stream = std::unique_ptr<juce::FileOutputStream> (file.createOutputStream()))
