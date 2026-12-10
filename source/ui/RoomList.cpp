@@ -125,19 +125,19 @@ RoomList::RoomList()
         bind (*micY[i], yIDs[i], 100.0f, 0.0f, 100.0f, Physics::defaultRoomMics[i].y * 100.0f, 0, "%");
     }
 
-    drive.setTooltip ("How hard the speaker is driven, at the same level: the coil heats and the cone runs out of travel and flex.");
-    placement.setTooltip ("Corner, wall or center: where the cabinet stands. Moving it by hand makes it free.");
+    drive.setTooltip ("Level-matched speaker drive (coil heating and cone breakup)");
+    placement.setTooltip ("Cabinet placement preset (free when moved manually)");
     placement.onClick = [this] { showPlacementMenu(); };
     addAndMakeVisible (placement);
 
     mode.setOptions ({ "MONO", "PAIR" });
     mode.setStyle (false, 8.5f);
     mode.setTitle ("Room microphones");
-    mode.setTooltip ("One room microphone, or a spaced pair.");
+    mode.setTooltip ("Single room mic or spaced stereo pair");
     mode.onSelect = [this] (int index) { value (ParamID::physRoomMicMode, (float) index); };
     addAndMakeVisible (mode);
 
-    pattern.setTooltip ("The pattern both room microphones have");
+    pattern.setTooltip ("Polar pattern for room microphones");
     pattern.onClick = [this] { showPatternMenu(); };
     addAndMakeVisible (pattern);
 
@@ -225,8 +225,8 @@ void RoomList::setState (const PhysicalCabinet::Settings& next, const Figures& n
     // A mono output has no second channel for microphone B to be heard in: the room is one
     // microphone, and the choice is shown, held, with the reason under the pointer.
     mode.setLocked (nextFigures.monoOutput);
-    mode.setTooltip (nextFigures.monoOutput ? "The plugin is running mono: one room microphone."
-                                            : "One room microphone, or a spaced pair.");
+    mode.setTooltip (nextFigures.monoOutput ? "Locked to mono while plugin output is mono"
+                                            : "Single room mic or spaced stereo pair");
 
     // Microphone B is in the room only as a pair, so its places are dimmed while it is not.
     const auto pair = settings.roomMicMode == 1;

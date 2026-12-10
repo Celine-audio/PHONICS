@@ -12,8 +12,8 @@ namespace
 ExportPanel::ExportPanel()
 {
     what.setOptions ({ "CAB " + juce::String::fromUTF8 ("\xc2\xb7") + " MONO", "CAB + ROOM " + juce::String::fromUTF8 ("\xc2\xb7") + " STEREO" });
-    what.setOptionTooltips ({ "Every close microphone summed, no room: a cab IR",
-                              "The plugin's left and right, the room microphones and the tail baked in" });
+    what.setOptionTooltips ({ "Summed close microphones only (dry mono cab IR)",
+                              "Full stereo mix including room microphones and tail" });
     what.setStyle (false, 8.5f);
     what.setSelected (0);
     what.setTitle ("What to export");
@@ -23,7 +23,7 @@ ExportPanel::ExportPanel()
     // panel: without it, a click on CAB + ROOM changed nothing.
     what.onSelect = [this] (int index) { what.setSelected (index); };
 
-    exportButton.setTooltip ("Choose where to write the file");
+    exportButton.setTooltip ("Save impulse response as a WAV file");
     exportButton.onClick = [this]
     {
         const auto options = currentOptions();
@@ -36,13 +36,7 @@ ExportPanel::ExportPanel()
     cancelButton.onClick = [this] { close(); };
 
     for (auto* button : { &exportButton, &cancelButton })
-    {
-        button->setWantsKeyboardFocus (false);
-        button->setMouseClickGrabsKeyboardFocus (false);
         addAndMakeVisible (button);
-    }
-
-    exportButton.setColour (juce::TextButton::buttonColourId, Theme::accent());
 
     setSize (designWidth, designHeight);
 }
@@ -73,9 +67,11 @@ void ExportPanel::resized()
 
     row (what);
 
-    auto buttons = area.removeFromBottom (Space::row + Space::cell);
-    cancelButton.setBounds (buttons.removeFromLeft (96).reduced (0, Space::cell / 2));
-    exportButton.setBounds (buttons.removeFromRight (120).reduced (0, Space::cell / 2));
+    // At the foot's right, the one that does it rightmost, as every window's footer is.
+    auto buttons = area.removeFromBottom (Ui::WindowButton::height);
+    exportButton.setBounds (buttons.removeFromRight (exportButton.idealWidth()));
+    buttons.removeFromRight (6);
+    cancelButton.setBounds (buttons.removeFromRight (cancelButton.idealWidth()));
 }
 
 void ExportPanel::paint (juce::Graphics& g)

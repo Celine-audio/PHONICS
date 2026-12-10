@@ -48,65 +48,10 @@ set(COMPANY_NAME "Celine Audio")
 # Change me! Used for the MacOS bundle identifier (and signing)
 set(BUNDLE_ID "com.celineaudio.phonics")
 
-# Change me! Whether a standalone application is built alongside the plug-in
-# formats, and whether it asks for microphone access.
-#
-# The two go together more than they look like they do. macOS will not give an app
-# audio *input* without NSMicrophoneUsageDescription in its Info.plist -- and it does
-# not warn: there is no prompt, the device opens, and every input sample arrives as
-# silence. MICROPHONE_PERMISSION_ENABLED below is what puts that key there.
-#
-# So a standalone that processes live input needs both. One that only plays files
-# needs neither, and asking for a permission you never use is a thing people notice
-# and hold against you.
-#
-# PHONICS ships as a plug-in only. The standalone is a development tool: a window to
-# iterate the interface in without a host, so it is built by default in Debug and
-# never in a release (CI builds Release). It processes live input, so it asks for the
-# microphone. Override either way with -DPHONICS_STANDALONE=ON/OFF.
-if (CMAKE_BUILD_TYPE STREQUAL "Debug")
-    set(_standalone_default ON)
-else ()
-    set(_standalone_default OFF)
-endif ()
-
-option(PHONICS_STANDALONE "Build the standalone app, for testing the interface without a host" ${_standalone_default})
-
-set(BUILD_STANDALONE ${PHONICS_STANDALONE})
-set(NEEDS_MICROPHONE ${PHONICS_STANDALONE})
-
-# ASIO gives a Windows standalone low-latency input and output, and is the only way
-# most Windows users get either. It needs Steinberg's SDK, which is not vendored here
-# and cannot be: the licence is yours to accept, not this template's.
-#
-# Detected rather than assumed. Setting JUCE_ASIO=1 without the SDK does not degrade
-# gracefully -- juce_audio_devices includes <iasiodrv.h> and the Windows build simply
-# fails to compile. So the flag goes on only when the header is actually there, which
-# means everything builds for everyone and gains ASIO for whoever has it.
-#
-# Download the SDK from Steinberg, unpack it, and either set ASIO_SDK_DIR in your
-# environment or pass -DASIO_SDK_DIR=/path/to/asiosdk to CMake.
-set(WANT_ASIO FALSE)
-set(ASIO_SDK_DIR "$ENV{ASIO_SDK_DIR}" CACHE PATH "Unpacked Steinberg ASIO SDK")
-
-set(HAVE_ASIO FALSE)
-
-if (WANT_ASIO AND BUILD_STANDALONE AND WIN32)
-    if (ASIO_SDK_DIR AND EXISTS "${ASIO_SDK_DIR}/common/iasiodrv.h")
-        set(HAVE_ASIO TRUE)
-        message(STATUS "ASIO: enabled, SDK at ${ASIO_SDK_DIR}")
-    else ()
-        message(STATUS "ASIO: wanted but no SDK found -- set ASIO_SDK_DIR to enable. Building without it.")
-    endif ()
-endif ()
-
 # Change me! Set the plugin formats you want built
 # Valid choices: AAX Unity VST VST3 AU AUv3 LV2 Standalone
+# PHONICS is a plug-in only: no Standalone, so no ASIO and no microphone permission.
 set(FORMATS AAX AU VST3 LV2)
-
-if (BUILD_STANDALONE)
-    list(PREPEND FORMATS Standalone)
-endif ()
 
 # Force JUCE to work with sccache
 # instruct MSVC to embed debug info (/Z7) instead of emitting a .pdb
@@ -160,16 +105,14 @@ juce_add_plugin("${PROJECT_NAME}"
     VST3_CATEGORIES Fx Filter
     AAX_CATEGORY Harmonic
 
-    # Only meaningful for the standalone build; a plug-in gets its input from the
-    # host, which has already asked on its own behalf. The text is what macOS shows
-    # in the permission dialog, so it should say why rather than that.
-    MICROPHONE_PERMISSION_ENABLED ${NEEDS_MICROPHONE}
-    MICROPHONE_PERMISSION_TEXT "${PRODUCT_NAME} needs microphone access to process live audio input."
-
     # The name of your final executable
     # This is how it's listed in the DAW
     # This can be different from PROJECT_NAME and can have spaces!
     # You might want to use v${MAJOR_VERSION} here once you go to v2...
+    # Linux only: without curl, JUCE's Linux networking speaks plain http, and the
+    # update check is https.
+    NEEDS_CURL TRUE
+
     PRODUCT_NAME "${PRODUCT_NAME}")
 
 # This lets us use our code in both the JUCE targets and our Test target
@@ -229,15 +172,13 @@ target_compile_definitions(SharedCode
 
     # JUCE_WEB_BROWSER and JUCE_USE_CURL off by default
     JUCE_WEB_BROWSER=0  # If you set this to 1, add `NEEDS_WEB_BROWSER TRUE` to the `juce_add_plugin` call
-    JUCE_USE_CURL=0     # If you set this to 1, add `NEEDS_CURL TRUE` to the `juce_add_plugin` call
+    # Curl only on Linux, where the update check's https needs it (NEEDS_CURL above,
+    # and libcurl4-openssl-dev in the Linux CI). macOS and Windows use their own.
+    JUCE_USE_CURL=$<IF:$<PLATFORM_ID:Linux>,1,0>
     JUCE_VST3_CAN_REPLACE_VST2=0
 
     # Uncomment if you are paying for a an Indie/Pro license or releasing under GPLv3
     # JUCE_DISPLAY_SPLASH_SCREEN=0
-
-    # Windows standalone only. See the ASIO block above for why this is conditional
-    # rather than simply switched on.
-    $<$<BOOL:${HAVE_ASIO}>:JUCE_ASIO=1>
 
     # lets the app known if we're Debug or Release
     CMAKE_BUILD_TYPE="${CMAKE_BUILD_TYPE}"
@@ -266,8 +207,8 @@ target_link_libraries(SharedCode
     juce::juce_recommended_lto_flags
     juce::juce_recommended_warning_flags)
 
-if (HAVE_ASIO)
-    target_include_directories(SharedCode INTERFACE "${ASIO_SDK_DIR}/common")
+if (CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    target_link_libraries(SharedCode INTERFACE juce::pkgconfig_JUCE_CURL_LINUX_DEPS)
 endif ()
 
 # Link the JUCE plugin targets our SharedCode target

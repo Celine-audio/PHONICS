@@ -93,7 +93,7 @@ struct DriverList::Row
         bind (y, 60.0f, false);
 
         remove.setGlyph (juce::String::fromUTF8 ("\xc3\x97"));
-        remove.setTooltip ("Take this speaker out");
+        remove.setTooltip ("Remove this speaker");
         remove.onClick = [this]
         {
             // A cabinet keeps at least one speaker: a box with nothing in it is not a cabinet.
@@ -132,7 +132,7 @@ DriverList::DriverList()
             addChildComponent (c);
     }
 
-    add.setTooltip ("Put a speaker of the last row's size in the first free place on the baffle");
+    add.setTooltip ("Add a speaker matching the last row's size");
     add.onClick = [this] { addSpeaker(); };
     add.setWantsKeyboardFocus (false);
     add.setMouseClickGrabsKeyboardFocus (false);

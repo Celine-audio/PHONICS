@@ -3,7 +3,7 @@
 #include <Parameters.h>
 #include <PluginEditor.h>
 #include <PluginProcessor.h>
-#include <CelineUI/AboutPanel.h>
+#include <ui/Windows.h>
 #include <ui/PluginLookAndFeel.h>
 #include <CelineUI/Theme.h>
 
@@ -107,8 +107,9 @@ TEST_CASE ("No parameter ID is used twice", "[parameters]")
     // and its lean (four), the first microphone's level, polarity, switch and vertical aim (four), and
     // the three microphones that follow it, each with nine controls. Then the room microphones: one
     // or a pair, the pattern, and the two places (six). The ten-inch speaker's model (one), and the
-    // amplifier's output impedance, its resonance and its presence (three).
-    CHECK (seen.size() == 2 + 14 + 4 + 4 + 3 * 9 + 6 + 1 + 3 + 3);
+    // amplifier's output impedance, its resonance and its presence (three). The speaker's own
+    // impedance shape is not a parameter: it is the speaker as published.
+    CHECK (seen.size() == 2 + 14 + 4 + 4 + 3 * 9 + 6 + 1 + 3);
 }
 
 TEST_CASE ("Processing a block leaves the signal finite", "[audio]")
@@ -363,8 +364,7 @@ TEST_CASE ("The About window builds and names the product", "[ui]")
 {
     juce::ScopedJuceInitialiser_GUI gui;
 
-    AboutPanel panel;
-    panel.setSize (760, 640);
+    Ui::AboutPage panel;
 
     // The notice is the one thing a host user can reach, and the AGPL leans on it,
     // so an empty or unnamed one is a real failure rather than a cosmetic one.
@@ -388,17 +388,17 @@ TEST_CASE ("The About window draws its format marks at its own size", "[ui]")
     // the panel at exactly the size it gives itself.
     juce::ScopedJuceInitialiser_GUI gui;
 
-    AboutPanel panel;
+    Ui::AboutPage panel;
     REQUIRE (panel.getWidth() > 0);
 
     const auto image = panel.createComponentSnapshot (panel.getLocalBounds(), true, 1.0f);
-    const auto ground = Celine::Theme::chrome();
+    const auto ground = Celine::Theme::phPage();
 
-    // The footer's left half is where the marks go; the Close button is on the right.
+    // The marks stand along the foot of the left column, above the footer's row.
     int inkPixels = 0;
 
-    for (int y = panel.getHeight() - 90; y < panel.getHeight() - 14; ++y)
-        for (int x = 18; x < panel.getWidth() / 2; ++x)
+    for (int y = panel.getHeight() - 110; y < panel.getHeight() - 60; ++y)
+        for (int x = 30; x < 290; ++x)
             if (image.getPixelAt (x, y) != ground)
                 ++inkPixels;
 

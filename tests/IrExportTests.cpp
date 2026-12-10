@@ -152,13 +152,13 @@ TEST_CASE ("IR export: the panel's choices answer, and EXPORT hands them over", 
     // once never chose, so CAB + ROOM could be clicked and nothing changed.
     ExportPanel panel;
     std::vector<Ui::Segments*> rows;
-    juce::TextButton* exportButton = nullptr;
+    juce::Button* exportButton = nullptr;
 
     for (auto* child : panel.getChildren())
     {
         if (auto* row = dynamic_cast<Ui::Segments*> (child))
             rows.push_back (row);
-        else if (auto* button = dynamic_cast<juce::TextButton*> (child); button != nullptr && button->getButtonText().startsWith ("EXPORT"))
+        else if (auto* button = dynamic_cast<juce::Button*> (child); button != nullptr && button->getButtonText().startsWithIgnoreCase ("EXPORT"))
             exportButton = button;
     }
 

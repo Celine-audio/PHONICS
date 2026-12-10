@@ -334,7 +334,7 @@ int PhysicsPanel::mainSize (const Physics::CabinetLayout& layout)
 //==============================================================================
 void PhysicsPanel::buildCabinetControls()
 {
-    preset.setTooltip ("A saved cabinet to start from, or the one you built");
+    preset.setTooltip ("Select a cabinet preset or custom layout");
     preset.onClick = [this] { showPresetMenu(); };
     addAndMakeVisible (preset);
 
@@ -359,7 +359,6 @@ void PhysicsPanel::buildCabinetControls()
     impedance.onParameter = [this] (const char* id, float value) { setParameter (id, value); };
     impedance.onGesture = [this] (const char* id, bool begin) { setGesture (id, begin); };
     impedance.onAmplifier = [this] (int index) { processorRef.applyAmplifierPreset (index); };
-    impedance.onSpeakerCurve = [this] (int index) { processorRef.applySpeakerCurve (index); };
     addAndMakeVisible (impedance);
 }
 

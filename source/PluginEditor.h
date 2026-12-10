@@ -4,10 +4,9 @@
 #include "ui/Controls.h"
 #include "ui/PhysicsPanel.h"
 #include "ui/PluginLookAndFeel.h"
+#include "ui/Windows.h"
 
-#include <CelineUI/AboutPanel.h>
 #include <CelineUI/Theme.h>
-#include <CelineUI/ThemePanel.h>
 
 #include <memory>
 
@@ -49,6 +48,24 @@ private:
 
     void timerCallback() override;
     void showSettingsMenu();
+
+    // Update checks, the house's mechanism -- see UpdateCheck.h.
+
+    /** Asks once per machine whether to check for updates. Closing the question means no. */
+    void offerUpdateChecksOnFirstRun();
+
+    /** Starts this launch's check if the user said yes and it has not started already. */
+    void startUpdateCheckIfEnabled();
+
+    /** "A new version is available": Download, Remind me later, or turn checks off. */
+    void announceUpdate (const juce::String& version);
+
+    /** Whether this window has asked the first-run question yet; it is asked once a window is
+        on screen, which is not yet true in the constructor. */
+    bool updateQuestionChecked = false;
+
+    /** The question or notice on screen, so only one is ever up and it goes with the window. */
+    juce::Component::SafePointer<juce::DocumentWindow> openPrompt;
     void paintToolbar (juce::Graphics&);
 
     /** The artwork this window tints once rather than at every paint. */

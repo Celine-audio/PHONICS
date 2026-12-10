@@ -814,20 +814,4 @@ TEST_CASE ("The speaker's impedance at the page's foot, and the amp that drives 
     CHECK_THAT (panel.getAmplifierOhms()[middle] / panel.getNominalOhms(), Catch::Matchers::WithinAbs (2.0, 0.25));
 
     savePicture (page.render(), "phonics-page-impedance.png");
-
-    // Choosing a speaker curve sets the speaker's three controls, and the curve moves with them: the
-    // slant's resonance stands higher and lower than the stock speaker's (here in the straight box the page opens on).
-    const auto stockHz = panel.getPeakHz();
-    const auto stockPeak = *std::max_element (panel.getSpeakerOhms().begin(), panel.getSpeakerOhms().end());
-
-    page.plugin.applySpeakerCurve (3);
-    page.pump();
-
-    CHECK (Physics::speakerCurveIndexOf (page.plugin.getPhysicsSettings().speakerShape()) == 3);
-    const auto slantPeak = *std::max_element (panel.getSpeakerOhms().begin(), panel.getSpeakerOhms().end());
-    INFO ("stock " << stockHz << " Hz, " << stockPeak << " ohms; slant " << panel.getPeakHz() << " Hz, " << slantPeak << " ohms");
-    CHECK (panel.getPeakHz() > 1.2f * stockHz);
-    CHECK (slantPeak < 0.85f * stockPeak);
-
-    savePicture (page.render(), "phonics-page-impedance-curve.png");
 }

@@ -298,9 +298,6 @@ void PhysicalCabinet::settle() noexcept
     next.ampImpedance = approach (current.ampImpedance, target.ampImpedance);
     next.ampResonance = approach (current.ampResonance, target.ampResonance);
     next.ampPresence = approach (current.ampPresence, target.ampPresence);
-    next.speakerResonance = approach (current.speakerResonance, target.speakerResonance);
-    next.speakerPeak = approach (current.speakerPeak, target.speakerPeak);
-    next.speakerCoil = approach (current.speakerCoil, target.speakerCoil);
     next.roomMix = approach (current.roomMix, target.roomMix);
     next.roomSize = approach (current.roomSize, target.roomSize);
     next.roomDamping = approach (current.roomDamping, target.roomDamping);

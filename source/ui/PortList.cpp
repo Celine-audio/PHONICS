@@ -97,7 +97,7 @@ struct PortList::Row
         bind (y, -60.0f, 60.0f, &Physics::LayoutPort::y, true);
 
         remove.setGlyph (juce::String::fromUTF8 ("\xc3\x97"));
-        remove.setTooltip ("Take this port out");
+        remove.setTooltip ("Remove this port");
         remove.onClick = [this]
         {
             auto next = owner.layout;
@@ -132,7 +132,7 @@ PortList::PortList()
             addChildComponent (c);
     }
 
-    add.setTooltip ("Put a port in the first free place, tuned to the speaker's resonance or matching the last port");
+    add.setTooltip ("Add a port (tuned to Fs, or copies the last port)");
     add.onClick = [this] { addPort(); };
     add.setWantsKeyboardFocus (false);
     add.setMouseClickGrabsKeyboardFocus (false);

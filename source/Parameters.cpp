@@ -262,20 +262,6 @@ namespace Parameters
         layout.add (floatParam (ParamID::physAmpPresence, "Amp Presence",
                                 juce::NormalisableRange<float> { 0.0f, 2.0f, 0.01f }, 0.0f, percent));
 
-        // The speaker's impedance shape (`Physics::SpeakerShape`), each a ratio of its table's own:
-        // where its resonance sits, how tall it stands, how far its coil raises the top. Shown as
-        // percentages, the table's own figure in the middle of each knob's travel.
-        const auto ratio = [] (float low, float high)
-        {
-            juce::NormalisableRange<float> range { low, high, 0.01f };
-            range.setSkewForCentre (1.0f);
-            return range;
-        };
-
-        layout.add (floatParam (ParamID::physSpeakerResonance, "Speaker Resonance", ratio (0.5f, 2.0f), 1.0f, percent));
-        layout.add (floatParam (ParamID::physSpeakerPeak, "Speaker Resonance Peak", ratio (0.25f, 4.0f), 1.0f, percent));
-        layout.add (floatParam (ParamID::physSpeakerCoil, "Speaker Coil Inductance", ratio (0.25f, 4.0f), 1.0f, percent));
-
         layout.add (floatParam (ParamID::physRoomMix, "Room", proportionRange, 0.35f, proportion));
         layout.add (floatParam (ParamID::physRoomSize, "Room Size", proportionRange, 0.45f, proportion));
         layout.add (floatParam (ParamID::physRoomDamping, "Room Damping", proportionRange, 0.4f, proportion));

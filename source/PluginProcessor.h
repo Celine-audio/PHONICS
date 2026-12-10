@@ -112,10 +112,6 @@ public:
         calls it CUSTOM. */
     void applyAmplifierPreset (int index);
 
-    /** Message thread. Sets the speaker's three impedance-shape controls to the curve `index`
-        names in `Physics::speakerCurves`, as gestures; moved from there, the page calls it CUSTOM. */
-    void applySpeakerCurve (int index);
-
     /** Chooses a cabinet preset as the page does: the box, and with it what the cabinet it is drawn
         from comes with -- its speakers' model, its board and its back. A host moving the cabinet
         parameter alone changes only the box. */

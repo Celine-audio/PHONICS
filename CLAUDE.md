@@ -65,12 +65,6 @@ The command line needs `ninja` on `PATH` (`brew install ninja`). The cache may n
 CLion's bundled copy, but JUCE configures the VST3 manifest helper as a separate CMake
 run that only finds Ninja on `PATH`, so without it that step fails from a plain terminal.
 
-**A Debug build also makes a Standalone app**, for working on the interface without a
-host: `cmake-build-debug/PHONICS_artefacts/Debug/Standalone/PHONICS.app`. It is a
-development tool and never ships -- `PHONICS_STANDALONE` defaults on for Debug and off
-for every other build type, CI's Release included. Pass `-DPHONICS_STANDALONE=ON/OFF`
-to override; the option is cached, so a build folder keeps the answer it was first given.
-
 ## Where code goes
 
 | | |
@@ -517,10 +511,9 @@ both 122 px tall on one frequency axis (`FrequencyPlot.h`).
   resonance in the box the peak; dashed over it, the amplifier's output impedance
   (`Physics::amplifierImpedance`), so where the two are alike -- where the amp lets the speaker's
   curve through -- can be seen. A line of plain text names the speaker's nominal impedance and the
-  peak. On the right, two columns of controls, named SPEAKER and AMP in the heading's band.
-  SPEAKER is the curve's own shape (`Physics::SpeakerShape`, see "The speaker's shape"): CURVE (a menu
-  of `Physics::speakerCurves`, or CUSTOM once moved), FREQ, PEAK and COIL. AMP is the amp: MODEL (a
+  peak. On the right, one column of controls, named AMP in the heading's band: MODEL (a
   menu of `Physics::amplifiers`, or CUSTOM), Z OUT, RESONANCE and PRESENCE (see "The amplifier"). The
+  speaker's curve has no controls: it is the speaker's own (see "The speaker's shape"). The
   curve is computed on the message thread from the tables, not by running the model.
 
 The left half is a stage over an inspector, both 752 wide: the inspector is 148 px, the
@@ -626,6 +619,21 @@ and hovered state when it is hidden, and when the pointer leaves it with no butt
 ends at its release. None of them takes keyboard focus. The reason is the zoom: it hides the
 control under the pointer, and that control's mouse-up never arrives, so a press it kept
 would stay held. A new control on the page follows the same rules.
+
+**A number box is used as Ableton's are.** It is filled from the left up to its value -- from
+zero where the range runs either side of it, so a driver's or a microphone's X grows away from
+the middle -- in `phFill()`, drawn over the field's ground and under the number, at half
+strength when dimmed and lifted under the pointer. It is dragged up or down, shift for fine;
+**a right-click types a value**, **a double-click or alt-click puts back the default**. A typed
+value is opened over the field with the bare number selected; Return or a click anywhere else
+keeps it, Escape leaves the value alone. It is read as a number whatever unit follows it
+("-4.5", "+3 dB", "78cm"), rounded to the decimals the box shows and clamped to its range, as one
+gesture; text with no number in it is ignored. The click away is heard by `Ui::ClickAway`, a
+global mouse listener that lives as long as the typing does: since no control takes the keyboard
+focus, a text editor's own focus-lost never comes. Anything else that types into a `juce::Label`
+(`NumberField`) closes the same way. Tooltips say what a setting does, never how to drag it.
+`tests/NumberBoxTests.cpp` holds the typing. AURA's `Ui::ParameterBox` works the same way, and
+`phFill` is the same role in both, so a theme moves it in either.
 
 **Editable and information are drawn differently, everywhere on the page.** A value you can
 change is a field, a box with a rule round it (`NumberBox`, `Chooser`, `Segments`). A figure
@@ -963,29 +971,13 @@ a rebuild: the motion carries on.
 
 ### The speaker's shape
 
-**The impedance curve's shape is three of the speaker's own figures, scaled** (`Physics::SpeakerShape`,
-the SPEAKER column at the page's foot), each a ratio of its table's, 100% the speaker as published:
-**FREQ** (`physSpeakerResonance`, 50 to 200%) is the suspension's stiffness, as the resonance it
-gives -- the stiffness goes as its square; a new speaker's is high, a played-in one's lower. **PEAK**
-(`physSpeakerPeak`, 25 to 400%) is how tall the resonance stands, as the inverse of the suspension's
-own losses. **COIL** (`physSpeakerCoil`, 25 to 400%) scales the lossy inductance, all three of its
-parts, so its corner stays at a kilohertz and the top rises earlier or later. The motor runs on the
-same three (`Motor::setSpeakerShape`, walked like the amplifier, kept across a build), so the sound
-moves with the curve: FREQ at 150% takes 4.6 dB from a 4x12's 70 Hz through a valve amp and nothing
-from its 600 Hz; COIL at 250% takes 4.5 dB from its 6 kHz ("Speaker shape: the sound moves with the
-impedance curve"). At the defaults every motor constant is the table's, bit for bit.
-
-**CURVE chooses a fit** (`Physics::speakerCurves`): STOCK, and UK COMBO, US TRAD, US TRAD SLANT and US
-SV -- the three ratios that bring this model's impedance, in that cabinet with its own speakers,
-closest to the curve that cabinet is known to have (the Axe-Fx III cab block's load curves for a
-Class-A 2x12, a Recto 4x12 straight and slanted and an SV 8x10, in `speaker_impedance/`, fitted on
-the log of the ohms from 20 Hz to 10 kHz, the bottom octaves weighted double). Three numbers
-each, not a curve: what the page draws and the model plays is still the speaker in its box. The
-fits and what they reach are written beside the table. The UK Combo's needs no move of the
-resonance at all: the open back's hole puts it at 70 Hz on its own. The US SV's was refitted for the
-8x10's 32 ohm B810s on the three figures its first fit recorded, the curves no longer being beside
-the project, and its peak stops at PEAK's floor, 144 ohms against 124. Changing a slider makes the menu
-read CUSTOM; choosing a cabinet does not choose a curve.
+**The speaker's impedance curve is the speaker's own, and is not a setting.** The model keeps the
+mechanism -- `Physics::SpeakerShape`, three ratios of the table's resonance, its height and the
+coil's inductance, which the motor runs on (`Motor::setSpeakerShape`) and the plot draws with
+(`Physics::speakerImpedance`) -- but `CabinetSettings::speakerShape()` always gives the stock shape,
+the speaker as published, so every motor constant is the table's, bit for bit. There were FREQ, PEAK
+and COIL controls and a CURVE menu of fits to known cabinets; they were taken out so PHONICS stays
+faithful to what the speakers provide. The amp driving them is still set by the AMP column.
 
 ### Level, and why the microphone does not change it
 
@@ -1180,6 +1172,48 @@ rather than an oversight, and it is written down here so the next person does no
 they were forgotten. (The cabinet's own wood resonances were in this list until the panels were
 added; the two walls are modelled now, the rest of the box is not.)
 
+## Update checks
+
+The house's mechanism, as AURA and Céline carry it (`source/UpdateCheck.h`, the same file as
+AURA's). It asks GitHub's `releases/latest` for the repository in
+`ProductInfo::repositoryUrl` whether a newer PHONICS is out. **Off until the user says yes**:
+the first time a window is on screen they are asked once (`Ui::showPrompt`), closing the
+question is a no, and the settings menu has "Check for updates at launch". The answer is per
+machine, in `<company folder>/PHONICS.settings`. **One request per process, at most**, on a
+background thread with a 5 s timeout (on Linux through curl, `NEEDS_CURL`, and
+`libcurl4-openssl-dev` in the Linux CI), never retried. **Only a strictly newer version
+counts**, compared as numbers. Download opens the releases page. The tests never touch the
+network: a test editor is never on screen, so it never starts the check.
+
+## The windows
+
+**Every window the plugin opens is `source/ui/Windows.h/.cpp`**, the same two files in AURA
+and PHONICS, byte for byte: About, the theme editor, and every question or message
+(`Ui::showPrompt` -- the update question and notice, a failed export). Nothing opens
+`NativeMessageBox` or the kit's `AboutPanel` / `ThemePanel` any more; those draw the kit's
+look, not this one.
+
+- **One frame, `Ui::WindowPage`**: the toolbar's masthead (mark, hairline, name), then a
+  `phPage` page 10 px in, its section title in Inter Heavy spaced capitals with a plain-text
+  aside at the right (only the theme editor's UNSAVED CHANGES; no tagline, no theme name), the content, and a footer row of buttons
+  at the bottom right. A new window is a `WindowPage` that lays out its content and adds its
+  buttons; `Ui::openWindow` puts it in a self-deleting, non-blocking window with a native
+  title bar, its own `PluginLookAndFeel`, and a palette listener.
+- **Buttons are `Ui::WindowButton`**: spaced capitals on a square field, the primary a step
+  lighter (`phTrack`, ink text), the rest `phControl` with dimmed text. **Never the accent**:
+  that stays for what is selected or touched. The first button added is the primary and the
+  rightmost, and Return presses it. The export call-out uses the same buttons.
+- **Closing a window is a choice.** A prompt's `onChoice` gets -1 when it is closed, exactly
+  once; the theme editor asks Save / Discard / Cancel first when there are unsaved colours.
+- **Capitals go through `Ui::upper`**, not `toUpperCase`, which left "CéLINE".
+- `tests/PopupTests.cpp` renders each window to `window-*.png` in the temp folder and moves
+  every theme role to check no shipped colour is left on screen.
+
+**Meant to move into CelineUI.** The files depend only on `Style`, `Controls` and
+`PluginLookAndFeel`, themselves shared byte for byte; when the PHONICS look goes into the
+kit, these go with it and replace `AboutPanel` and `ThemePanel`. Until then, change them in
+both plugins at once.
+
 ## Theming
 
 Every colour is editable at runtime, from **Theme…** in the settings menu, and a theme
@@ -1201,8 +1235,9 @@ The shape of it, in four files:
   function-local static: a palette at namespace scope could be read by a look and feel
   constructed before it.
 - **`CelineUI/Theme.h`** — the accessors, each a lookup, each documented with what it is *for*.
-- **`CelineUI/ThemePanel.h/.cpp`** — the editor. Live: a colour changed there reaches the
-  window behind it on the next repaint, so there is no Apply to forget.
+- **`ThemePage`** in `source/ui/Windows.cpp` — the editor (the kit's `ThemePanel` is no longer
+  opened). Live: a colour changed there reaches the window behind it on the next repaint, so
+  there is no Apply to forget.
 
 **Renaming a role breaks every theme anybody has saved**, because the identifier is the
 key in the file. Adding one is free — an unknown key is ignored and a missing one keeps

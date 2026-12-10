@@ -81,14 +81,10 @@ struct CabinetSettings
 
     Physics::AmplifierShape amplifierShape() const noexcept { return { ampImpedance, ampResonance, ampPresence }; }
 
-    /** The speaker's impedance shape, as ratios of its table's own (`Physics::SpeakerShape`,
-        `Motor::setSpeakerShape`): its resonance, how tall the resonance stands, its coil's
-        inductance. Every speaker in the box takes the same. Continuous: walked. */
-    float speakerResonance = 1.0f;
-    float speakerPeak = 1.0f;
-    float speakerCoil = 1.0f;
-
-    Physics::SpeakerShape speakerShape() const noexcept { return { speakerResonance, speakerPeak, speakerCoil }; }
+    /** The speaker's impedance shape (`Physics::SpeakerShape`, `Motor::setSpeakerShape`): always the
+        speaker as its table publishes it. Not a setting -- the curve is the speaker's own, and the
+        model stays faithful to it; only the amp driving it can be changed. */
+    Physics::SpeakerShape speakerShape() const noexcept { return {}; }
 
     /** Which twelve-inch speaker is in the box, for the cabinets that take one. */
     int speaker = 0;
@@ -213,9 +209,6 @@ struct CabinetSettings
             && exactlyEqual (ampImpedance, other.ampImpedance)
             && exactlyEqual (ampResonance, other.ampResonance)
             && exactlyEqual (ampPresence, other.ampPresence)
-            && exactlyEqual (speakerResonance, other.speakerResonance)
-            && exactlyEqual (speakerPeak, other.speakerPeak)
-            && exactlyEqual (speakerCoil, other.speakerCoil)
             && speaker == other.speaker
             && speaker10 == other.speaker10
             && material == other.material

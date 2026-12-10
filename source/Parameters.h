@@ -38,9 +38,6 @@ namespace ParamID
     inline constexpr auto physAmpImpedance = "physAmpImpedance";
     inline constexpr auto physAmpResonance = "physAmpResonance";
     inline constexpr auto physAmpPresence = "physAmpPresence";
-    inline constexpr auto physSpeakerResonance = "physSpeakerResonance";
-    inline constexpr auto physSpeakerPeak = "physSpeakerPeak";
-    inline constexpr auto physSpeakerCoil = "physSpeakerCoil";
     inline constexpr auto physRoomMix = "physRoomMix";
     inline constexpr auto physRoomSize = "physRoomSize";
     inline constexpr auto physRoomDamping = "physRoomDamping";

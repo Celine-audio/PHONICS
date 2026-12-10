@@ -19,7 +19,9 @@
     its mouse-up, and a held control whose mouse-up never arrives (because it was hidden or moved
     under the pointer by the zoom) would stay lit until somebody clicked it again. So every control
     here clears its held and hovered state when it is hidden, disabled or left, and none of them
-    takes keyboard focus, which is the other way a control stays lit after it has been used.
+    takes keyboard focus, which is the other way a control stays lit after it has been used. The
+    one thing that does is the editor a right-click opens over a number box to type a value, and
+    because nothing round it takes the focus away, a `ClickAway` closes it on the next click.
 
     None of these owns a parameter's state. Choices and values are set from `refresh()` by the page
     and report an edit through a callback, so the page is the one place that writes to the processor.
@@ -89,10 +91,29 @@ namespace Ui
     };
 
     //==========================================================================
-    /** A number you drag, Ableton-style. Drag up to raise it and down to lower it; shift makes
-        the steps a tenth of the size; a double-click returns it to its default.
+    /** While it exists, calls `onAway` after any click outside `owner` -- the end of a typed
+        value. Clicking a control here takes no keyboard focus, so a text editor's own
+        focus-lost never comes, and a value being typed would stay open under the next click. */
+    struct ClickAway : juce::MouseListener
+    {
+        ClickAway (juce::Component& owner, std::function<void()> onAway);
+        ~ClickAway() override;
 
-        It is a field at rest: the box is what says the number can be changed. The field's rule
+        void mouseDown (const juce::MouseEvent&) override;
+
+    private:
+        juce::Component::SafePointer<juce::Component> owner;
+        std::function<void()> onAway;
+    };
+
+    //==========================================================================
+    /** A number you drag, Ableton-style. Drag up to raise it and down to lower it; shift makes
+        the steps a tenth of the size; a right-click types a value; a double-click or alt-click
+        returns it to its default.
+
+        It is a field at rest, filled from the left up to its value -- from zero where the range
+        runs either side of it -- in `phFill()`, as Ableton draws one: the box is what says the
+        number can be changed, the fill how far along it is. The field's rule
         turns to the accent while a drag holds it, and the drag is bracketed by `onGesture` so the
         host sees one gesture rather than one per pixel. A drag that is cut off -- the box is hidden
         under the pointer -- ends its gesture as it clears, rather than leaving the host waiting for
@@ -104,7 +125,7 @@ namespace Ui
         NumberBox();
         ~NumberBox() override;
 
-        /** The range the value is held to, the value a double-click returns to, the number of
+        /** The range the value is held to, the value a double- or alt-click returns to, the number of
             decimals shown and rounded to, and an upper-case unit written after it. */
         void setRange (float low, float high, float defaultValue, int decimals, const juce::String& unit = {});
 
@@ -127,12 +148,24 @@ namespace Ui
         void mouseDoubleClick (const juce::MouseEvent&) override;
         void visibilityChanged() override;
         void enablementChanged() override;
+        void resized() override;
+
+        /** Opens the field for a value to be typed, as a right-click does. Return or a click
+            anywhere else keeps what was typed, Escape what was there. */
+        void beginTyping();
+        bool isTyping() const noexcept { return typing != nullptr; }
 
     private:
         void setDragging (bool);
         void endDrag();
+        void endTyping (bool keep);
+        void resetToDefault();
         void commit (float next);
         juce::String shownText() const;
+
+        // Only there while a value is being typed.
+        std::unique_ptr<juce::TextEditor> typing;
+        std::unique_ptr<ClickAway> clickAway;
 
         float value = 0.0f, exact = 0.0f, low = -1.0f, high = 1.0f, defaultValue = 0.0f;
         int decimals = 1;
@@ -295,7 +328,8 @@ namespace Ui
     };
 
     //==========================================================================
-    /** A field holding a number with a letter in front and a unit behind: "W 78 CM". */
+    /** A field holding a number with a letter in front and a unit behind: "W 78 CM". A click
+        types into it; Return or a click anywhere else keeps what was typed. */
     class NumberField : public juce::Component,
                         public juce::SettableTooltipClient
     {
@@ -316,6 +350,7 @@ namespace Ui
 
         juce::String letter, unit;
         juce::Label editor;
+        std::unique_ptr<ClickAway> clickAway;
         bool locked = false;
     };
 

@@ -127,57 +127,6 @@ namespace Physics
         float inductanceScale() const noexcept { return juce::jmax (0.05f, coil); }
     };
 
-    /** The speaker as it is in some well-known cabinets: the three ratios that bring this model's
-        impedance, in that cabinet with its own speakers, closest to the shape such a cabinet is
-        known to have -- where its resonance sits, how tall, and how its top rises (fitted on the
-        resonance's place and height and the rise to 10 kHz, 20 Hz to 8 kHz on a log scale, with
-        everything else the model's: the box, the ports, the open back). In another cabinet they are
-        the same changes to its speaker, and the curve lands where that box puts it. The STOCK entry
-        is the speaker as its table has it. ESTIMATES, like the tables they lean on. */
-    struct SpeakerCurveSpec
-    {
-        const char* name = "";
-        const char* inspiredBy = "";
-        SpeakerShape shape;
-    };
-
-    //
-    // What each fit gives, against the stock speaker in the same box (ohms on an 8 ohm speaker):
-    //   UK Combo       70 Hz both; 42 -> 46 ohms (the known curve's 47); the top 15 -> 37 ohms at 10 kHz.
-    //                  The open back's hole puts the resonance where an AC30's is with no help from the
-    //                  shape (and the Blue's Qts, made possible, its height).
-    //   US Trad        97 -> 87 Hz, 43 -> 39 ohms; 20 -> 31 ohms at 10 kHz.
-    //   US Trad Slant  102 -> 127 Hz, 42 -> 24 ohms; the top as it was. A known slant's curve is
-    //                  lower and higher than a straight one's, which the box alone does not give.
-    //   US SV          On its 32 ohm B810s, the known curve's 31 and 30 ohms on 8 being 124 and 120:
-    //                  89 -> 87 Hz, 494 -> 144 ohms (PEAK at its floor: the B810's suspension loses
-    //                  so little that a quarter of its losses' Q is as low as it goes); 73 -> 120
-    //                  ohms at 10 kHz.
-    inline constexpr std::array<SpeakerCurveSpec, 5> speakerCurves {{
-        { "Stock",         "The speaker as published", { 1.0f, 1.0f, 1.0f } },
-        { "UK Combo",      "Vox AC30 2x12, open back", { 1.03f, 1.17f, 2.81f } },
-        { "US Trad",       "Mesa Rectifier 4x12 straight", { 0.76f, 0.89f, 1.7f } },
-        { "US Trad Slant", "Mesa Rectifier 4x12 slanted", { 1.42f, 0.47f, 0.96f } },
-        { "US SV",         "Ampeg SVT-810E 8x10", { 0.94f, 0.25f, 1.79f } }
-    }};
-
-    inline constexpr int numSpeakerCurves = (int) speakerCurves.size();
-
-    /** Which entry `shape` is, or -1 when it has been moved off all of them. */
-    inline int speakerCurveIndexOf (const SpeakerShape& shape) noexcept
-    {
-        for (int i = 0; i < numSpeakerCurves; ++i)
-        {
-            const auto& a = speakerCurves[(size_t) i].shape;
-
-            if (std::abs (a.resonance - shape.resonance) < 1.0e-3f && std::abs (a.peak - shape.peak) < 1.0e-3f
-                && std::abs (a.coil - shape.coil) < 1.0e-3f)
-                return i;
-        }
-
-        return -1;
-    }
-
     /** One speaker's electrical impedance in `layout`, at `hz`, ohms: what its coil looks like to the
         amplifier, as the model has it. Re; the coil's lossy inductance (a third of Le plain, Le shunted
         by the eddy currents' R2, as `Motor::build` splits it); and the motional part, Bl^2 over the

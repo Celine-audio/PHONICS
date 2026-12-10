@@ -5,7 +5,10 @@
 
     The page is drawn in neutral greys with the house accent kept for what is selected
     and what is being touched -- a scale of greys from the window's ground up to the ink,
-    each named for what it is used for rather than for how light it is. See
+    each named for what it is used for rather than for how light it is. The one colour
+    among them is the value fill: the bar a number box fills up to its value, as Ableton's
+    do, so a field says how far along it is before it is read. AURA carries the same role
+    under the same name, so a theme saved in either moves it in both. See
     CelineUI/ThemeRoles.h for the shape of an entry and for the warning about renaming one.
 */
 #define CELINE_PLUGIN_THEME_ROLES(X)                                                    \
@@ -20,7 +23,8 @@
     X (phDim,     "Value, secondary",  "PHONICS", 0xffa3a3a3)                          \
     X (phLabel,   "Label",             "PHONICS", 0xff737373)                          \
     X (phFaint,   "Label, faint",      "PHONICS", 0xff525252)                          \
-    X (phIndex,   "Section note",      "PHONICS", 0xff4a4a4a)
+    X (phIndex,   "Section note",      "PHONICS", 0xff4a4a4a)                          \
+    X (phFill,    "Value fill",        "PHONICS", 0xff3a5366)
 
 /** PHONICS's own values for the house's shared roles, so the kit's windows -- About, the
     theme editor -- and every popup and field wear the page's greys rather than the house

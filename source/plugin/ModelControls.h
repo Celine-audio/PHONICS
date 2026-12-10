@@ -68,9 +68,6 @@ private:
     std::atomic<float>* ampImpedance = nullptr;
     std::atomic<float>* ampResonance = nullptr;
     std::atomic<float>* ampPresence = nullptr;
-    std::atomic<float>* speakerResonance = nullptr;
-    std::atomic<float>* speakerPeak = nullptr;
-    std::atomic<float>* speakerCoil = nullptr;
     std::atomic<float>* roomMix = nullptr;
     std::atomic<float>* roomSize = nullptr;
     std::atomic<float>* roomDamping = nullptr;

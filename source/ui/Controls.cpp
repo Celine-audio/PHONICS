@@ -239,6 +239,33 @@ namespace Ui
     }
 
     //==========================================================================
+    ClickAway::ClickAway (juce::Component& c, std::function<void()> callback)
+        : owner (&c), onAway (std::move (callback))
+    {
+        juce::Desktop::getInstance().addGlobalMouseListener (this);
+    }
+
+    ClickAway::~ClickAway()
+    {
+        juce::Desktop::getInstance().removeGlobalMouseListener (this);
+    }
+
+    void ClickAway::mouseDown (const juce::MouseEvent& e)
+    {
+        // A click in the owner is editing -- the click that opened it reaches here too -- and
+        // anywhere else is away. Called after this click has been delivered, so nothing is
+        // taken away from under the desktop, and only if the owner is still there.
+        if (owner == nullptr || e.eventComponent == owner.getComponent() || owner->isParentOf (e.eventComponent))
+            return;
+
+        juce::MessageManager::callAsync ([safe = owner, callback = onAway]
+        {
+            if (safe != nullptr && callback != nullptr)
+                callback();
+        });
+    }
+
+    //==========================================================================
     NumberBox::NumberBox()
     {
         setMouseCursor (juce::MouseCursor::UpDownResizeCursor);
@@ -249,6 +276,7 @@ namespace Ui
 
     NumberBox::~NumberBox()
     {
+        clickAway.reset();
         endDrag();
     }
 
@@ -353,14 +381,50 @@ namespace Ui
     void NumberBox::paint (juce::Graphics& g)
     {
         const auto bounds = getLocalBounds().toFloat();
-        drawField (g, bounds, isMouseOver (true), dragging, dimmed);
+        const auto hovered = isEnabled() && isMouseOver (true);
+        drawField (g, bounds, hovered, dragging, dimmed);
 
-        const auto ink = dimmed ? Theme::phFaint() : Theme::phInk();
-        text (g, shownText(), bounds.reduced (textInset, 0.0f), mono (9.5f), ink, justification);
+        // The value as a bar, as Ableton draws one: from the left, or from zero where the range
+        // runs either side of it, so a cut and a boost grow away from the middle.
+        if (high > low)
+        {
+            const auto proportionOf = [this] (float v) { return juce::jlimit (0.0f, 1.0f, (v - low) / (high - low)); };
+            const auto origin = low < 0.0f && high > 0.0f ? proportionOf (0.0f) : 0.0f;
+            const auto proportion = proportionOf (value);
+
+            const auto inner = bounds.reduced (1.0f);
+            const auto x0 = inner.getX() + inner.getWidth() * juce::jmin (origin, proportion);
+            const auto x1 = inner.getX() + inner.getWidth() * juce::jmax (origin, proportion);
+
+            const auto fill = Theme::phFill();
+            g.setColour (dimmed ? fill.withMultipliedAlpha (0.5f) : Theme::underPointer (fill, hovered, dragging));
+            g.fillRect (juce::Rectangle<float>::leftTopRightBottom (x0, inner.getY(), x1, inner.getBottom()));
+        }
+
+        // While a value is typed, the editor over the field says it instead.
+        if (typing == nullptr)
+        {
+            const auto ink = dimmed ? Theme::phFaint() : Theme::phInk();
+            text (g, shownText(), bounds.reduced (textInset, 0.0f), mono (9.5f), ink, justification);
+        }
     }
 
     void NumberBox::mouseDown (const juce::MouseEvent& e)
     {
+        // A right-click types a value; it is what a field offers when asked.
+        if (e.mods.isPopupMenu())
+        {
+            beginTyping();
+            return;
+        }
+
+        // Alt-click puts the value back to its default, as it does in Ableton.
+        if (e.mods.isAltDown())
+        {
+            resetToDefault();
+            return;
+        }
+
         lastY = e.position.y;
         setDragging (true);
 
@@ -370,6 +434,10 @@ namespace Ui
 
     void NumberBox::mouseDrag (const juce::MouseEvent& e)
     {
+        // Only a drag that began as one: a right-click or an alt-click did not start it.
+        if (! dragging)
+            return;
+
         // A pixel moves the value by a sixtieth of its range, so a full sweep is a hand's
         // travel; shift makes a pixel a tenth of that for the last decimal places.
         const auto fine = e.mods.isShiftDown() ? 0.1f : 1.0f;
@@ -395,8 +463,18 @@ namespace Ui
         repaint();
     }
 
-    void NumberBox::mouseDoubleClick (const juce::MouseEvent&)
+    void NumberBox::mouseDoubleClick (const juce::MouseEvent& e)
     {
+        if (! e.mods.isPopupMenu())
+            resetToDefault();
+    }
+
+    void NumberBox::resetToDefault()
+    {
+        // The press that came before it opened a gesture of its own; close it first, so the
+        // reset is one gesture and not one inside another.
+        endDrag();
+
         if (onGesture)
             onGesture (true);
 
@@ -406,10 +484,102 @@ namespace Ui
             onGesture (false);
     }
 
+    void NumberBox::beginTyping()
+    {
+        if (typing != nullptr || ! isEnabled())
+            return;
+
+        endDrag();
+
+        typing = std::make_unique<juce::TextEditor> (getTitle());
+        auto& editor = *typing;
+
+        // Read at the moment it opens: it lives only as long as the typing does.
+        editor.setFont (mono (9.5f));
+        editor.setJustification (justification);
+        editor.setIndents (0, 0);
+        editor.setBorder ({});
+        editor.setColour (juce::TextEditor::backgroundColourId, Theme::phTile());
+        editor.setColour (juce::TextEditor::textColourId, Theme::phInk());
+        editor.setColour (juce::TextEditor::highlightColourId, Theme::accent().withAlpha (0.4f));
+        editor.setColour (juce::TextEditor::highlightedTextColourId, Theme::phInk());
+        editor.setColour (juce::TextEditor::outlineColourId, Theme::accent());
+        editor.setColour (juce::TextEditor::focusedOutlineColourId, Theme::accent());
+        editor.setColour (juce::CaretComponent::caretColourId, Theme::accent());
+
+        // The number alone, so typing over it does not have to step round a unit.
+        auto number = shownText();
+        if (unit.isNotEmpty())
+            number = number.dropLastCharacters (unit.length() + 1);
+
+        editor.setText (number, false);
+        editor.selectAll();
+
+        // Return keeps what was typed, Escape what was there; clicking away keeps it, as a
+        // host's own fields do.
+        editor.onReturnKey = [this] { endTyping (true); };
+        editor.onEscapeKey = [this] { endTyping (false); };
+        editor.onFocusLost = [this] { endTyping (true); };
+
+        addAndMakeVisible (editor);
+        clickAway = std::make_unique<ClickAway> (*this, [this] { endTyping (true); });
+        resized();
+
+        if (isShowing())
+            editor.grabKeyboardFocus();
+
+        repaint();
+    }
+
+    void NumberBox::endTyping (bool keep)
+    {
+        if (typing == nullptr)
+            return;
+
+        // Taken out of the member first: losing focus as it goes would end it a second time.
+        auto editor = std::move (typing);
+        const auto typed = editor->getText().trim();
+
+        // A number, whatever unit follows it ("-12", "+3 dB", "78cm"), and the range has the last
+        // word. Text with no number in it is not a value, and leaves the one there alone.
+        if (keep && typed.containsAnyOf ("0123456789"))
+        {
+            const auto number = typed.substring (juce::jmax (0, typed.indexOfAnyOf ("+-.0123456789"))).getFloatValue();
+
+            if (std::isfinite (number))
+            {
+                if (onGesture)
+                    onGesture (true);
+
+                exact = value;
+                commit (number);
+
+                if (onGesture)
+                    onGesture (false);
+            }
+        }
+
+        clickAway.reset();
+        removeChildComponent (editor.get());
+
+        // Deleted once this call has unwound: the editor may be inside its own key handler.
+        juce::MessageManager::callAsync ([doomed = std::shared_ptr<juce::TextEditor> (editor.release())] {});
+        repaint();
+    }
+
+    void NumberBox::resized()
+    {
+        if (typing != nullptr)
+            typing->setBounds (getLocalBounds());
+    }
+
     void NumberBox::visibilityChanged()
     {
         if (! isVisible())
+        {
             endDrag();
+            endTyping (false);
+        }
 
         repaint();
     }
@@ -417,7 +587,10 @@ namespace Ui
     void NumberBox::enablementChanged()
     {
         if (! isEnabled())
+        {
             endDrag();
+            endTyping (false);
+        }
 
         repaint();
     }
@@ -803,6 +976,13 @@ namespace Ui
 
     void BarSlider::mouseDown (const juce::MouseEvent& e)
     {
+        // Alt-click puts the value back to its default, as a double-click does.
+        if (e.mods.isAltDown())
+        {
+            mouseDoubleClick (e);
+            return;
+        }
+
         setDragging (true);
 
         if (onGesture)
@@ -813,7 +993,8 @@ namespace Ui
 
     void BarSlider::mouseDrag (const juce::MouseEvent& e)
     {
-        commit (valueAt (e.position.x));
+        if (dragging)
+            commit (valueAt (e.position.x));
     }
 
     void BarSlider::mouseUp (const juce::MouseEvent&)
@@ -860,7 +1041,7 @@ namespace Ui
         track.setTextBoxStyle (juce::Slider::NoTextBox, true, 0, 0);
         track.setDoubleClickReturnValue (true, parameter.convertFrom0to1 (parameter.getDefaultValue()));
         track.setTitle ("Output");
-        track.setTooltip ("Output trim. Double-click for 0 dB.");
+        track.setTooltip ("Output gain trim");
         track.onValueChange = [this] { repaint(); };
         addAndMakeVisible (track);
 
@@ -917,6 +1098,14 @@ namespace Ui
         editor.setJustificationType (juce::Justification::centredRight);
         editor.setFont (mono (13.0f));
         editor.setTitle (letterText);
+
+        // Clicking away keeps what was typed: nothing else here takes the keyboard focus, so the
+        // editor's own focus-lost would never come.
+        editor.onEditorShow = [this]
+        {
+            clickAway = std::make_unique<ClickAway> (editor, [this] { editor.hideEditor (false); });
+        };
+        editor.onEditorHide = [this] { clickAway.reset(); };
         editor.onTextChange = [this]
         {
             const auto value = editor.getText().getFloatValue();

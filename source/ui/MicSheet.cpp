@@ -335,7 +335,7 @@ MicSheet::Row::Row (MicSheet& o, int i)
 {
     const auto n = juce::String (i + 1);
 
-    on.setTooltip ("Microphone " + n + ", on or off");
+    on.setTooltip ("Toggle microphone " + n);
     on.setGlyph ("OFF");
     on.onClick = [this]
     {
@@ -345,7 +345,7 @@ MicSheet::Row::Row (MicSheet& o, int i)
         owner.value (ParamID::mic[(size_t) index].enabled, next ? 1.0f : 0.0f);
     };
 
-    model.setTooltip ("Choose the microphone model");
+    model.setTooltip ("Select microphone model");
     model.onClick = [this]
     {
         owner.select (index);
@@ -384,7 +384,7 @@ MicSheet::Row::Row (MicSheet& o, int i)
         box->setJustification (juce::Justification::centred);
 
     invert.setGlyph (oStroke);
-    invert.setTooltip ("Flip the polarity. Two microphones that hear the same thing cancel when one is flipped.");
+    invert.setTooltip ("Invert microphone polarity");
     invert.onClick = [this]
     {
         owner.select (index);
