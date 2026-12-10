@@ -1211,9 +1211,9 @@ and SmartScreen will warn.
 
 ## Update checks
 
-LEAN's, in the kit: `CelineUI/Lean/UpdateCheck.h` for the check and `UpdatePrompts.h` for the
-two questions, which the editor holds (`updates`), polls from its timer and puts in the settings
-menu. Céline's mechanism, with the same settings keys. It asks GitHub's `releases/latest` for the repository in
+The house's, in the kit's core: `CelineUI/UpdateCheck.h` for the check and `UpdatePrompts.h` for
+the two questions, which the editor holds (`updates`, with `Ui::skin` so they come up in LEAN's
+prompt), polls from its timer and puts in the settings menu. The same in every plugin. It asks GitHub's `releases/latest` for the repository in
 `ProductInfo::repositoryUrl` whether a newer PHONICS is out. **Off until the user says yes**:
 the first time a window is on screen they are asked once (`Ui::showPrompt`), closing the
 question is a no, and the settings menu has "Check for updates at launch". The answer is per
