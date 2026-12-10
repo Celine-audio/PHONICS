@@ -50,7 +50,16 @@ namespace
             delete editor;
         }
 
-        void pump() { juce::MessageManager::getInstance()->runDispatchLoopUntil (150); }
+        /** Lets the message loop run, then refreshes the page as the editor's timer would. The
+            timer alone is not enough on a loaded build machine: 150 ms can pass without it firing,
+            and a wait for the IR view's render then returns on the render already shown. */
+        void pump()
+        {
+            juce::MessageManager::getInstance()->runDispatchLoopUntil (150);
+
+            if (auto* panel = physicsPanel())
+                panel->refresh();
+        }
 
         /** Waits for the impulse response at the page's foot to have drawn the settings in force,
             so a picture does not catch it between renders. */
