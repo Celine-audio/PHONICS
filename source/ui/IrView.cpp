@@ -1,6 +1,6 @@
 #include "IrView.h"
 
-#include "Controls.h"
+#include "Lean.h"
 #include "FrequencyPlot.h"
 #include "plugin/IrExport.h"
 

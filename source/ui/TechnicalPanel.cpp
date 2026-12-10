@@ -1,6 +1,6 @@
 #include "TechnicalPanel.h"
 
-#include "Style.h"
+#include "Lean.h"
 
 #include "physics/Alignment.h"
 #include "physics/Materials.h"

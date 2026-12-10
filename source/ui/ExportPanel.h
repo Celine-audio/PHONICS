@@ -1,7 +1,6 @@
 #pragma once
 
-#include "Controls.h"
-#include "Windows.h"
+#include "Lean.h"
 #include "plugin/IrExport.h"
 
 #include <functional>

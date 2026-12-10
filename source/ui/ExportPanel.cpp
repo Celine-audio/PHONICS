@@ -1,6 +1,6 @@
 #include "ExportPanel.h"
 
-#include "Style.h"
+#include "Lean.h"
 
 using namespace Ui;
 

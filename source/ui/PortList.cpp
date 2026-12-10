@@ -1,6 +1,6 @@
 #include "PortList.h"
 
-#include "Style.h"
+#include "Lean.h"
 
 #include <cmath>
 

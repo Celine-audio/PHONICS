@@ -1,6 +1,6 @@
 #pragma once
 
-#include "Style.h"
+#include "Lean.h"
 
 /**
     The grid the cabinet's column is drawn on: ENCLOSURE, DRIVERS, PORTS and TECHNICAL, one under

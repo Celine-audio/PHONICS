@@ -1,7 +1,7 @@
 #include "EnclosurePanel.h"
 
 #include "Parameters.h"
-#include "Style.h"
+#include "Lean.h"
 
 #include "physics/Materials.h"
 

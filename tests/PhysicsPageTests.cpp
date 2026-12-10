@@ -3,7 +3,7 @@
 #include <PluginEditor.h>
 #include <PluginProcessor.h>
 #include <plugin/IrExport.h>
-#include <ui/Controls.h>
+#include <ui/Lean.h>
 #include <ui/ImpedancePanel.h>
 #include <ui/IrView.h>
 #include <ui/MicCatalog.h>

@@ -3,7 +3,7 @@
 #include <Parameters.h>
 #include <PluginEditor.h>
 #include <PluginProcessor.h>
-#include <ui/Windows.h>
+#include <ui/Lean.h>
 #include <ui/PluginLookAndFeel.h>
 #include <CelineUI/Theme.h>
 

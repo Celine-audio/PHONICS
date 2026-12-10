@@ -2,7 +2,7 @@
 
 #include "PluginProcessor.h"
 #include "CabBuilder.h"
-#include "Controls.h"
+#include "Lean.h"
 #include "DriverList.h"
 #include "EnclosurePanel.h"
 #include "ImpedancePanel.h"

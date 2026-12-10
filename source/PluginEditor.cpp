@@ -1,6 +1,5 @@
 #include "PluginEditor.h"
 
-#include "UpdateCheck.h"
 #include "ui/ExportPanel.h"
 
 #include <CelineUI/EmbeddedAssets.h>
@@ -122,11 +121,6 @@ PluginEditor::~PluginEditor()
 {
     Theme::palette().removeChangeListener (this);
 
-    // A question still up goes with the window: it is a desktop window of its own, and nothing
-    // else would close it. The modal manager sees the deletion and does not delete it again.
-    if (openPrompt != nullptr)
-        delete openPrompt.getComponent();
-
     stopTimer();
     setLookAndFeel (nullptr);
 }
@@ -137,21 +131,8 @@ void PluginEditor::timerCallback()
     page.refresh();
     bypassButton.repaint();
 
-    // The first-run question and the update notice, only with the window on screen, and one at
-    // a time.
-    if (isShowing() && openPrompt == nullptr)
-    {
-        if (! updateQuestionChecked)
-        {
-            updateQuestionChecked = true;
-            offerUpdateChecksOnFirstRun();
-            startUpdateCheckIfEnabled();
-        }
-        else if (const auto release = UpdateCheck::Session::takeUpdateToAnnounce())
-        {
-            announceUpdate (release->version);
-        }
-    }
+    // The first-run question and the update notice, once the window is on screen.
+    updates.poll();
 }
 
 void PluginEditor::paint (juce::Graphics& g)
@@ -163,23 +144,8 @@ void PluginEditor::paintToolbar (juce::Graphics& g)
 {
     g.fillAll (Theme::phWindow());
 
-    g.setColour (Theme::phControl());
-    g.fillRect (0, toolbarHeight - 1, designWidth, 1);
-
-    auto x = 12.0f;
-
-    if (logo != nullptr)
-    {
-        const auto area = juce::Rectangle<float> (x, 0.0f, 78.0f, (float) toolbarHeight).withSizeKeepingCentre (78.0f, 17.0f);
-        logo->drawWithin (g, area, juce::RectanglePlacement::centred, 1.0f);
-        x += 78.0f + 14.0f;
-    }
-
-    g.setColour (Theme::phTrack());
-    g.fillRect (x, (float) toolbarHeight * 0.5f - 9.0f, 1.0f, 18.0f);
-    x += 15.0f;
-
-    Ui::text (g, "PHONICS", { x, 0.0f, 200.0f, (float) toolbarHeight }, Ui::spaced (Ui::heavy (15.0f), 3.0f), Theme::phInk());
+    // LEAN's masthead: a rule under the band, whose it is, a hairline, what it is.
+    Ui::drawMasthead (g, (float) designWidth, (float) toolbarHeight, logo.get());
 }
 
 void PluginEditor::resized()
@@ -207,17 +173,7 @@ void PluginEditor::showSettingsMenu()
     juce::PopupMenu menu;
 
     // Whether to look for a newer version once each time the plugin starts.
-    juce::PopupMenu::Item updates ("Check for updates at launch");
-    updates.isTicked = UpdateCheck::Preferences().isEnabled();
-    updates.setAction ([this, wasOn = updates.isTicked]
-    {
-        UpdateCheck::Preferences().setEnabled (! wasOn);
-
-        // This launch too, if it has not checked already.
-        if (! wasOn)
-            startUpdateCheckIfEnabled();
-    });
-    menu.addItem (updates);
+    menu.addItem (updates.menuItem());
 
     juce::PopupMenu::Item theme ("Theme" + ellipsis);
     theme.setAction ([this] { Ui::showThemeWindow (this); });
@@ -233,71 +189,6 @@ void PluginEditor::showSettingsMenu()
 }
 
 //==============================================================================
-void PluginEditor::offerUpdateChecksOnFirstRun()
-{
-    UpdateCheck::Preferences preferences;
-
-    if (preferences.hasBeenOffered())
-        return;
-
-    // Only with a window on screen, and marked as soon as it is asked: closing the question
-    // leaves the checks off, and it is not asked again.
-    jassert (isShowing());
-    preferences.markOffered();
-
-    const auto name = UpdateCheck::productName();
-
-    openPrompt = Ui::showPrompt (
-        this, name + " updates", "Check for updates?",
-        "Check for a newer version of " + name + " when it starts?\n\n"
-            "You can change this later in the settings menu.",
-        { "Check for updates", "No thanks" },
-        [safe = juce::Component::SafePointer<PluginEditor> (this)] (int choice)
-        {
-            if (choice != 0)
-                return;
-
-            UpdateCheck::Preferences().setEnabled (true);
-
-            // And this launch too.
-            if (safe != nullptr)
-                safe->startUpdateCheckIfEnabled();
-        });
-}
-
-void PluginEditor::startUpdateCheckIfEnabled()
-{
-    // Already checked this launch, or turned off.
-    if (UpdateCheck::Session::hasStarted() || ! UpdateCheck::Preferences().isEnabled())
-        return;
-
-    UpdateCheck::Session::startIfNeeded();
-}
-
-void PluginEditor::announceUpdate (const juce::String& version)
-{
-    // Turned off in another window meanwhile.
-    if (! UpdateCheck::Preferences().isEnabled())
-        return;
-
-    const auto name = UpdateCheck::productName();
-
-    openPrompt = Ui::showPrompt (
-        this, name + " update", "Update available",
-        name + " " + version + " is out. You have " + UpdateCheck::installedVersion() + ".",
-        { "Download", "Remind me later", "Turn off update checks" },
-        [] (int choice)
-        {
-            // The releases page rather than a file: the right download depends on the machine.
-            if (choice == 0)
-                UpdateCheck::releasesPage().launchInDefaultBrowser();
-            else if (choice == 2)
-                UpdateCheck::Preferences().setEnabled (false);
-
-            // "Remind me later", or closing it, does nothing: the next launch asks again.
-        });
-}
-
 void PluginEditor::showExportPanel()
 {
     auto panel = std::make_unique<ExportPanel>();

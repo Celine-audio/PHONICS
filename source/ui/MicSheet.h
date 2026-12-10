@@ -1,6 +1,6 @@
 #pragma once
 
-#include "Controls.h"
+#include "Lean.h"
 #include "MicCatalog.h"
 #include "dsp/PhysicalCabinet.h"
 

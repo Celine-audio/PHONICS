@@ -42,24 +42,25 @@ namespace Physics
     inline constexpr float resonanceCornerHz = 120.0f;
     inline constexpr float presenceCornerHz = 2500.0f;
 
-    /** The amps a cabinet is most often heard on, by family, with the real one beside it. ESTIMATES,
+    /** The amps a cabinet is most often heard on, by family, with what sets each apart. ESTIMATES,
         all of them: no maker publishes a damping factor, so each is what its circuit implies -- a
         push-pull pair with global feedback is a fraction of the load, a class A pair with none is
         twice it or more -- and a presence or resonance control a setting of it halfway up. */
     struct AmplifierSpec
     {
         const char* name = "";
-        const char* inspiredBy = "";
+        /** The circuit, in words for the menu: its valves and its feedback. No maker's name. */
+        const char* character = "";
         AmplifierShape shape;
     };
 
     inline constexpr std::array<AmplifierSpec, 6> amplifiers {{
         { "Off",         "Solid state, plenty of feedback", { 0.0f, 0.0f, 0.0f } },
-        { "US Clean",    "Fender Twin Reverb (6L6, feedback)", { 0.35f, 0.15f, 0.3f } },
-        { "US Tweed",    "Fender 5E3 Deluxe (6V6, no feedback)", { 1.5f, 0.2f, 0.6f } },
-        { "US Hi-Gain",  "Mesa Dual Rectifier (resonance up)", { 0.5f, 1.2f, 0.6f } },
-        { "UK Classic",  "Marshall Super Lead (EL34, presence up)", { 0.6f, 0.3f, 1.0f } },
-        { "UK Class A",  "Vox AC30 (EL84, no feedback)", { 2.0f, 0.3f, 0.8f } }
+        { "US Clean",    "6L6 pair, with feedback", { 0.35f, 0.15f, 0.3f } },
+        { "US Tweed",    "6V6 pair, no feedback", { 1.5f, 0.2f, 0.6f } },
+        { "US Hi-Gain",  "Resonance up", { 0.5f, 1.2f, 0.6f } },
+        { "UK Classic",  "EL34 pair, presence up", { 0.6f, 0.3f, 1.0f } },
+        { "UK Class A",  "EL84 class A, no feedback", { 2.0f, 0.3f, 0.8f } }
     }};
 
     inline constexpr int numAmplifiers = (int) amplifiers.size();

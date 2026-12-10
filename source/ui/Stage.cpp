@@ -1,7 +1,6 @@
 #include "Stage.h"
 
-#include "Controls.h"
-#include "Style.h"
+#include "Lean.h"
 
 #include "dsp/Room.h"
 #include "physics/Rooms.h"

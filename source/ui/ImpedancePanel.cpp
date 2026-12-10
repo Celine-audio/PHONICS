@@ -130,7 +130,7 @@ void ImpedancePanel::showAmplifierMenu()
     for (int i = 0; i < Physics::numAmplifiers; ++i)
     {
         const auto& spec = Physics::amplifiers[(size_t) i];
-        juce::PopupMenu::Item item (juce::String (spec.name).toUpperCase() + "  -  " + juce::String (spec.inspiredBy));
+        juce::PopupMenu::Item item (juce::String (spec.name).toUpperCase() + "  -  " + juce::String (spec.character));
         item.setTicked (i == current);
         item.setAction ([this, i] { if (onAmplifier) onAmplifier (i); });
         menu.addItem (item);

@@ -1,7 +1,7 @@
 #pragma once
 
 #include "CabinetColumn.h"
-#include "Controls.h"
+#include "Lean.h"
 #include "dsp/CabinetSettings.h"
 
 /**

@@ -1,6 +1,6 @@
 #include "StageArt.h"
 
-#include "Style.h"
+#include "Lean.h"
 
 #include <algorithm>
 #include <array>

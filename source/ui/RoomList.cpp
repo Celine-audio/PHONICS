@@ -2,7 +2,7 @@
 
 #include "MicCatalog.h"
 #include "Parameters.h"
-#include "Style.h"
+#include "Lean.h"
 
 #include "physics/Rooms.h"
 

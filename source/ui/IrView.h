@@ -1,6 +1,6 @@
 #pragma once
 
-#include "Style.h"
+#include "Lean.h"
 
 #include <juce_audio_basics/juce_audio_basics.h>
 #include "dsp/CabinetSettings.h"
