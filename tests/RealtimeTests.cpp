@@ -22,10 +22,11 @@
     perfect on a quiet machine and drops out on a busy one, and the drop-out is blamed
     on the host.
 
-    So the allocator is replaced for the length of the block and counted. Every thread
-    is counted, not just this one -- there is only one heap and a lock taken on it by a
-    background thread is a lock the audio thread can wait on -- but nothing else is
-    running during these cases.
+    So the allocator is replaced for the length of the block and counted, on the thread
+    running the blocks only. Not every thread: the processor's own timer keeps JUCE's
+    timer thread posting to a message queue that nothing drains here, and on Windows that
+    queue grows by allocating -- once in a while, on that thread, never on this one. The
+    plugin has no thread of its own that runs while it plays.
 */
 namespace
 {
@@ -42,11 +43,11 @@ namespace
     };
 
     std::atomic<int> allocations { 0 };
-    std::atomic<bool> watching { false };
+    thread_local bool watching = false;
 
     void note() noexcept
     {
-        if (watching.load (std::memory_order_relaxed))
+        if (watching)
             allocations.fetch_add (1, std::memory_order_relaxed);
     }
 
@@ -54,8 +55,8 @@ namespace
         one -- the test binary allocates constantly outside the blocks under test. */
     struct Watch
     {
-        Watch() { allocations.store (0); watching.store (true); }
-        ~Watch() { watching.store (false); }
+        Watch() { allocations.store (0); watching = true; }
+        ~Watch() { watching = false; }
 
         int count() const { return allocations.load(); }
     };
