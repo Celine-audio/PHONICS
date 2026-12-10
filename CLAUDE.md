@@ -26,10 +26,14 @@ size, in each.
 **The look is PHONICS's own, not the house's** — the user's decision. Neutral greys,
 square corners, Inter labels, JetBrains Mono numbers, the accent only for what is selected
 or being touched, and that look reaches the kit's own windows (About, Theme), every popup,
-field and tooltip. It is carried by three things: PHONICS's values for the kit's shared
-colour roles (`CELINE_PLUGIN_SHARED_ROLE_VALUES` in `source/PluginThemeRoles.h`), its
-faces and corner radius (`source/PluginHouseOverrides.h`, read by the kit's
-`HouseOverrides.h`), and `source/ui/PluginLookAndFeel`.
+field and tooltip. It is **LEAN**, and lives in the kit (`CelineUI/Lean`, namespace
+`Celine::Lean`, linked as `CelineUILean`), shared with AURA: the typography and spacing
+(`Style`), the controls (`Controls`), the look and feel, the windows, the update check and its
+prompts, the `ph*` greys, the corner radius and faces. `source/ui/Lean.h` brings it into `Ui`
+with one line, so the page's code writes `Ui::NumberBox`; `PluginThemeRoles.h`,
+`PluginTheme.h`, `PluginHouseOverrides.h` and `ui/PluginLookAndFeel.h` each say "LEAN" in a line
+or two. A change to the look is a change to the kit (see "The house kit"), and reaches AURA
+with it.
 
 `RESEARCH.md` is the bibliography the model was built from — loudspeaker physics,
 microphone emulation, room reflections. Read the relevant part before changing a formula.
@@ -93,7 +97,7 @@ run that only finds Ninja on `PATH`, so without it that step fails from a plain 
 | CLOSE's inspector: one row per microphone, columns under SIGNAL, POSITION and TECHNICAL | `source/ui/MicSheet` |
 | ROOM's inspector: the room, the cabinet's place, the room microphones | `source/ui/RoomList` |
 | The microphone families, short names and patterns, as the page words them | `source/ui/MicCatalog` |
-| PHONICS's look for menus, fields, buttons and the kit's windows | `source/ui/PluginLookAndFeel`, `source/PluginHouseOverrides.h` |
+| PHONICS's look for menus, fields, buttons and the windows | LEAN, in the kit (`CelineUI/Lean`); `source/ui/PluginLookAndFeel.h` to override it |
 | The cab builder: the front and side elevations, where speakers and front ports are moved | `source/ui/CabBuilder` |
 | The cabinet column's grid, shared so its sections line up | `source/ui/CabinetColumn.h` |
 | ENCLOSURE: size, front (straight or slanted), back, panels | `source/ui/EnclosurePanel` |
@@ -102,9 +106,9 @@ run that only finds Ninja on `PATH`, so without it that step fails from a plain 
 | TECHNICAL: the figures the cabinet comes out to, and the excursion meter | `source/ui/TechnicalPanel` |
 | The cab IR's frequency response at the page's foot, rendered on a thread of its own | `source/ui/IrView` |
 | The speaker's impedance and the amp's controls at the page's foot | `source/ui/ImpedancePanel`, the shared axis in `source/ui/FrequencyPlot.h` |
-| The amps, their output impedance, the speaker's impedance shape and its curve presets, and a speaker's impedance in its box | `source/physics/Amplifiers.h` |
+| The amps, their output impedance, the speaker's impedance shape, and a speaker's impedance in its box | `source/physics/Amplifiers.h` |
 | Where each driver's and microphone's numbers come from | `source/physics/Drivers.h`, `source/physics/Microphones.h`, `RESEARCH.md` ("Data sources") |
-| Small controls, fonts, the page's spacing (`Ui::Space`) | `source/ui/Controls`, `source/ui/Style` |
+| Small controls, fonts, the page's spacing (`Ui::Space`), the windows, the update check | LEAN, in the kit: `CelineUI/Lean/Controls`, `Style`, `Windows`, `UpdatePrompts` |
 | The window | `source/PluginEditor` — toolbar and a canvas scaled as a whole; layout and wiring only |
 | This plugin's own colours | `source/PluginThemeRoles.h` (the roles) and `source/PluginTheme.h` (the accessors) |
 | Product facts | `source/ProductInfo.h` — tagline, repo URL, copyright |
@@ -126,8 +130,8 @@ run that only finds Ninja on `PATH`, so without it that step fails from a plain 
   `LayoutState`, `BypassCrossfade`.
 - `source/ui/` — `PhysicsPanel` (the page), `Stage`, `StageCamera` and `StageArt` (the room,
   the cabinet and the microphones as one scene, its camera, and how its parts are drawn),
-  `MicSheet` and `RoomList` (the inspectors), `MicCatalog`, `CabBuilder`, `Controls`, `Style`
-  (the fonts and `Ui::Space`), and `PluginLookAndFeel`, the seam the house kit is extended
+  `MicSheet` and `RoomList` (the inspectors), `MicCatalog`, `CabBuilder`, `Lean.h` (the kit's
+  LEAN look, brought into `Ui`), and `PluginLookAndFeel`, the seam the house kit is extended
   through (the kit itself is in `modules/CelineUI`; see "The house kit")
 - `tests/` — Catch2. `tests/dsp/` for the model on its own; the rest for the plugin as a
   host sees it; `benchmarks/` — Catch2 benchmarks
@@ -489,7 +493,7 @@ heading's own capitals, so the two read as one line. Text that sits in a fixed w
 (the output fader's label and readout). Change the scale, and render the page and the two
 inspector crops to see what no longer fits.
 
-**The spacing is `Ui::Space`** (`source/ui/Style.h`): outer 12, gutter 8, inner 8, cell 4,
+**The spacing is `Ui::Space`** (`CelineUI/Lean/Style.h`): outer 12, gutter 8, inner 8, cell 4,
 row 22, section header 18. Nothing on the page places itself with a spacing literal of its
 own, so a margin on the left half is the margin on the right, and an inspector's padding is
 the page's padding. A spacing that is not in that list is added to it first.
@@ -632,7 +636,7 @@ gesture; text with no number in it is ignored. The click away is heard by `Ui::C
 global mouse listener that lives as long as the typing does: since no control takes the keyboard
 focus, a text editor's own focus-lost never comes. Anything else that types into a `juce::Label`
 (`NumberField`) closes the same way. Tooltips say what a setting does, never how to drag it.
-`tests/NumberBoxTests.cpp` holds the typing. AURA's `Ui::ParameterBox` works the same way, and
+The kit's `tests/Lean/NumberBoxTests.cpp` holds the typing. AURA's `Ui::ParameterBox` works the same way, and
 `phFill` is the same role in both, so a theme moves it in either.
 
 **Editable and information are drawn differently, everywhere on the page.** A value you can
@@ -1172,10 +1176,44 @@ rather than an oversight, and it is written down here so the next person does no
 they were forgotten. (The cabinet's own wood resonances were in this list until the panels were
 added; the two walls are modelled now, the rest of the box is not.)
 
+## Releases
+
+`.github/workflows/release.yml` builds on all three platforms and attaches one zip per
+platform to the GitHub release, plus a **macOS disk image** and a **Windows installer**,
+the way Céline and AURA do: the same workflows, the same files. Triggered by pushing a `v*` tag; `workflow_dispatch` produces the
+same files without making a release.
+
+Every archive holds VST3, CLAP and LV2, plus AU on macOS (universal). **The AAX is built
+but shipped nowhere**: it needs Avid's PACE signature to load, and there is no licence to
+sign it with. It stays in `FORMATS` so it keeps compiling; the zips exclude `AAX/`, and
+the disk image and the installer never list it. Nothing is code signed, so Gatekeeper
+and SmartScreen will warn.
+
+- **The disk image** (`packaging/dmg/settings.py`, built by a pinned `dmgbuild` in
+  `macos.yml`) is a drag-and-drop window: one row per format, the bundle on the left and
+  a shortcut to the system-wide folder it installs into on the right. Finder takes the
+  window size as the whole frame, title bar included, and shows the user's own tab, path
+  and status bars in it, so the layout leaves room for all of them. `CLAP` and `LV2` do
+  not exist on a Mac until something has installed into them, so on a fresh machine
+  those two shortcuts lead nowhere.
+- **The installer** (`packaging/installer.iss`, Inno Setup in `windows.yml`) puts the
+  plugins in Common Files' `VST3`, `CLAP` and `LV2`, each format a component, all ticked.
+  Its license page is `COPYING`. **Its `AppId` must never change**, and is PHONICS's own: it
+  is how Windows knows a new version replaces an old one, and sharing Céline's would make
+  each plugin's installer think it was upgrading the other.
+- **The artwork** for both is drawn by `packaging/make-artwork.swift`, AURA's script (itself
+  GALLERY's) so the house's installers share one identity: the product's wordmark alone in
+  the header, the same tiles, arrows and type, and the wizard's icon, arrow and
+  wordmark. It is drawn from the wordmark (`assets/icons/phonics.svg`), the app icon
+  (`packaging/icon.png`), the Jura fonts and the theme's colours, and committed. Run
+  `swift packaging/make-artwork.swift` from the root after changing any of those. The
+  DMG's rows are written in both that script and `settings.py`, and must agree.
+
 ## Update checks
 
-The house's mechanism, as AURA and Céline carry it (`source/UpdateCheck.h`, the same file as
-AURA's). It asks GitHub's `releases/latest` for the repository in
+LEAN's, in the kit: `CelineUI/Lean/UpdateCheck.h` for the check and `UpdatePrompts.h` for the
+two questions, which the editor holds (`updates`), polls from its timer and puts in the settings
+menu. Céline's mechanism, with the same settings keys. It asks GitHub's `releases/latest` for the repository in
 `ProductInfo::repositoryUrl` whether a newer PHONICS is out. **Off until the user says yes**:
 the first time a window is on screen they are asked once (`Ui::showPrompt`), closing the
 question is a no, and the settings menu has "Check for updates at launch". The answer is per
@@ -1187,8 +1225,8 @@ network: a test editor is never on screen, so it never starts the check.
 
 ## The windows
 
-**Every window the plugin opens is `source/ui/Windows.h/.cpp`**, the same two files in AURA
-and PHONICS, byte for byte: About, the theme editor, and every question or message
+**Every window the plugin opens is LEAN's** (`CelineUI/Lean/Windows.h`): About, the theme
+editor, and every question or message
 (`Ui::showPrompt` -- the update question and notice, a failed export). Nothing opens
 `NativeMessageBox` or the kit's `AboutPanel` / `ThemePanel` any more; those draw the kit's
 look, not this one.
@@ -1206,13 +1244,13 @@ look, not this one.
 - **Closing a window is a choice.** A prompt's `onChoice` gets -1 when it is closed, exactly
   once; the theme editor asks Save / Discard / Cancel first when there are unsaved colours.
 - **Capitals go through `Ui::upper`**, not `toUpperCase`, which left "CéLINE".
-- `tests/PopupTests.cpp` renders each window to `window-*.png` in the temp folder and moves
-  every theme role to check no shipped colour is left on screen.
+- The kit's `tests/Lean/WindowTests.cpp` renders each window to `window-*.png` in the temp
+  folder and moves every theme role to check no shipped colour is left on screen;
+  `tests/PopupTests.cpp` here renders the export call-out.
 
-**Meant to move into CelineUI.** The files depend only on `Style`, `Controls` and
-`PluginLookAndFeel`, themselves shared byte for byte; when the PHONICS look goes into the
-kit, these go with it and replace `AboutPanel` and `ThemePanel`. Until then, change them in
-both plugins at once.
+**The windows are LEAN's**, in the kit (`CelineUI/Lean/Windows.h/.cpp`), and so is everything
+they stand on. A change to them is a kit change: make it in `../CelineUI`, try it in every LEAN
+plugin, commit the kit, then move each plugin's pin.
 
 ## Theming
 
@@ -1235,7 +1273,7 @@ The shape of it, in four files:
   function-local static: a palette at namespace scope could be read by a look and feel
   constructed before it.
 - **`CelineUI/Theme.h`** — the accessors, each a lookup, each documented with what it is *for*.
-- **`ThemePage`** in `source/ui/Windows.cpp` — the editor (the kit's `ThemePanel` is no longer
+- **`ThemePage`** in `CelineUI/Lean/Windows.cpp` — the editor (the kit's `ThemePanel` is no longer
   opened). Live: a colour changed there reaches the window behind it on the next repaint, so
   there is no Apply to forget.
 

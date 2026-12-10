@@ -113,8 +113,9 @@ jobs:
           ARTIFACTS_PATH=${{ env.BUILD_DIR }}/${{ env.PROJECT_NAME }}_artefacts/${{ env.BUILD_TYPE }}
           echo "ARTIFACTS_PATH=$ARTIFACTS_PATH" >> $GITHUB_ENV
           echo "VST3_PATH=$ARTIFACTS_PATH/VST3/${{ env.PRODUCT_NAME }}.vst3" >> $GITHUB_ENV
-          # PROJECT_NAME, not PRODUCT_NAME: PROJECT_NAME has no spaces, which keeps
-          # the archive name and the URL it is downloaded from free of %20.
+          # PROJECT_NAME, not PRODUCT_NAME: this project puts the version inside
+          # PRODUCT_NAME so that several builds can be installed side by side, and
+          # reusing it here would name the archive "PHONICS 0.1-0.1-Linux.zip".
           echo "ARTIFACT_NAME=${{ env.PROJECT_NAME }}-${{ env.VERSION }}-Linux" >> $GITHUB_ENV
 
       - name: Pluginval
