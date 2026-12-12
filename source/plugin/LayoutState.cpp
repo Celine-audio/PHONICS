@@ -25,6 +25,7 @@ void LayoutState::write (juce::ValueTree& state, const Physics::CabinetLayout& l
         driver.setProperty ("size", d.size, nullptr);
         driver.setProperty ("x", d.x, nullptr);
         driver.setProperty ("y", d.y, nullptr);
+        driver.setProperty ("rearMounted", d.rearMounted, nullptr);
         tree.appendChild (driver, nullptr);
     }
 
@@ -63,6 +64,7 @@ std::optional<Physics::CabinetLayout> LayoutState::read (const juce::ValueTree& 
     layout.grilleDepthM = (float) tree.getProperty ("grille", layout.grilleDepthM);
     layout.openBack = (float) tree.getProperty ("openBack", layout.openBack);
     layout.slantDegrees = (float) tree.getProperty ("slant", 0.0f);
+    const auto defaultRearMounted = (bool) tree.getProperty ("rearMounted", true);
     layout.count = 0;
     layout.portCount = 0;
 
@@ -86,7 +88,8 @@ std::optional<Physics::CabinetLayout> LayoutState::read (const juce::ValueTree& 
 
         layout.drivers[(size_t) layout.count++] = { (int) driver.getProperty ("size", Physics::size12),
                                                      (float) driver.getProperty ("x", 0.0f),
-                                                     (float) driver.getProperty ("y", 0.0f) };
+                                                     (float) driver.getProperty ("y", 0.0f),
+                                                     (bool) driver.getProperty ("rearMounted", defaultRearMounted) };
     }
 
     return Physics::constrain (layout);

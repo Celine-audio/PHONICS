@@ -64,6 +64,11 @@ namespace Physics
         /** How far the top half of the front leans back, degrees: zero is a straight front. */
         float slantDegrees = 0.0f;
 
+        /** Whether the speakers are bolted to the back of the baffle (true: classic guitar cabs,
+            recessed behind the board's cutout tunnel) or front-loaded flush on the baffle (false:
+            modern bass and front-loaded cabs). */
+        bool rearMounted = true;
+
         /** What the box is made of, as an index into `materials`, and whether the cabinet it is
             drawn from has its back off as it comes -- a combo does. Choosing the preset on the page
             sets both, with the speaker its `driver` is; a host moving the cabinet parameter on its
@@ -230,7 +235,7 @@ namespace Physics
         { .name = "Brit DBS", .description = "1x15 ported", .driverCount = 1, .driver = &bass15, .positions = dbsOne.data(),
           .baffleWidthM = 0.606f, .baffleHeightM = 0.606f, .depthM = 0.37f, .boxVolumeLitres = 108.5f, .tuningHz = 45.0f,
           .grilleDepthM = 0.022f, .portCount = 2, .portDiameterM = 0.076f, .portPositions = dbsOnePorts.data(),
-          .material = birch18, .inspiredBy = "Marshall DBS 7115" },
+          .rearMounted = false, .material = birch18, .inspiredBy = "Marshall DBS 7115" },
 
         // Markbass Standard 151HR. PUBLISHED: 593 W x 598 H x 483 D mm, 400 W, 8 ohm, 40 Hz-20 kHz,
         // 100 dB, rear ported, a 1 in tweeter (not modelled); 18 mm plywood and a custom 15 in
@@ -240,14 +245,14 @@ namespace Physics
         { .name = "MB", .description = "1x15 rear ported", .driverCount = 1, .driver = &bass15, .positions = centredOne.data(),
           .baffleWidthM = 0.593f, .baffleHeightM = 0.598f, .depthM = 0.483f, .boxVolumeLitres = 139.9f, .tuningHz = 40.0f,
           .grilleDepthM = 0.022f, .portCount = 1, .portDiameterM = 0.10f, .portsRear = true,
-          .portPositions = markOnePort.data(), .material = birch18, .inspiredBy = "Markbass Standard 151HR" },
+          .portPositions = markOnePort.data(), .rearMounted = false, .material = birch18, .inspiredBy = "Markbass Standard 151HR" },
 
         // Marshall DBS 7215. PUBLISHED: 1000 H x 698 W x 489 D mm, 600 W, 4 ohm, ported. Drivers and
         // ports as the 7115, four-inch ports, tuned 40 Hz (ESTIMATE). DERIVED: 289 L.
         { .name = "Brit DBS", .description = "2x15 ported", .driverCount = 2, .driver = &bass15, .positions = dbsTwo.data(),
           .baffleWidthM = 0.698f, .baffleHeightM = 1.0f, .depthM = 0.489f, .boxVolumeLitres = 289.1f, .tuningHz = 40.0f,
           .grilleDepthM = 0.022f, .portCount = 2, .portDiameterM = 0.102f, .portPositions = dbsTwoPorts.data(),
-          .material = birch18, .inspiredBy = "Marshall DBS 7215" },
+          .rearMounted = false, .material = birch18, .inspiredBy = "Marshall DBS 7215" },
 
         // Marshall DBS 7410. PUBLISHED: 698 H x 698 W x 380 D mm, 800 W, 4 ohm, ported, with a horn
         // (not modelled). The Legend B102 stands in for Marshall's tens (ESTIMATE), tuned 50 Hz
@@ -255,7 +260,7 @@ namespace Physics
         { .name = "Brit DBS", .description = "4x10 ported", .driverCount = 4, .driver = &legendB102, .positions = dbsFour.data(),
           .baffleWidthM = 0.698f, .baffleHeightM = 0.698f, .depthM = 0.38f, .boxVolumeLitres = 150.8f, .tuningHz = 50.0f,
           .grilleDepthM = 0.022f, .portCount = 2, .portDiameterM = 0.09f, .portPositions = dbsFourPorts.data(),
-          .material = birch18, .inspiredBy = "Marshall DBS 7410" },
+          .rearMounted = false, .material = birch18, .inspiredBy = "Marshall DBS 7410" },
 
         // Ampeg SVT-410HLF. PUBLISHED: 24 W x 30 H x 19 D in (retailers), 15 mm poplar ply, four
         // custom Eminence tens and a 1 in horn (not modelled), "3-hole front port", 500 W, 4 ohm
@@ -265,7 +270,7 @@ namespace Physics
         { .name = "US SV", .description = "4x10 ported", .driverCount = 4, .driver = &legendBP102, .positions = svtFour.data(),
           .baffleWidthM = 0.61f, .baffleHeightM = 0.762f, .depthM = 0.483f, .boxVolumeLitres = 192.3f, .tuningHz = 45.0f,
           .grilleDepthM = 0.022f, .portCount = 3, .portDiameterM = 0.08f, .portPositions = svtFourPorts.data(),
-          .material = poplar15, .inspiredBy = "Ampeg SVT-410HLF" },
+          .rearMounted = false, .material = poplar15, .inspiredBy = "Ampeg SVT-410HLF" },
 
         // Ampeg SVT-610HLF. PUBLISHED: 24 W x 40 H x 16 D in (retailers), 15 mm poplar ply, six custom
         // Eminence tens and a horn, 3-hole front port, 600 W, 4 ohm, 53 Hz-18 kHz within 3 dB (the
@@ -273,7 +278,7 @@ namespace Physics
         { .name = "US SV", .description = "6x10 ported", .driverCount = 6, .driver = &legendBP102, .positions = svtSix.data(),
           .baffleWidthM = 0.61f, .baffleHeightM = 1.016f, .depthM = 0.406f, .boxVolumeLitres = 215.0f, .tuningHz = 50.0f,
           .grilleDepthM = 0.022f, .portCount = 3, .portDiameterM = 0.08f, .portPositions = svtSixPorts.data(),
-          .material = poplar15, .inspiredBy = "Ampeg SVT-610HLF" },
+          .rearMounted = false, .material = poplar15, .inspiredBy = "Ampeg SVT-610HLF" },
 
         // Ampeg SVT-810E. PUBLISHED: 26 W x 48 H x 16 D in (retailers), 15 mm poplar ply, eight
         // custom Eminence tens, sealed -- "each pair of 10" drivers sealed in its own chamber", which
@@ -282,7 +287,7 @@ namespace Physics
         // tens in parallel, which Eminence's Legend B810 is, sold as the 8x10's replacement. DERIVED: 282 L.
         { .name = "US SV", .description = "8x10 sealed", .driverCount = 8, .driver = &legendB810, .positions = svtEight.data(),
           .baffleWidthM = 0.66f, .baffleHeightM = 1.219f, .depthM = 0.406f, .boxVolumeLitres = 281.7f,
-          .grilleDepthM = 0.022f, .material = poplar15, .inspiredBy = "Ampeg SVT-810E" }
+          .grilleDepthM = 0.022f, .rearMounted = false, .material = poplar15, .inspiredBy = "Ampeg SVT-810E" }
     }};
 
     /** The menu's labels and the host's: the size, then the family, so the sizes line up. */

@@ -52,7 +52,6 @@ CabinetSettings IrView::cabOnly (CabinetSettings settings)
     settings.cabX = defaults.cabX;
     settings.cabY = defaults.cabY;
     settings.cabAngleDegrees = defaults.cabAngleDegrees;
-    settings.cabTiltDegrees = defaults.cabTiltDegrees;
     settings.roomMicMode = defaults.roomMicMode;
     settings.roomMicPattern = defaults.roomMicPattern;
     settings.roomMics = defaults.roomMics;

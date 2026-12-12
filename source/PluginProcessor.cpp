@@ -132,7 +132,7 @@ void PluginProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Midi
     // A block longer than the one prepared for is a host breaking its own promise.
     // Nothing here grows to meet it: the model has no dry signal to fall back on, so the
     // honest answer is silence rather than the input passed off as the model.
-    if (numChannels <= 0 || numSamples > modelInput.getNumSamples())
+    if (numChannels <= 0 || numSamples <= 0 || numSamples > modelInput.getNumSamples())
     {
         if (! bypassed)
             buffer.clear();

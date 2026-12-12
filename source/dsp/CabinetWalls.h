@@ -17,8 +17,9 @@
     material, not the speaker. On a 4x12 in birch it sits under 300 Hz; in MDF it is
     lower, broader and quieter.
 
-    Two modes per box -- the fundamental of the baffle and of the side -- because a third
-    would be a number nobody could hear over the first two.
+    Three modes per box -- the baffle's fundamental, its second bending mode (2,1 / 1,2), and the
+    side's fundamental -- because a real wooden baffle rings as a low-mid cluster rather than one
+    isolated note.
 */
 class CabinetWalls
 {
@@ -59,7 +60,7 @@ private:
         float targetGain = 0.0f;
     };
 
-    std::array<Panel, 2> panels {};
+    std::array<Panel, 3> panels {};
     float panelScale = 1.0f;
 
     /** The chamber's pressure, held long enough to reach the capsule. Fixed and a power
@@ -89,10 +90,15 @@ inline float CabinetWalls::addTo (float microphone, float bafflePressure, float 
 
     write = (write + 1) & ringMask;
 
-    // Each wall moved by the air against it: the baffle by the box's spring and its standing waves
-    // along the depth, a side by the spring and those across the width.
+    // Each wall moved by the air against it: the baffle (fundamental and second bending mode) by
+    // the box's spring and its standing waves along the depth, a side by the spring and those
+    // across the width.
+    for (auto& panel : panels)
+        panel.gain += gainRamp * (panel.targetGain - panel.gain);
+
     auto wallPressure = panels[0].filter.process (onBaffle) * panels[0].gain;
-    wallPressure += panels[1].filter.process (onSide) * panels[1].gain;
+    wallPressure += panels[1].filter.process (onBaffle) * panels[1].gain;
+    wallPressure += panels[2].filter.process (onSide) * panels[2].gain;
 
     // Subtracted: the chamber's pressure rises as the cone moves in, and a wall pushed out by it
     // radiates the opposite of the cone's front -- below its mode, where it moves with the

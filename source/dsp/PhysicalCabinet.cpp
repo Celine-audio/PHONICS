@@ -62,6 +62,10 @@ void PhysicalCabinet::CloseMic::reset() noexcept
         for (auto& edge : tap.edges)
             edge.gain = 0.0f;
 
+        tap.edgeLpState = 0.0f;
+
+        tap.cutoutFilter.reset();
+
         for (auto& feature : tap.individual)
             feature.reset();
     }
@@ -112,6 +116,8 @@ void PhysicalCabinet::CloseMic::landOnTargets() noexcept
             edge.gain = edge.targetGain;
             edge.delaySamples = edge.targetDelay;
         }
+
+        tap.edgeLpCoefficient = tap.edgeTargetLp;
     }
 
     for (auto& port : portTaps)
@@ -330,6 +336,7 @@ void PhysicalCabinet::settle() noexcept
         {
             walkedLayout.drivers[(size_t) i].x = approach (was.drivers[(size_t) i].x, goal.drivers[(size_t) i].x);
             walkedLayout.drivers[(size_t) i].y = approach (was.drivers[(size_t) i].y, goal.drivers[(size_t) i].y);
+            walkedLayout.drivers[(size_t) i].rearMounted = goal.drivers[(size_t) i].rearMounted;
         }
 
         for (int i = 0; i < goal.portCount; ++i)
@@ -418,12 +425,14 @@ void PhysicalCabinet::settle() noexcept
 
     const auto layoutMoved = next.effectiveLayout() != current.effectiveLayout();
 
+    const auto tiltMoved = ! exactlyEqual (next.cabTiltDegrees, current.cabTiltDegrees);
+
     const auto roomMoved = ! exactlyEqual (next.roomSize, current.roomSize)
                         || ! exactlyEqual (next.roomDamping, current.roomDamping)
                         || ! exactlyEqual (next.cabX, current.cabX)
                         || ! exactlyEqual (next.cabY, current.cabY)
                         || ! exactlyEqual (next.cabAngleDegrees, current.cabAngleDegrees)
-                        || ! exactlyEqual (next.cabTiltDegrees, current.cabTiltDegrees)
+                        || tiltMoved
                         || roomMicMoved (0)
                         || roomMicMoved (1);
 
@@ -456,7 +465,7 @@ void PhysicalCabinet::settle() noexcept
         if (capsuleMoved[(size_t) i])
             rebuildMicCapsule (i);
 
-        if (geometryMoved[(size_t) i])
+        if (geometryMoved[(size_t) i] || tiltMoved)
             rebuildMicGeometry (i);
     }
 
@@ -842,12 +851,17 @@ void PhysicalCabinet::rebuildMicGeometry (int slot) noexcept
         const auto orientation = juce::degreesToRadians (Physics::coneSpread[(size_t) d].nodalDegrees);
         const auto facing = inPlane > 1.0e-5f ? (across * std::cos (orientation) + up * std::sin (orientation)) / inPlane : 0.0f;
 
+        // Rear-mounted speakers sit behind the baffle's circular cutout tunnel (depth = board
+        // thickness); front-mounted speakers sit flush on the front face (zero tunnel depth).
+        const auto boardThickness = Physics::materials[(size_t) juce::jlimit (0, Physics::numMaterials - 1, current.material)].thicknessM;
+        const auto cutoutDepth = position.rearMounted ? boardThickness : 0.0f;
+
         for (size_t z = 0; z < (size_t) Motor::Zones::count; ++z)
         {
             auto& zone = tap.zones[z];
             const auto inner = Motor::Zones::innerRadius[z] * radius;
             const auto outer = Motor::Zones::outerRadius[z] * radius;
-            const auto height = juce::jmax (1.0e-3f, out + Motor::Zones::recess[z] * coneDepth);
+            const auto height = juce::jmax (1.0e-3f, out + Motor::Zones::recess[z] * coneDepth + cutoutDepth);
 
             // How far the zone reaches, from the capsule: across the plane, from the nearest point
             // of the annulus to its farthest.
@@ -971,36 +985,70 @@ void PhysicalCabinet::rebuildMicGeometry (int slot) noexcept
             totalGain += lowFrequencyGain / spec.sd;
         }
 
-        // The baffle's edges (`EdgeTap`): left, right, bottom and top. Each is heard from the point on
-        // it nearest the cone, after the way there and the way on to the capsule, with its share of
-        // the cone's view of the baffle -- the angle between the corners at its ends.
+        // Baffle cutout rim diffraction for rear-mounted speakers: a circular wooden tunnel of
+        // depth `cutoutDepth` softens upper-mid presence around c / (4 * (h + 0.06 a)), more so
+        // off-axis where the cutout lip shadows the far rim of the cone. Front-mounted is flat.
+        if (position.rearMounted && cutoutDepth > 1.0e-4f)
+        {
+            const auto ratio = cutoutDepth / juce::jmax (0.04f, radius);
+            const auto cutoutHz = Dsp::clampFrequency (Physics::speedOfSound / (4.0f * (cutoutDepth + 0.06f * radius)), sampleRate);
+            const auto offAxisScale = 1.0f + 0.35f * juce::jlimit (0.0f, 1.0f, inPlane / juce::jmax (0.04f, radius));
+            tap.cutoutFilter.setShape (Dsp::Biquad::peak (cutoutHz, -14.0f * ratio * offAxisScale, 0.75f, sampleRate));
+        }
+        else
+        {
+            tap.cutoutFilter.setShape (Dsp::Biquad {});
+        }
+
+        // The baffle's edges (`EdgeTap`): left, right, bottom and top. Each is heard from the point
+        // on it nearest the cone in 3D (accounting for the upper baffle's slant setback), after the
+        // way there and the way on to the capsule, with its share of the cone's view of the baffle.
+        //
+        // Sound grazing along the baffle toward its edges is 90 degrees off the cone's axis. Above
+        // breakup the outer rim decouples while the inner cone and cap still radiate sideways, so
+        // the grazing corner follows the active inner radius (~0.4x piston radius, ~1.5-1.8 kHz on
+        // a 12") rather than the full rigid piston or full wideband breakup. And because the cabinet
+        // stands on the floor (`Diffraction.h`), the bottom edge meets a rigid floor boundary
+        // (+0.25 in-phase reinforcement, damped by floor/casters) rather than dropping off into free
+        // space (-0.5 inverted diffraction on left, right and top).
+        tap.edgeTargetLp = Dsp::onePoleCoefficient (Dsp::clampFrequency (Physics::beamCornerHz (0.4f * radius, 0.0f), sampleRate), sampleRate);
+
         const auto halfW = 0.5f * layout.widthM, halfH = 0.5f * layout.heightM;
         const std::array<std::array<float, 4>, 4> edges {{
-            {{ -halfW, cy, -halfW, -halfH }},   // the point on it, and a corner: the other is mirrored
-            {{ halfW, cy, halfW, -halfH }},
-            {{ cx, -halfH, -halfW, -halfH }},
-            {{ cx, halfH, -halfW, halfH }}
+            {{ -halfW, cy, -halfW, -halfH }},   // left
+            {{ halfW, cy, halfW, -halfH }},     // right
+            {{ cx, -halfH, -halfW, -halfH }},   // bottom (floor-coupled)
+            {{ cx, halfH, -halfW, halfH }}      // top
         }};
         const std::array<std::array<float, 2>, 4> otherCorner {{
             {{ -halfW, halfH }}, {{ halfW, halfH }}, {{ halfW, -halfH }}, {{ halfW, halfH }}
         }};
 
+        // Tilting the cabinet back pivots on its rear bottom edge (`Rooms.h`), lifting the front
+        // bottom edge off the floor by `depth * sin(tilt)` and decoupling it from the floor plane
+        // toward a free-space diffraction edge (-0.5) by ~15 cm of lift.
+        const auto frontLift = layout.depthM * std::sin (juce::degreesToRadians (current.cabTiltDegrees));
+        const auto floorDecouple = juce::jlimit (0.0f, 1.0f, frontLift / 0.15f);
+        const auto bottomCoeff = 0.25f * (1.0f - floorDecouple) - 0.5f * floorDecouple;
+
         for (size_t e = 0; e < 4; ++e)
         {
             auto& edge = tap.edges[e];
             const auto ex = edges[e][0], ey = edges[e][1];
+            const auto ez = -Physics::slantSetbackM (layout, ey);
             const auto ax = edges[e][2] - cx, ay = edges[e][3] - cy;
             const auto bx = otherCorner[e][0] - cx, by = otherCorner[e][1] - cy;
             const auto view = std::abs (std::atan2 (ax * by - ay * bx, ax * bx + ay * by));
 
-            const auto toEdge = std::sqrt ((ex - cx) * (ex - cx) + (ey - cy) * (ey - cy));
-            const auto dx = offset.x - ex, dy = offset.y - ey, dz = depth;
+            const auto toEdge = std::sqrt ((ex - cx) * (ex - cx) + (ey - cy) * (ey - cy) + (ez - cz) * (ez - cz));
+            const auto dx = offset.x - ex, dy = offset.y - ey, dz = depth - ez;
             const auto onward = juce::jmax (0.01f, std::sqrt (dx * dx + dy * dy + dz * dz));
             const auto cosIncidence = juce::jlimit (-1.0f, 1.0f, -(dx / onward) * axisX - (dz / onward) * axisZ - (dy / onward) * axisY);
             const auto pattern = (1.0f - polar) + polar * cosIncidence;
             const auto path = toEdge + onward;
 
-            edge.targetGain = -0.5f * (view / Dsp::twoPi) * pattern / juce::jmax (0.02f, path);
+            const auto edgeCoeff = (e == 2) ? bottomCoeff : -0.5f;
+            edge.targetGain = edgeCoeff * (view / Dsp::twoPi) * pattern / juce::jmax (0.02f, path);
             edge.targetDelay = juce::jmax (3.0f, path * toSamples);
         }
     }
@@ -1121,14 +1169,21 @@ float PhysicalCabinet::readCones (CloseMic& mic, const Dsp::Ramps& ramps) noexce
             cone += zone.lpState;
         }
 
+        cone = tap.cutoutFilter.process (cone);
         sum += tap.individual[2].process (tap.individual[1].process (tap.individual[0].process (cone))) * tap.sensitivity;
+
+        auto edgeSum = 0.0f;
 
         for (auto& edge : tap.edges)
         {
             edge.delaySamples += ramps.delay * (edge.targetDelay - edge.delaySamples);
             edge.gain += ramps.gain * (edge.targetGain - edge.gain);
-            sum += motor.readRear (edge.delaySamples) * edge.gain;
+            edgeSum += motor.readRear (edge.delaySamples) * edge.gain;
         }
+
+        tap.edgeLpCoefficient += ramps.gain * (tap.edgeTargetLp - tap.edgeLpCoefficient);
+        tap.edgeLpState += tap.edgeLpCoefficient * (edgeSum - tap.edgeLpState);
+        sum += tap.edgeLpState;
     }
 
     return sum;

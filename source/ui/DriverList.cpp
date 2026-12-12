@@ -17,10 +17,11 @@ namespace
     constexpr float rowsTop = 2.0f * headingHeight;
 
     // The columns, left to right: the speaker's number, the speaker -- its size and its model as one
-    // choice, `12" VINTAGE` -- where it is across and up the baffle, and the button that takes it out.
-    enum Column { numberColumn, speakerColumn, xColumn, yColumn, removeColumn, columnCount };
+    // choice, `12" VINTAGE` -- where it is across and up the baffle, rear or front mounting, and the
+    // button that takes it out.
+    enum Column { numberColumn, speakerColumn, xColumn, yColumn, mountColumn, removeColumn, columnCount };
 
-    constexpr std::array<float, columnCount> widths { 22.0f, 208.0f, 86.0f, 86.0f, 22.0f };
+    constexpr std::array<float, columnCount> widths { 22.0f, 164.0f, 62.0f, 62.0f, 88.0f, 22.0f };
 
     float leftOf (int column)
     {
@@ -51,6 +52,7 @@ namespace
             case speakerColumn: return "SPEAKER";
             case xColumn:      return "X CM";
             case yColumn:      return "Y CM";
+            case mountColumn:  return "MOUNT";
             default:           return {};
         }
     }
@@ -92,6 +94,17 @@ struct DriverList::Row
         bind (x, 40.0f, true);
         bind (y, 60.0f, false);
 
+        mount.setOptions ({ "REAR", "FRONT" });
+        mount.setStyle (false, 7.5f);
+        mount.setTitle ("Mount");
+        mount.onSelect = [this] (int choice)
+        {
+            owner.select (index);
+            auto next = owner.layout;
+            next.drivers[(size_t) index].rearMounted = (choice == 0);
+            owner.edit (next);
+        };
+
         remove.setGlyph (juce::String::fromUTF8 ("\xc3\x97"));
         remove.setTooltip ("Remove this speaker");
         remove.onClick = [this]
@@ -117,6 +130,7 @@ struct DriverList::Row
 
     Ui::Chooser speakerField { "Speaker" };
     Ui::NumberBox x, y;
+    Ui::Segments mount;
     Ui::Toggle remove { "Remove speaker" };
 };
 
@@ -128,7 +142,7 @@ DriverList::DriverList()
         rows[(size_t) i] = std::make_unique<Row> (*this, i);
         auto& r = *rows[(size_t) i];
 
-        for (auto* c : std::initializer_list<juce::Component*> { &r.speakerField, &r.x, &r.y, &r.remove })
+        for (auto* c : std::initializer_list<juce::Component*> { &r.speakerField, &r.x, &r.y, &r.mount, &r.remove })
             addChildComponent (c);
     }
 
@@ -158,7 +172,7 @@ void DriverList::setState (const Physics::CabinetLayout& next, int nextSpeaker, 
         auto& r = *rows[(size_t) i];
         const auto shown = i < layout.count;
 
-        for (auto* c : std::initializer_list<juce::Component*> { &r.speakerField, &r.x, &r.y, &r.remove })
+        for (auto* c : std::initializer_list<juce::Component*> { &r.speakerField, &r.x, &r.y, &r.mount, &r.remove })
             c->setVisible (shown);
 
         if (! shown)
@@ -169,6 +183,7 @@ void DriverList::setState (const Physics::CabinetLayout& next, int nextSpeaker, 
 
         r.x.setValue (d.x * 100.0f);
         r.y.setValue (d.y * 100.0f);
+        r.mount.setSelected (d.rearMounted ? 0 : 1);
         r.remove.setDimmed (layout.count <= 1);
     }
 
@@ -272,8 +287,9 @@ void DriverList::addSpeaker()
     if (! freeSpot (layout, size, spot))
         return;
 
+    const auto rearMounted = layout.count > 0 ? layout.drivers[(size_t) layout.count - 1].rearMounted : true;
     auto next = layout;
-    next.drivers[(size_t) next.count] = { size, spot.x, spot.y };
+    next.drivers[(size_t) next.count] = { size, spot.x, spot.y, rearMounted };
     ++next.count;
 
     select (next.count - 1);
@@ -289,6 +305,7 @@ void DriverList::resized()
         r.speakerField.setBounds (fieldAt (i, speakerColumn).toNearestInt());
         r.x.setBounds (fieldAt (i, xColumn).toNearestInt());
         r.y.setBounds (fieldAt (i, yColumn).toNearestInt());
+        r.mount.setBounds (fieldAt (i, mountColumn).toNearestInt());
         r.remove.setBounds (fieldAt (i, removeColumn).toNearestInt());
     }
 

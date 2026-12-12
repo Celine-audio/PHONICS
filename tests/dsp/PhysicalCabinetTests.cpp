@@ -683,3 +683,71 @@ TEST_CASE ("Physics: six speakers are six speakers")
     // cabinet's own trim is what keeps the comparison a comparison.
     REQUIRE (largest < smallest * 2.5f);
 }
+
+TEST_CASE ("Physics: baffle wall gain and floor-coupled bottom edge")
+{
+    // Material gainDb must actually scale panel radiation: Solid Pine (-3 dB) > Birch (-5 dB) > MDF (-9.5 dB).
+    const auto layout = Physics::layoutFor (Physics::Preset::usTrad);
+    const auto measureWallEnergy = [&] (int materialIndex)
+    {
+        CabinetWalls walls;
+        walls.reset();
+        walls.build (Physics::materials[(size_t) materialIndex], layout, 1.0e-6f, 48000.0);
+        walls.setCapsuleDepth (0.05f, 48000.0);
+        walls.setHeardGain (3.0f);
+        walls.snap();
+
+        const auto ramps = Dsp::Ramps::forRate (48000.0);
+        double energy = 0.0;
+        for (int n = 0; n < 4096; ++n)
+        {
+            const float drive = (n == 0) ? 1.0f : 0.0f;
+            const float out = walls.addTo (0.0f, drive, drive, ramps.delay, ramps.gain);
+            energy += (double) out * (double) out;
+        }
+        return energy;
+    };
+
+    const auto mdfEnergy   = measureWallEnergy (1);
+    const auto birchEnergy = measureWallEnergy (0);
+    const auto pineEnergy  = measureWallEnergy (3);
+    REQUIRE (mdfEnergy < birchEnergy);
+    REQUIRE (birchEnergy < pineEnergy);
+
+    // On a floor-standing straight 4x12, the bottom edge couples to the floor rather than dropping
+    // off into free space, so a bottom cone carries more low-end weight than a top cone.
+    auto topSettings = settingsFor (Physics::Preset::usTrad, 0);
+    topSettings.mics[0].distanceCm = 12.0f;
+    topSettings.mics[0].offsetXCm = layout.drivers[0].x * 100.0f;
+    topSettings.mics[0].offsetYCm = layout.drivers[0].y * 100.0f; // top (+18.5 cm)
+
+    auto bottomSettings = topSettings;
+    bottomSettings.mics[0].offsetXCm = layout.drivers[2].x * 100.0f;
+    bottomSettings.mics[0].offsetYCm = layout.drivers[2].y * 100.0f; // bottom (-18.5 cm)
+
+    const auto topLow    = levelAt (topSettings, 100.0f);
+    const auto bottomLow = levelAt (bottomSettings, 100.0f);
+    REQUIRE (bottomLow > topLow);
+
+    // Tilting the cabinet back lifts the front bottom edge off the floor and decouples it from
+    // the floor boundary, thinning the bottom speaker's low end compared to standing flat.
+    auto tiltedBottom = bottomSettings;
+    tiltedBottom.cabTiltDegrees = 30.0f;
+    const auto tiltedLow = levelAt (tiltedBottom, 100.0f);
+    REQUIRE (tiltedLow < bottomLow);
+
+    // Front-mounted speakers sit flush on the baffle without a rear-mounted plywood cutout tunnel,
+    // so they preserve more upper-mid presence around the cutout cavity frequency (~3.5 kHz) on a
+    // per-speaker basis.
+    auto rearMount = bottomSettings;
+    rearMount.customLayout = true;
+    rearMount.layout = layout;
+    rearMount.layout.drivers[2].rearMounted = true;
+
+    auto frontMount = rearMount;
+    frontMount.layout.drivers[2].rearMounted = false;
+
+    const auto rearUpperMid  = levelAt (rearMount, 3500.0f);
+    const auto frontUpperMid = levelAt (frontMount, 3500.0f);
+    REQUIRE (frontUpperMid > rearUpperMid);
+}

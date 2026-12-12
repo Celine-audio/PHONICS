@@ -30,11 +30,11 @@
     - **Cone** -- above a few hundred hertz the cone stops behaving as a piston and
       breaks up. `DriverSpec::breakupHz` and the mode ladder in PhysicalCabinet model
       that as a bank of resonances instead of a filter someone drew by ear.
-    - **Cabinet** -- the enclosed air is a compliance, and (for ported boxes) the port is
-      a mass on that compliance: a Helmholtz resonator, tuned by `tuningHz`. Baffle
-      dimensions decide where the cones sit, so where the microphone starts to hear
-      individual cones rather than one cabinet, and the note the panels ring at. The
-      baffle step -- radiation turning from all-round into half-space -- is not modelled.
+    - **Cabinet** -- the enclosed air is a compliance and a bank of interior standing-wave
+      modes, and (for ported boxes) each port is a waveguide tuned by `tuningHz`. Baffle
+      dimensions decide where the cones sit, the baffle's fundamental and second bending modes
+      (`CabinetWalls`), and its 3D edge diffraction (`EdgeTap`) with grazing-angle piston
+      rolloff and floor coupling at the bottom edge.
     - **Microphone** -- `MicSpec` is a capsule, not a curve. Its polar pattern comes from
       how much of it is pressure and how much is pressure *gradient*; the gradient part
       is also what makes it loud-mouthed up close (the proximity effect) and what makes a

@@ -23,7 +23,15 @@ namespace Physics
         float x = 0.0f;   // metres from the baffle's centre, right positive
         float y = 0.0f;   // metres from the baffle's centre, up positive
 
-        bool operator== (const LayoutDriver& o) const noexcept { return size == o.size && juce::exactlyEqual (x, o.x) && juce::exactlyEqual (y, o.y); }
+        /** Whether this speaker is bolted to the back of the baffle (true: recessed behind the
+            board's cutout tunnel) or front-loaded flush on the baffle (false). */
+        bool rearMounted = true;
+
+        bool operator== (const LayoutDriver& o) const noexcept
+        {
+            return size == o.size && juce::exactlyEqual (x, o.x) && juce::exactlyEqual (y, o.y)
+                && rearMounted == o.rearMounted;
+        }
     };
 
     /** The limits a built cabinet is held to. The width and height are what the
@@ -286,7 +294,7 @@ namespace Physics
         const auto size = sizeOf (*cabinet.driver);
 
         for (int i = 0; i < layout.count; ++i)
-            layout.drivers[(size_t) i] = { size, cabinet.positions[i].x, cabinet.positions[i].y };
+            layout.drivers[(size_t) i] = { size, cabinet.positions[i].x, cabinet.positions[i].y, cabinet.rearMounted };
 
         // The ports, at the length that tunes this box to the preset's tuning.
         if (cabinet.tuningHz > 0.0f && cabinet.portCount > 0 && cabinet.portPositions != nullptr)

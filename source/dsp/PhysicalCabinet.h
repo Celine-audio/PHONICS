@@ -186,8 +186,21 @@ private:
         std::array<ZoneTap, Motor::Zones::count> zones {};
         std::array<EdgeTap, 4> edges {};
 
+        /** Sound grazing along the baffle toward its edges is 90 degrees off the cone's axis, so it
+            rolls off at the cone's piston beaming corner (`Physics::beamCornerHz(radius, 0)`).
+            Without this, full-bandwidth breakup energy hits the four discrete edge points and adds
+            artificial high-frequency comb ripple. */
+        float edgeLpCoefficient = 1.0f;
+        float edgeTargetLp = 1.0f;
+        float edgeLpState = 0.0f;
+
         /** Which motor's ring this cone reads: its speaker size. */
         int motor = Physics::size12;
+
+        /** Baffle cutout cavity filter for rear-mounted speakers: flat (unity) when front-mounted,
+            or a gentle wooden-rim diffraction dip around c / (4 * (h + 0.06 a)) when the cone sits
+            behind a baffle cutout of thickness `h`. */
+        Dsp::Biquad cutoutFilter;
 
         /** This speaker's own differences from the others of its size (`Physics::coneSpread`): its
             sensitivity, and three peaks or dips in its breakup region, on what its cone is heard to
