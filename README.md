@@ -28,11 +28,7 @@
 </p>
 
 <p align="center">
-  <img alt="PHONICS's editor in close view: 3D slanted 4x12 cabinet with three microphones on the left, mic sheet underneath, front and side cab builder on the right, and frequency response and speaker impedance along the bottom." src="docs/screenshots/interface.png" width="900">
-</p>
-
-<p align="center">
-  <img alt="PHONICS's editor in room view with a custom 70 by 62 centimetre cabinet holding a 12, a 10, and an 8 inch speaker, stereo room microphones, and room parameters." src="docs/screenshots/builder.png" width="900">
+  <img alt="PHONICS moving close microphones on a 3D 4x12 cabinet, reshaping the enclosure and cycling amp models in the cab builder, and zooming out to position the cabinet and stereo microphones in the room." src="docs/screenshots/interface.gif" width="900">
 </p>
 
 ## How it works
