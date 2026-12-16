@@ -1,0 +1,601 @@
+#include "MicSheet.h"
+
+#include "Parameters.h"
+#include "Lean.h"
+
+#include "physics/Physics.h"
+
+#include <cmath>
+
+using namespace Ui;
+
+namespace
+{
+    const juce::String degree = juce::String::fromUTF8 ("\xc2\xb0");
+
+    const juce::String oStroke = juce::String::fromUTF8 ("\xc3\x98");
+
+    // The sheet's grid, in the design's pixels, from the page's spacing. Each microphone is a row
+    // of cells; the headers and the rows share the same column edges, so a column reads straight
+    // down. A field is its cell less half the grid gap on each side, so two neighbours are a gap apart.
+    constexpr float inner = (float) Space::inner;
+    constexpr float gutter = (float) Space::gutter;
+    constexpr float cellGap = (float) Space::cell;
+    constexpr float rowHeight = (float) Space::row;
+    constexpr float headingHeight = (float) Space::sectionHeader;
+    constexpr int rowCount = PhysicalCabinet::Settings::maxMics;
+
+    // Down the sheet: the group headings, a gutter, the column names, then one row per microphone.
+    // The gutter sets the column names off from the headings' rules, as the title does in ROOM,
+    // so the rows start at the same height in both inspectors.
+    constexpr float groupTop = inner;
+    constexpr float columnTop = groupTop + headingHeight + gutter;
+    constexpr float rowsTop = columnTop + headingHeight;
+    constexpr float rowsBottom = rowsTop + (float) rowCount * rowHeight;
+
+    // The pattern's glyph, and the space between it and the abbreviation beside it.
+    constexpr float patternGlyph = 14.0f;
+    constexpr float patternGap = 4.0f;
+
+    enum Column { onColumn, modelColumn, gainColumn, phaseColumn, xColumn, yColumn, distanceColumn, angleColumn,
+                  elevationColumn, patternColumn, proxColumn, capsuleColumn, columnCount };
+
+    enum Group { signalGroup, positionGroup, infoGroup, groupCount };
+
+    enum class Kind { toggle, chooser, number, info };
+
+    Group groupOf (int column)
+    {
+        if (column <= phaseColumn)  return signalGroup;
+        if (column <= elevationColumn) return positionGroup;
+        return infoGroup;
+    }
+
+    Kind kindOf (int column)
+    {
+        switch (column)
+        {
+            case onColumn:
+            case phaseColumn:       return Kind::toggle;
+            case modelColumn:       return Kind::chooser;
+            case patternColumn:
+            case proxColumn:
+            case capsuleColumn:     return Kind::info;
+            default:                return Kind::number;
+        }
+    }
+
+    juce::String headerFor (int column)
+    {
+        switch (column)
+        {
+            case onColumn:       return "ON";
+            case modelColumn:    return "MODEL";
+            case gainColumn:     return "GAIN DB";
+            case phaseColumn:    return oStroke;
+            case xColumn:        return "X CM";
+            case yColumn:        return "Y CM";
+            case distanceColumn: return "DIST CM";
+            case angleColumn:    return "ANGLE H " + degree;
+            case elevationColumn: return "ANGLE V " + degree;
+            case patternColumn:  return "PATTERN";
+            case proxColumn:     return "PROX DB";
+            default:             return "CAPSULE";
+        }
+    }
+
+    /** The sample that stands for a number column's widest value: the number boxes show one decimal
+        and the angle none, and these are the longest of the values each can take. */
+    juce::String sampleFor (int column)
+    {
+        switch (column)
+        {
+            case gainColumn:     return "-30.0";
+            case xColumn:        return "-40.0";
+            case yColumn:        return "-60.0";
+            case distanceColumn: return "32.0";
+            default:             return "-60";
+        }
+    }
+
+    // The fonts each cell is drawn in, so the widths are measured in the faces they are shown in.
+    juce::Font headerFont()   { return spaced (medium (7.5f), 1.0f); }
+    juce::Font toggleFont()   { return medium (9.0f); }
+    juce::Font chooserFont()  { return medium (8.5f); }
+    juce::Font numberFont()   { return mono (9.5f); }
+    juce::Font infoFont()     { return mono (8.5f); }
+
+    float widthOf (const juce::Font& font, const juce::String& s)
+    {
+        return juce::GlyphArrangement::getStringWidth (font, s);
+    }
+
+    /** A proximity lift as the info cell shows it: signed, to one decimal. */
+    juce::String proxText (float db)
+    {
+        return (db >= 0.0f ? "+" : "") + juce::String (db, 1);
+    }
+
+    /** The pattern names the info cell can show. */
+    constexpr std::array<const char*, 4> patternWords { "OMNI", "CARD", "HYPER", "FIG 8" };
+
+    /** The widest text a column can show, in its own face, for every microphone the model has. A field
+        keeps its text inside its own inset, and a chooser keeps its own room for the chevron, so each
+        adds that to the text it holds: the column is as wide as the widest thing it has to say. */
+    float contentWidth (int column)
+    {
+        const auto header = widthOf (headerFont(), headerFor (column));
+
+        switch (column)
+        {
+            case onColumn:
+            case phaseColumn:
+            {
+                // A switch is narrow: its glyph and the name above it, and no more.
+                const auto glyph = column == onColumn ? widthOf (toggleFont(), "OFF") : widthOf (toggleFont(), oStroke);
+                return juce::jmax (header + 12.0f, glyph + 16.0f, 28.0f);
+            }
+
+            case modelColumn:
+            {
+                auto widest = 0.0f;
+
+                for (int i = 0; i < Physics::numMics; ++i)
+                    widest = juce::jmax (widest, widthOf (chooserFont(), Mics::shortName (i)));
+
+                // The chooser's text is inset six and the chevron takes eighteen at the right.
+                return juce::jmax (header + 8.0f, widest + 32.0f);
+            }
+
+            case gainColumn:
+            case xColumn:
+            case yColumn:
+            case distanceColumn:
+            case angleColumn:
+            case elevationColumn:
+                return juce::jmax (header + 8.0f, widthOf (numberFont(), sampleFor (column)) + 18.0f);
+
+            case patternColumn:
+            {
+                auto widest = 0.0f;
+
+                for (const auto* word : patternWords)
+                    widest = juce::jmax (widest, widthOf (infoFont(), word));
+
+                return juce::jmax (header + 8.0f, patternGlyph + patternGap + widest + 8.0f);
+            }
+
+            case proxColumn:
+            {
+                // The lift is greatest at the nearest the capsule can stand, so that is the widest it reads.
+                auto widest = 0.0f;
+
+                for (int i = 0; i < Physics::numMics; ++i)
+                    widest = juce::jmax (widest, widthOf (infoFont(), proxText (Mics::proximityDb (Physics::mics[(size_t) i], 0.03f))));
+
+                return juce::jmax (header + 8.0f, widest + 8.0f);
+            }
+
+            default:
+            {
+                // The capsule the model was drawn from.
+                auto widest = 0.0f;
+
+                for (int i = 0; i < Physics::numMics; ++i)
+                    widest = juce::jmax (widest, widthOf (infoFont(), juce::String (Physics::mics[(size_t) i].inspiredBy).toUpperCase()));
+
+                return juce::jmax (header + 8.0f, widest + 8.0f);
+            }
+        }
+    }
+
+    /** Where every column sits across the sheet: a label column for the microphone's name, then the
+        three groups in order, with the page's gutter between each pair of blocks. The columns take
+        what their content needs, and the width that is left over is shared out among the columns that
+        hold text or a number, so the toggles stay narrow and the sheet still fills the left half. */
+    struct Geometry
+    {
+        float labelLeft = inner;
+        float labelWidth = 0.0f;
+        float right = 0.0f;
+        std::array<float, columnCount> left {}, width {};
+        std::array<float, groupCount> groupLeft {}, groupWidth {};
+    };
+
+    Geometry computeGeometry()
+    {
+        Geometry g;
+
+        auto labelText = 0.0f;
+
+        for (int i = 0; i < rowCount; ++i)
+            labelText = juce::jmax (labelText, widthOf (spaced (medium (7.5f), 1.0f), "MIC " + juce::String (i + 1)));
+
+        g.labelWidth = labelText + 2.0f * cellGap;
+
+        // Four blocks side by side, so three gutters between them.
+        const auto available = (float) MicSheet::designWidth - 2.0f * inner - g.labelWidth - 3.0f * gutter;
+
+        auto content = 0.0f;
+        auto sharers = 0;
+
+        std::array<float, columnCount> natural {};
+
+        for (int c = 0; c < columnCount; ++c)
+        {
+            natural[(size_t) c] = contentWidth (c);
+            content += natural[(size_t) c];
+
+            if (kindOf (c) != Kind::toggle)
+                ++sharers;
+        }
+
+        const auto share = sharers > 0 ? juce::jmax (0.0f, available - content) / (float) sharers : 0.0f;
+
+        auto x = g.labelLeft + g.labelWidth + gutter;
+
+        for (int group = 0; group < groupCount; ++group)
+        {
+            g.groupLeft[(size_t) group] = x;
+
+            for (int c = 0; c < columnCount; ++c)
+            {
+                if (groupOf (c) != (Group) group)
+                    continue;
+
+                g.left[(size_t) c] = x;
+                g.width[(size_t) c] = natural[(size_t) c] + (kindOf (c) == Kind::toggle ? 0.0f : share);
+                x += g.width[(size_t) c];
+            }
+
+            g.groupWidth[(size_t) group] = x - g.groupLeft[(size_t) group];
+            x += gutter;
+        }
+
+        g.right = x - gutter;
+        return g;
+    }
+
+    const Geometry& geometry()
+    {
+        // Measured once: the fonts and the microphones' names are constants, so the grid never changes.
+        static const auto grid = computeGeometry();
+        return grid;
+    }
+
+    float rowTop (int row)
+    {
+        return rowsTop + (float) row * rowHeight;
+    }
+
+    juce::Rectangle<float> cellAt (int row, int column)
+    {
+        const auto& g = geometry();
+        return { g.left[(size_t) column], rowTop (row), g.width[(size_t) column], rowHeight };
+    }
+
+    juce::Rectangle<float> fieldAt (int row, int column)
+    {
+        return cellAt (row, column).reduced (cellGap * 0.5f);
+    }
+
+    /** The outline of a capsule's polar response, drawn small. It is the curve the model uses, so the
+        glyph and the word beside it name the same pattern. */
+    void drawPatternGlyph (juce::Graphics& g, juce::Rectangle<float> glyph, float polar, juce::Colour ink)
+    {
+        const auto centre = glyph.getCentre();
+        // Half a pixel in from the box, so the stroke is not cut off at its edge.
+        const auto radius = 0.5f * glyph.getWidth() - 0.5f;
+
+        juce::Path curve;
+
+        for (int k = 0; k <= 90; ++k)
+        {
+            const auto angle = juce::MathConstants<float>::twoPi * (float) k / 90.0f;
+            const auto r = std::abs ((1.0f - polar) + polar * std::cos (angle)) * radius;
+            const juce::Point<float> at (centre.x + r * std::sin (angle), centre.y - r * std::cos (angle));
+
+            if (k == 0) curve.startNewSubPath (at);
+            else        curve.lineTo (at);
+        }
+
+        curve.closeSubPath();
+        g.setColour (ink);
+        g.strokePath (curve, juce::PathStrokeType (1.0f));
+    }
+
+    /** The glyph and the pattern's name, each in a column of its own: every row's glyph at one
+        place and every row's name left-aligned at another, so the four read down as two straight
+        columns rather than as four centred pairs of different widths. */
+    void drawPattern (juce::Graphics& g, juce::Rectangle<float> cell, float polar, juce::Colour ink)
+    {
+        const auto left = cell.getX() + 6.0f;
+
+        drawPatternGlyph (g, { left, cell.getCentreY() - patternGlyph * 0.5f, patternGlyph, patternGlyph }, polar, ink);
+        text (g, Mics::patternName (polar), cell.withLeft (left + patternGlyph + patternGap), infoFont(), ink);
+    }
+}
+
+//==============================================================================
+struct MicSheet::Row
+{
+    Row (MicSheet& o, int i);
+
+    MicSheet& owner;
+    const int index;
+
+    Ui::Toggle on { "Microphone on" };
+    Ui::Chooser model { "Microphone model" };
+    Ui::NumberBox gain, x, y, distance, angle, elevation;
+    Ui::Toggle invert { "Polarity" };
+};
+
+MicSheet::Row::Row (MicSheet& o, int i)
+    : owner (o), index (i)
+{
+    const auto n = juce::String (i + 1);
+
+    on.setTooltip ("Toggle microphone " + n);
+    on.setGlyph ("OFF");
+    on.onClick = [this]
+    {
+        owner.select (index);
+        const auto next = ! on.getToggleState();
+        on.setToggleState (next, juce::dontSendNotification);
+        owner.value (ParamID::mic[(size_t) index].enabled, next ? 1.0f : 0.0f);
+    };
+
+    model.setTooltip ("Select microphone model");
+    model.onClick = [this]
+    {
+        owner.select (index);
+        owner.showModelMenu (index);
+    };
+
+    // Each number is one of the microphone's parameters, found through its ID table, so the
+    // same drag and gesture code serves every row.
+    const auto bind = [this] (Ui::NumberBox& box, const char* ParamID::MicIDs::* field, float low, float high,
+                              float fallback, int decimals)
+    {
+        box.setRange (low, high, fallback, decimals);
+
+        box.onGesture = [this, field] (bool begin)
+        {
+            if (begin)
+                owner.select (index);
+
+            owner.gesture (ParamID::mic[(size_t) index].*field, begin);
+        };
+
+        box.onChange = [this, field] (float v)
+        {
+            owner.value (ParamID::mic[(size_t) index].*field, v);
+        };
+    };
+
+    bind (gain, &ParamID::MicIDs::level, -30.0f, 6.0f, 0.0f, 1);
+    bind (x, &ParamID::MicIDs::offsetX, -40.0f, 40.0f, 0.0f, 1);
+    bind (y, &ParamID::MicIDs::offsetY, -60.0f, 60.0f, 0.0f, 1);
+    bind (distance, &ParamID::MicIDs::distance, 3.0f, 32.0f, 7.0f, 1);
+    bind (angle, &ParamID::MicIDs::angle, -60.0f, 60.0f, 0.0f, 0);
+    bind (elevation, &ParamID::MicIDs::angleV, -60.0f, 60.0f, 0.0f, 0);
+
+    for (auto* box : { &gain, &x, &y, &distance, &angle, &elevation })
+        box->setJustification (juce::Justification::centred);
+
+    invert.setGlyph (oStroke);
+    invert.setTooltip ("Invert microphone polarity");
+    invert.onClick = [this]
+    {
+        owner.select (index);
+        const auto next = ! invert.getToggleState();
+        invert.setToggleState (next, juce::dontSendNotification);
+        owner.value (ParamID::mic[(size_t) index].invert, next ? 1.0f : 0.0f);
+    };
+}
+
+//==============================================================================
+MicSheet::MicSheet()
+{
+    for (int i = 0; i < rowCount; ++i)
+    {
+        rows_[(size_t) i] = std::make_unique<Row> (*this, i);
+        auto& r = *rows_[(size_t) i];
+
+        // Every microphone has its switch, the first included.
+        addAndMakeVisible (r.on);
+        addAndMakeVisible (r.model);
+        addAndMakeVisible (r.gain);
+        addAndMakeVisible (r.invert);
+        addAndMakeVisible (r.x);
+        addAndMakeVisible (r.y);
+        addAndMakeVisible (r.distance);
+        addAndMakeVisible (r.angle);
+        addAndMakeVisible (r.elevation);
+    }
+
+    setTitle ("Microphones");
+    setSize (designWidth, designHeight);
+}
+
+MicSheet::~MicSheet() = default;
+
+void MicSheet::setState (const PhysicalCabinet::Settings& next, int selectedSlot)
+{
+    const auto nextSelected = juce::jlimit (0, rowCount - 1, selectedSlot);
+    const auto changed = ! (next == settings) || nextSelected != selected;
+
+    settings = next;
+    selected = nextSelected;
+
+    for (int i = 0; i < rowCount; ++i)
+    {
+        const auto& mic = settings.mics[(size_t) i];
+        auto& r = *rows_[(size_t) i];
+        const auto on = mic.enabled;
+
+        r.on.setToggleState (on, juce::dontSendNotification);
+        r.on.setGlyph (on ? "ON" : "OFF");
+
+        r.model.setText (Mics::shortName (mic.model));
+        r.model.setDimmed (! on);
+
+        r.gain.setValue (mic.levelDb);
+        r.x.setValue (mic.offsetXCm);
+        r.y.setValue (mic.offsetYCm);
+        r.distance.setValue (mic.distanceCm);
+        r.angle.setValue (mic.angleDegrees);
+        r.elevation.setValue (mic.elevationDegrees);
+
+        for (auto* box : { &r.gain, &r.x, &r.y, &r.distance, &r.angle, &r.elevation })
+            box->setDimmed (! on);
+
+        r.invert.setToggleState (mic.invert, juce::dontSendNotification);
+        r.invert.setDimmed (! on);
+    }
+
+    if (changed)
+        repaint();
+}
+
+void MicSheet::value (const char* parameterID, float v)
+{
+    if (onParameter)
+        onParameter (parameterID, v);
+}
+
+void MicSheet::gesture (const char* parameterID, bool begin)
+{
+    if (onGesture)
+        onGesture (parameterID, begin);
+}
+
+void MicSheet::select (int slot)
+{
+    if (onSelected)
+        onSelected (slot);
+}
+
+void MicSheet::showModelMenu (int slot)
+{
+    juce::PopupMenu menu;
+    const auto& families = Mics::families();
+
+    for (size_t f = 0; f < families.size(); ++f)
+    {
+        menu.addSectionHeader (Mics::familyHeadings()[f]);
+
+        for (const auto micIndex : families[f])
+        {
+            juce::PopupMenu::Item item (Mics::menuLabel (micIndex));
+            item.setTicked (micIndex == settings.mics[(size_t) slot].model);
+            item.setAction ([this, slot, micIndex] { value (ParamID::mic[(size_t) slot].model, (float) micIndex); });
+            menu.addItem (item);
+        }
+    }
+
+    menu.setLookAndFeel (&getLookAndFeel());
+    menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&rows_[(size_t) slot]->model));
+}
+
+//==============================================================================
+void MicSheet::resized()
+{
+    for (int i = 0; i < rowCount; ++i)
+    {
+        auto& r = *rows_[(size_t) i];
+
+        r.on.setBounds (fieldAt (i, onColumn).toNearestInt());
+        r.model.setBounds (fieldAt (i, modelColumn).toNearestInt());
+        r.gain.setBounds (fieldAt (i, gainColumn).toNearestInt());
+        r.invert.setBounds (fieldAt (i, phaseColumn).toNearestInt());
+        r.x.setBounds (fieldAt (i, xColumn).toNearestInt());
+        r.y.setBounds (fieldAt (i, yColumn).toNearestInt());
+        r.distance.setBounds (fieldAt (i, distanceColumn).toNearestInt());
+        r.angle.setBounds (fieldAt (i, angleColumn).toNearestInt());
+        r.elevation.setBounds (fieldAt (i, elevationColumn).toNearestInt());
+    }
+}
+
+void MicSheet::mouseDown (const juce::MouseEvent& e)
+{
+    // A click on a row's label, a gutter or a TECHNICAL figure selects that microphone. The controls take
+    // their own clicks, and a click on a heading selects nothing: the headings name the columns, not a
+    // microphone.
+    const auto& g = geometry();
+
+    if (e.position.y < rowsTop || e.position.y >= rowsBottom)
+        return;
+
+    if (e.position.x < g.labelLeft || e.position.x > g.right)
+        return;
+
+    select (juce::jlimit (0, rowCount - 1, (int) ((e.position.y - rowsTop) / rowHeight)));
+}
+
+void MicSheet::paint (juce::Graphics& g)
+{
+    const auto& grid = geometry();
+
+    // No ground of its own: the page paints the inspector's ground, which stays put while the two
+    // inspectors fade in and out over it (see PhysicsPanel::updateSidePanels).
+
+    // The group headings. Each spans its columns, and its rule runs under them at the width of the
+    // fields, so the rule starts and stops where the first and last field do.
+    const std::array<const char*, groupCount> headings { "SIGNAL", "POSITION", "TECHNICAL" };
+
+    for (int group = 0; group < groupCount; ++group)
+        Sheet::drawHeading (g, { grid.groupLeft[(size_t) group] + cellGap * 0.5f, groupTop,
+                                 grid.groupWidth[(size_t) group] - cellGap, headingHeight },
+                            headings[(size_t) group]);
+
+    // The column names, each centred over its column.
+    // The labels stand clear of the selection's bar, so the bar marks the row and touches no word.
+    constexpr auto labelInset = 8.0f;
+
+    text (g, "MIC", { grid.labelLeft + labelInset, columnTop, grid.labelWidth - labelInset, headingHeight },
+          headerFont(), Theme::phLabel());
+
+    for (int c = 0; c < columnCount; ++c)
+        text (g, headerFor (c), { grid.left[(size_t) c], columnTop, grid.width[(size_t) c], headingHeight },
+              headerFont(), Theme::phLabel(), juce::Justification::centred);
+
+    // The selected microphone's row: a band a step lighter than the ground behind its cells, and a
+    // short accent bar at its left edge. Nothing is drawn over a cell or a word, so the selection
+    // never sits on top of what it selects.
+    {
+        const juce::Rectangle<float> row (grid.labelLeft, rowTop (selected), grid.right - grid.labelLeft, rowHeight);
+        g.setColour (Theme::phTile());
+        g.fillRect (row);
+        g.setColour (Theme::accent());
+        g.fillRect (row.withWidth (2.0f).reduced (0.0f, 3.0f));
+    }
+
+    // The row labels: the microphone's name, in the label column. A disabled microphone's name is
+    // faint, as its cells are dimmed, and the selected one is the ink.
+    for (int i = 0; i < rowCount; ++i)
+    {
+        const auto isSelected = i == selected;
+        const auto enabled = settings.mics[(size_t) i].enabled;
+        const auto ink = isSelected ? Theme::phInk() : (enabled ? Theme::phLabel() : Theme::phFaint());
+
+        text (g, "MIC " + juce::String (i + 1),
+              { grid.labelLeft + labelInset, rowTop (i), grid.labelWidth - labelInset, rowHeight },
+              headerFont(), ink);
+    }
+
+    // The TECHNICAL cells: read-only, so they are text with no field round them, in the faint mono.
+    for (int i = 0; i < rowCount; ++i)
+    {
+        const auto& mic = settings.mics[(size_t) i];
+        const auto& spec = Physics::mics[(size_t) juce::jlimit (0, Physics::numMics - 1, mic.model)];
+        const auto ink = mic.enabled ? Theme::phDim() : Theme::phFaint();
+
+        drawPattern (g, cellAt (i, patternColumn), spec.polar, ink);
+
+        text (g, proxText (Mics::proximityDb (spec, mic.distanceCm * 0.01f)), cellAt (i, proxColumn), infoFont(), ink,
+              juce::Justification::centred);
+        text (g, juce::String (spec.inspiredBy).toUpperCase(), cellAt (i, capsuleColumn), infoFont(), ink,
+              juce::Justification::centred);
+    }
+}

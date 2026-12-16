@@ -1,0 +1,293 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PHONICS — where the numbers come from</title>
+<style>
+  :root {
+    --page: #121212; --well: #181818; --tile: #202020; --rule: #2c2c2c;
+    --ink: #e8e8e8; --dim: #a8a8a8; --label: #7c7c7c; --faint: #5a5a5a;
+    --accent: #9b6bff; --pub: #6fbf8f; --der: #6fa8d6; --est: #d6a24f; --none: #c86b6b;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--page); color: var(--ink);
+         font: 14px/1.55 Inter, -apple-system, "Helvetica Neue", Arial, sans-serif; }
+  main { max-width: 1180px; margin: 0 auto; padding: 48px 32px 96px; }
+  h1 { font-size: 22px; letter-spacing: .16em; text-transform: uppercase; margin: 0 0 6px; }
+  h2 { font-size: 12px; letter-spacing: .18em; text-transform: uppercase; color: var(--label);
+       border-bottom: 1px solid var(--rule); padding-bottom: 8px; margin: 48px 0 16px; }
+  h3 { font-size: 13px; letter-spacing: .08em; text-transform: uppercase; margin: 28px 0 8px; }
+  p, li { color: var(--dim); max-width: 78ch; }
+  .lede { color: var(--dim); font-size: 15px; }
+  code, .mono, td.n { font-family: "JetBrains Mono", ui-monospace, Menlo, monospace; font-size: 12px; }
+  table { width: 100%; border-collapse: collapse; margin: 8px 0 4px; }
+  th { text-align: left; font-size: 10.5px; letter-spacing: .12em; text-transform: uppercase;
+       color: var(--label); font-weight: 600; padding: 8px 10px; border-bottom: 1px solid var(--rule); }
+  td { padding: 9px 10px; border-bottom: 1px solid var(--rule); vertical-align: top; color: var(--ink); }
+  td.dim { color: var(--dim); }
+  tr:hover td { background: var(--well); }
+  a { color: var(--ink); text-decoration-color: var(--faint); text-underline-offset: 3px; }
+  a:hover { text-decoration-color: var(--accent); }
+  .tag { display: inline-block; font: 600 9.5px/1 "JetBrains Mono", ui-monospace, monospace; letter-spacing: .08em;
+         padding: 3px 5px; border: 1px solid currentColor; margin: 1px 4px 1px 0; vertical-align: 1px; }
+  .pub { color: var(--pub); } .der { color: var(--der); } .est { color: var(--est); } .none { color: var(--none); }
+  .legend { display: flex; gap: 22px; flex-wrap: wrap; margin: 18px 0 0; color: var(--dim); font-size: 13px; }
+  .cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 12px; margin-top: 12px; }
+  .card { background: var(--well); border: 1px solid var(--rule); padding: 14px 16px; }
+  .card b { display: block; font-size: 11px; letter-spacing: .14em; text-transform: uppercase; color: var(--label); margin-bottom: 6px; }
+  .card .big { font: 600 26px/1.1 "JetBrains Mono", ui-monospace, monospace; color: var(--ink); }
+  .note { border-left: 2px solid var(--accent); padding: 4px 0 4px 14px; margin: 14px 0; color: var(--dim); }
+  ul.src { columns: 2; column-gap: 32px; padding-left: 18px; }
+  ul.src li { break-inside: avoid; margin-bottom: 6px; font-size: 13px; }
+  @media (max-width: 760px) { ul.src { columns: 1; } main { padding: 28px 16px 64px; } }
+</style>
+</head>
+<body>
+<main>
+
+<h1>PHONICS — where the numbers come from</h1>
+<p class="lede">Every cabinet, speaker, microphone and board the model is built from: what each figure is, and where it came from.
+Read on 2026-11-25. The same tags are in the source code beside each number
+(<code>source/physics/Cabinets.h</code>, <code>Drivers.h</code>, <code>Microphones.h</code>, <code>Materials.h</code>) and in <code>RESEARCH.md</code>.</p>
+
+<div class="legend">
+  <span><span class="tag pub">PUBLISHED</span>printed by the maker (or a retailer quoting it, marked)</span>
+  <span><span class="tag der">DERIVED</span>worked out from published figures</span>
+  <span><span class="tag est">ESTIMATE</span>not published; chosen to sit with what is</span>
+  <span><span class="tag none">NOT FOUND</span>looked for, not found</span>
+</div>
+
+<div class="cards">
+  <div class="card"><b>Cabinets</b><span class="big">17</span><p>10 guitar, 7 bass, each a real cabinet</p></div>
+  <div class="card"><b>Speakers</b><span class="big">12</span><p>6 with full published Thiele–Small sets</p></div>
+  <div class="card"><b>Microphones</b><span class="big">12</span><p>pattern, range and body from the makers</p></div>
+  <div class="card"><b>Boards</b><span class="big">7</span><p>3 added for these cabinets</p></div>
+</div>
+
+<h2>How to read the cabinets</h2>
+<p>Internal volumes are <span class="tag der">DERIVED</span> for every cabinet: the outside size less the panels' thickness,
+less the wedge a slanted front takes out of the top half, and for a combo less an <span class="tag est">ESTIMATE</span> for the chassis.
+Port lengths are <span class="tag der">DERIVED</span> too: solved from the bore and the tuning with the Helmholtz formula and the textbook end corrections.
+Where a cone or a port sits on the baffle is read from the cabinet's photograph <span class="tag est">ESTIMATE</span>, since no maker publishes it.
+Choosing a preset on the page sets the box together with its speakers, its board and its back, as it comes.
+Horns and tweeters (DBS 7410, Ampeg HLFs, Markbass 151HR) are not modelled.</p>
+
+<h2>Guitar cabinets</h2>
+<table>
+<thead><tr><th>Preset</th><th>Drawn from</th><th>Size (W × H × D)</th><th>Build</th><th>Speakers</th><th>Estimated</th></tr></thead>
+<tbody>
+<tr><td>1x12 Lemon</td><td>Orange PPC112</td>
+  <td class="n"><span class="tag pub">PUB</span>550 × 450 × 290 mm<br><span class="tag der">DER</span>54 L</td>
+  <td class="dim"><span class="tag pub">PUB</span>18 mm birch ply (13-ply), closed back</td>
+  <td class="dim"><span class="tag pub">PUB</span>1 × Celestion Vintage 30</td>
+  <td class="dim">speaker centred</td></tr>
+<tr><td>1x12 US Deluxe</td><td>Fender '65 Deluxe Reverb</td>
+  <td class="n"><span class="tag pub">PUB</span>24.5 × 17.5 × 9.5 in<br><span class="tag der">DER</span>47 L</td>
+  <td class="dim"><span class="tag pub">PUB</span>birch plywood, open back</td>
+  <td class="dim"><span class="tag pub">PUB</span>1 × Jensen C12K</td>
+  <td class="dim">board thickness (5/8 in, the Twin's); chassis and reverb tank 5 L; how open the back is (0.45)</td></tr>
+<tr><td>2x12 UK Combo</td><td>Vox AC30</td>
+  <td class="n"><span class="tag pub">PUB</span>702 × 556 × 265 mm<br><span class="tag der">DER</span>77 L</td>
+  <td class="dim"><span class="tag pub">PUB</span>12 mm birch ply (hand-wired), open back</td>
+  <td class="dim"><span class="tag pub">PUB</span>2 × Celestion Alnico Blue</td>
+  <td class="dim">chassis 10 L; back openness (0.5); speaker places</td></tr>
+<tr><td>2x12 US Twin</td><td>Fender '65 Twin Reverb</td>
+  <td class="n"><span class="tag pub">PUB</span>26.5 × 19.87 × 10.5 in<br><span class="tag der">DER</span>64 L</td>
+  <td class="dim"><span class="tag pub">PUB</span>7-ply 5/8 in birch ply, open back</td>
+  <td class="dim"><span class="tag pub">PUB</span>2 × Jensen C12K</td>
+  <td class="dim">chassis 8 L; back openness (0.45)</td></tr>
+<tr><td>2x12 ZLA VS</td><td>Zilla vertical angled 2x12 (Big Block)</td>
+  <td class="n"><span class="tag pub">PUB</span>620 × 700 × 360 mm, 280 mm at the top<br><span class="tag der">DER</span>slant 12.9°, 123 L</td>
+  <td class="dim"><span class="tag pub">PUB</span>closed back<br><span class="tag est">EST</span>15 mm birch (Zilla: only the Panhead is 18 mm)</td>
+  <td class="dim"><span class="tag est">EST</span>2 × Vintage 30 (Zilla loads to order)</td>
+  <td class="dim">board; speakers. Zilla lists no model called "Vertical Slant": its vertical angled 2x12 is used</td></tr>
+<tr><td>2x12 ZLA Fat</td><td>Zilla Fatboy 2x12</td>
+  <td class="n"><span class="tag pub">PUB</span>760 × 470 × 360 mm<br><span class="tag der">DER</span>106 L</td>
+  <td class="dim"><span class="tag pub">PUB</span>closed back<br><span class="tag est">EST</span>15 mm birch</td>
+  <td class="dim"><span class="tag est">EST</span>2 × Vintage 30</td>
+  <td class="dim">board; speakers</td></tr>
+<tr><td>4x12 US Trad<br>4x12 US Trad Slant</td><td>Mesa Rectifier Traditional, straight and slant</td>
+  <td class="n"><span class="tag pub">PUB</span>29 7/8 × 30 1/4 × 14 1/4 in (slant)<br><span class="tag der">DER</span>173 L / 162 L</td>
+  <td class="dim"><span class="tag pub">PUB</span>marine grade Baltic birch, closed back</td>
+  <td class="dim"><span class="tag pub">PUB</span>4 × Celestion Vintage 30, UK made</td>
+  <td class="dim">slant angle 12°; the straight's size taken as the slant's (Mesa: same box, three inches shorter than the Standard)</td></tr>
+<tr><td>4x12 US OS<br>4x12 US OS Slant</td><td>Mesa Rectifier Standard (oversized), straight and slant</td>
+  <td class="n"><span class="tag pub">PUB</span>30 1/8 × 32 7/8 × 14 1/4 in (slant)<br><span class="tag der">DER</span>190 L / 178 L</td>
+  <td class="dim"><span class="tag pub">PUB</span>as the Traditional</td>
+  <td class="dim"><span class="tag pub">PUB</span>4 × Vintage 30, UK made</td>
+  <td class="dim">slant angle 12°</td></tr>
+</tbody>
+</table>
+
+<h2>Bass cabinets</h2>
+<table>
+<thead><tr><th>Preset</th><th>Drawn from</th><th>Size (W × H × D)</th><th>Build</th><th>Speakers</th><th>Estimated</th></tr></thead>
+<tbody>
+<tr><td>1x15 Brit DBS</td><td>Marshall DBS 7115</td>
+  <td class="n"><span class="tag none">NOT FOUND</span><br><span class="tag est">EST</span>606 × 606 × 370 mm (the DBS 7015)<br><span class="tag der">DER</span>109 L</td>
+  <td class="dim"><span class="tag pub">PUB</span>300 W, 8 Ω, ported, "the highest grade birch ply"</td>
+  <td class="dim"><span class="tag none">NOT FOUND</span> Marshall custom<br><span class="tag est">EST</span>Legend B15 stands in</td>
+  <td class="dim">size; driver; tuning 45 Hz; two 3 in front ports</td></tr>
+<tr><td>1x15 MB</td><td>Markbass Standard 151HR</td>
+  <td class="n"><span class="tag pub">PUB</span>593 × 598 × 483 mm<br><span class="tag der">DER</span>140 L</td>
+  <td class="dim"><span class="tag pub">PUB</span>400 W, 8 Ω, 40 Hz–20 kHz, rear ported; 18 mm plywood (retailer)</td>
+  <td class="dim"><span class="tag pub">PUB</span>custom 15 in neo by B&amp;C (retailer)<br><span class="tag est">EST</span>Legend B15 stands in</td>
+  <td class="dim">driver; tuning 40 Hz; one 4 in rear port; birch for the plywood</td></tr>
+<tr><td>2x15 Brit DBS</td><td>Marshall DBS 7215</td>
+  <td class="n"><span class="tag pub">PUB</span>698 × 1000 × 489 mm<br><span class="tag der">DER</span>289 L</td>
+  <td class="dim"><span class="tag pub">PUB</span>600 W, 4 Ω, ported, birch ply</td>
+  <td class="dim"><span class="tag est">EST</span>Legend B15 stands in</td>
+  <td class="dim">driver; tuning 40 Hz; two 4 in front ports</td></tr>
+<tr><td>4x10 Brit DBS</td><td>Marshall DBS 7410</td>
+  <td class="n"><span class="tag pub">PUB</span>698 × 698 × 380 mm<br><span class="tag der">DER</span>151 L</td>
+  <td class="dim"><span class="tag pub">PUB</span>800 W, 4 Ω, ported, horn, birch ply</td>
+  <td class="dim"><span class="tag est">EST</span>Legend B102 stands in</td>
+  <td class="dim">driver; tuning 50 Hz; two 9 cm front ports</td></tr>
+<tr><td>4x10 US SV</td><td>Ampeg SVT-410HLF</td>
+  <td class="n"><span class="tag pub">PUB</span>24 × 30 × 19 in (retailers)<br><span class="tag der">DER</span>192 L</td>
+  <td class="dim"><span class="tag pub">PUB</span>15 mm poplar ply, 3-hole front port, 500 W, 4 Ω</td>
+  <td class="dim"><span class="tag pub">PUB</span>4 custom Eminence tens + 1 in horn<br><span class="tag est">EST</span>Legend BP102 stands in</td>
+  <td class="dim">tuning 45 Hz (from the Heritage 410HLF's 48 Hz bottom); port bore 8 cm</td></tr>
+<tr><td>6x10 US SV</td><td>Ampeg SVT-610HLF</td>
+  <td class="n"><span class="tag pub">PUB</span>24 × 40 × 16 in (retailers)<br><span class="tag der">DER</span>215 L</td>
+  <td class="dim"><span class="tag pub">PUB</span>15 mm poplar ply, 3-hole front port, 600 W, 4 Ω, 53 Hz–18 kHz ±3 dB</td>
+  <td class="dim"><span class="tag pub">PUB</span>6 custom Eminence tens + horn<br><span class="tag est">EST</span>Legend BP102</td>
+  <td class="dim">tuning 50 Hz; port bore 8 cm</td></tr>
+<tr><td>8x10 US SV</td><td>Ampeg SVT-810E</td>
+  <td class="n"><span class="tag pub">PUB</span>26 × 48 × 16 in (retailers)<br><span class="tag der">DER</span>282 L</td>
+  <td class="dim"><span class="tag pub">PUB</span>15 mm poplar ply, sealed, "each pair of 10s sealed in its own chamber"</td>
+  <td class="dim"><span class="tag pub">PUB</span>8 custom Eminence tens, 2 in coils, 58 Hz–5 kHz ±3 dB, 4 Ω or 2 × 8 Ω (the manual)<br><span class="tag der">DER</span>eight 32 Ω tens in parallel: Eminence's Legend B810, sold as the 8x10's replacement</td>
+  <td class="dim">—</td></tr>
+</tbody>
+</table>
+<p class="note">Sealed pairs in the 8x10 give each cone an eighth of the box, which is exactly how the model shares one chamber among its cones, so the 810E's construction needs no special case.</p>
+
+<h2>Speakers</h2>
+<table>
+<thead><tr><th>In PHONICS</th><th>Speaker</th><th>Published</th><th>Estimated</th><th>Source</th></tr></thead>
+<tbody>
+<tr><td>Vintage</td><td>Celestion Vintage 30, UK made (Ipswich)</td><td class="dim n">Fs 75 Hz · Re 7.3 Ω · 100 dB · 70 Hz–5 kHz · 60 W · 50 oz ceramic · response curve (the same on Celestion's page and on Mesa's for the UK unit)</td><td class="dim">Mms, Qts, Le, Bl, Xmax; breakup read off the curve</td><td><a href="https://celestion.com/products/vintage-30">celestion.com</a>, <a href="https://store.mesaboogie.com/products/speaker-12-celestion-vintage-30-uk-made.html">Mesa store</a></td></tr>
+<tr><td>Greenback</td><td>Celestion G12M Greenback</td><td class="dim n">Fs 75 Hz · Re 6.7 Ω · 98 dB · 75 Hz–5 kHz</td><td class="dim">all else</td><td><a href="https://celestion.com/product/g12m-greenback/">celestion.com</a></td></tr>
+<tr><td>Creamback</td><td>Celestion G12M-65 Creamback</td><td class="dim n">Fs 75 Hz · Re 6.7 Ω · 97 dB · 75 Hz–5 kHz</td><td class="dim">all else</td><td><a href="https://celestion.com/product/g12m-65-creamback/">celestion.com</a></td></tr>
+<tr><td>Stage</td><td>Celestion G12K-100</td><td class="dim n">Fs 85 Hz · Re 7.0 Ω · 99 dB</td><td class="dim">all else</td><td>celestion.com</td></tr>
+<tr><td>American</td><td>Jensen C12N</td><td class="dim n">Full Thiele–Small set (Fs 113 Hz, Qts 1.02, Mms 29.9 g, Bl 10.46 Tm…)</td><td class="dim">breakup, roll-off</td><td><a href="https://www.jensentone.com/vintage-ceramic/c12n">jensentone.com</a></td></tr>
+<tr><td>Blue <span class="tag accent" style="color:var(--accent)">NEW</span></td><td>Celestion Blue (Alnico Blue, T.530)</td><td class="dim n">Fs 75 Hz · Re 6.4 Ω · 100 dB · 75 Hz–5 kHz · 15 W</td><td class="dim">Mms, Qts, Le, Bl, Xmax, breakup</td><td><a href="https://celestion.com/product/celestion-blue/">celestion.com</a></td></tr>
+<tr><td>Blackface <span class="tag" style="color:var(--accent)">NEW</span></td><td>Jensen C12K</td><td class="dim n">Fs 115 Hz · Re 6.75 Ω · Le 0.84 mH · Qms 16.4 · Qes 0.90 · Qts 0.82 · Mms 33.4 g · Sd 490.9 cm² · Bl 13.7 Tm · Xmax ±1 mm · 99 dB</td><td class="dim">breakup, roll-off</td><td><a href="https://www.jensentone.com/vintage-ceramic/c12k">jensentone.com</a></td></tr>
+<tr><td>Vintage 8</td><td>Jensen C8R</td><td class="dim n">Full set (Fs 126 Hz, Qts 1.8, Mms 9 g, Bl 4.7 Tm…)</td><td class="dim">breakup, roll-off</td><td><a href="https://www.jensentone.com/vintage-ceramic/c8r">jensentone.com</a></td></tr>
+<tr><td>Bass 10</td><td>Eminence Legend B102</td><td class="dim n">Full set (Fs 48 Hz, Qts 0.39, Mms 28 g, Xmax 3 mm…) + curve</td><td class="dim">—</td><td>Eminence datasheet (rev. 2005)</td></tr>
+<tr><td>Deep 10 <span class="tag" style="color:var(--accent)">NEW</span></td><td>Eminence Legend BP102</td><td class="dim n">Fs 35 Hz · Re 5.59 Ω · Le 0.83 mH · Qms 5.36 · Qes 0.47 · Qts 0.43 · Mms 38 g · Sd 334.5 cm² · Bl 10 Tm · Xmax 6.2 mm · 91.8 dB</td><td class="dim">roll-off read off the curve</td><td><a href="https://en.toutlehautparleur.com/media/catalog/product/datasheet/eminence/LEGEND_BP102-8.pdf">Eminence datasheet</a></td></tr>
+<tr><td>Classic 10 <span class="tag" style="color:var(--accent)">NEW</span></td><td>Eminence Legend B810, 32 Ω</td><td class="dim n">Fs 52 Hz · Re 27.5 Ω · Le 2.72 mH · Qms 13.91 · Qes 0.68 · Qts 0.65 · Mms 24 g · Cms 0.39 mm/N · Sd 350.1 cm² · Bl 17.7 Tm · Xmax 4.7 mm · 92.7 dB · 49 Hz–5.1 kHz · 150 W + curve</td><td class="dim">breakup, roll-off, surround dip and cap notch fitted to Eminence's curve (2.9 dB RMS, 1.5–7 kHz)</td><td><a href="https://eminence.com/products/legend_b810">eminence.com, Legend B810</a></td></tr>
+<tr><td>Bass 15</td><td>Eminence Legend B15</td><td class="dim n">Full set (Fs 40 Hz, Qts 0.45, Mms 74 g, Bl 16.2 Tm…) + curve</td><td class="dim">Xmax taken as 3 mm (the sheet prints 0.3 mm)</td><td><a href="https://pispeakers.com/Components/LegendB15.pdf">Eminence form 96180</a></td></tr>
+</tbody>
+</table>
+<p class="note">Choosing a cabinet sets its speakers: the twelve for a guitar cabinet, the ten for a box of tens. The 10" now has a model choice of its own (<code>physSpeaker10</code>), as the 12" always had.</p>
+
+<h2>Boards</h2>
+<table>
+<thead><tr><th>Board</th><th>Used by</th><th>Figures</th></tr></thead>
+<tbody>
+<tr><td>Birch ply, 18 mm</td><td class="dim">Orange, Mesa, Marshall DBS, Markbass</td><td class="dim" rowspan="7">Stiffness and density are typical published values for each wood (wood handbooks' ranges); the thickness is the board's own. The loss factor and how loudly a panel re-radiates are <span class="tag est">ESTIMATE</span>. A thinner board of the same wood rings lower and louder.</td></tr>
+<tr><td>MDF, 18 mm</td><td class="dim">—</td></tr>
+<tr><td>Spruce ply, 18 mm</td><td class="dim">—</td></tr>
+<tr><td>Solid pine, 18 mm</td><td class="dim">—</td></tr>
+<tr><td>Birch ply, 12 mm <span class="tag" style="color:var(--accent)">NEW</span></td><td class="dim">Vox AC30 (hand-wired, PUBLISHED)</td></tr>
+<tr><td>Birch ply, 15 mm <span class="tag" style="color:var(--accent)">NEW</span></td><td class="dim">Fender '65 reissues (5/8 in, PUBLISHED for the Twin); Zilla (ESTIMATE)</td></tr>
+<tr><td>Poplar ply, 15 mm <span class="tag" style="color:var(--accent)">NEW</span></td><td class="dim">Ampeg Classic Series (PUBLISHED, Ampeg's chart)</td></tr>
+</tbody>
+</table>
+
+<h2>Microphones</h2>
+<table>
+<thead><tr><th>In PHONICS</th><th>Microphone</th><th>Published, as used</th></tr></thead>
+<tbody>
+<tr><td>Dynamic 1</td><td>Shure SM57</td><td class="dim">Cardioid, 40 Hz–15 kHz, response curve</td></tr>
+<tr><td>Ribbon 1</td><td>Beyerdynamic M 160</td><td class="dim">Hypercardioid, 40 Hz–18 kHz, 25 dB rejection at 110° (sets the polar value 0.745)</td></tr>
+<tr><td>Condenser 1</td><td>Rode NT1</td><td class="dim">Cardioid, one-inch capsule, 20 Hz–20 kHz</td></tr>
+<tr><td>Condenser 2</td><td>Neumann TLM 102</td><td class="dim">Cardioid, body 52 mm across, slight lift near 10 kHz</td></tr>
+<tr><td>Dynamic 2</td><td>Sennheiser e 609</td><td class="dim">Supercardioid (textbook null at 126°)</td></tr>
+<tr><td>Condenser 3–5</td><td>AKG C414, Neumann U 47 / U 47 fet</td><td class="dim">Cardioid settings, large capsules</td></tr>
+<tr><td>Condenser 6</td><td>Neumann U 87 Ai</td><td class="dim">Cardioid, body 56 mm across</td></tr>
+<tr><td>Ribbon 2</td><td>Royer R-121</td><td class="dim">Figure-of-eight, 30 Hz–15 kHz ±3 dB</td></tr>
+<tr><td>Dynamic 3 <span class="tag" style="color:var(--accent)">NEW</span></td><td>Beyerdynamic M 88</td><td class="dim">Hypercardioid (0.75), 30 Hz–20 kHz within about ±2.5 dB; body size <span class="tag none">NOT FOUND</span>, estimated</td></tr>
+<tr><td>Dynamic 4 <span class="tag" style="color:var(--accent)">NEW</span></td><td>Sennheiser e 906</td><td class="dim">Supercardioid (0.63), 40 Hz–18 kHz, side-address, 55 × 34 × 134 mm, presence filter at "moderate". No "Vintage Gold" model found: the e 906's figures</td></tr>
+</tbody>
+</table>
+<p>No microphone maker publishes the diaphragm resonance's Q, the proximity strength beyond the pattern, or how much body diffraction reaches the capsule. These are <span class="tag est">ESTIMATE</span>, chosen so the capsule matches the published curve.</p>
+
+<h2>What could not be found</h2>
+<ul>
+  <li><b>Marshall DBS drivers</b>: Marshall's handbooks call them "specially custom designed" and give no model. Eminence Legend B15 and B102 stand in.</li>
+  <li><b>Marshall DBS 7115 size</b>: not in the handbooks read; the DBS 1x15 of the 7200 handbook (606 × 606 × 370 mm) is used.</li>
+  <li><b>Ampeg's custom Eminence tens</b> and <b>Markbass's B&amp;C fifteen</b>: unpublished. Eminence's Legend B810 (the 32 Ω ten Eminence sells for an 8x10, which the 810E's wiring and Ampeg's 5 kHz and 2 in coils point to) stands in for the 810E's, the Legend BP102 for the 410HLF's and 610HLF's, and the Legend B15 for the Markbass fifteen. A retailer, not Eminence, calls the BP102 the 810E's replacement; Eminence's own curve for it is dark, 17 dB down by 3 kHz, where the 810E reaches 5 kHz.</li>
+  <li><b>Slant angles</b>: no maker publishes one. Zilla's is derived from its published top depth (12.9°); Mesa's is taken as 12°.</li>
+  <li><b>Port bores and tunings</b>: Ampeg publishes "3-hole front port" and Marshall "ported"; bores and tunings are estimated from the published low end.</li>
+  <li><b>Celestion Thiele–Small sets</b>: Celestion's product pages print only Fs, Re and sensitivity.</li>
+  <li><b>Mesa's straight 4x12 sizes</b>: the legacy Mesa pages now redirect, and Gibson's store rate-limited; the straight boxes are taken as the slants' size.</li>
+  <li><b>Vox's own AC30 page</b> was rate-limited; the size is from retailers quoting Vox.</li>
+</ul>
+
+<h2>Changes to the model made for these</h2>
+<ul>
+  <li>Three speakers added (Celestion Blue, Jensen C12K, Eminence Legend BP102) and three boards (12 and 15 mm birch, 15 mm poplar), each appended so saved sessions keep their meaning.</li>
+  <li>The ten-inch speaker has a model choice (<code>physSpeaker10</code>).</li>
+  <li>Choosing a preset sets its speakers, board and back. A session from before this table is moved to the nearest new cabinet.</li>
+  <li>Each cabinet comes out as loud as its speakers and box make it: there is no level trim per cabinet.</li>
+</ul>
+
+<h2>Sources</h2>
+<ul class="src">
+  <li><a href="https://www.thomann.co.uk/orange_ppc112_black.htm">Thomann — Orange PPC112</a></li>
+  <li><a href="https://www.adorama.com/orppc112.html">Adorama — Orange PPC112</a></li>
+  <li><a href="https://fender.com/en/guitar-amplifiers/vintage-pro-tube/65-deluxe-reverb/0217400000.html">Fender — '65 Deluxe Reverb</a></li>
+  <li><a href="https://www.sweetwater.com/store/detail/65DeluxeRev--fender-65-deluxe-reverb-1x12-inch-22-watt-tube-combo-amp-black">Sweetwater — '65 Deluxe Reverb</a></li>
+  <li><a href="https://fender.com/en/guitar-amplifiers/vintage-pro-tube/65-twin-reverb/0217300000.html">Fender — '65 Twin Reverb</a></li>
+  <li><a href="https://www.adorama.com/fe217300000.html">Adorama — '65 Twin Reverb</a></li>
+  <li><a href="https://www.zzounds.com/item--VOXAC30C2">zZounds — Vox AC30C2</a></li>
+  <li><a href="https://www.voxamps.co.uk/products/ac30hwr2x">Vox — AC30 hand-wired</a></li>
+  <li><a href="https://www.zzounds.com/item--VOXAC30HWR2">zZounds — Vox AC30 hand-wired (12 mm birch)</a></li>
+  <li><a href="https://www.zillacabs.com/fatboy">Zilla — Fatboy</a></li>
+  <li><a href="https://www.zillacabs.com/vertical-cabinets">Zilla — vertical cabinets</a></li>
+  <li><a href="https://www.zillacabs.com/2x12-cabinets">Zilla — 2x12 cabinets</a></li>
+  <li><a href="https://legacy.mesaboogie.com/cabinets--simulators/guitar-cabinets--simulators/rectifier-series/4x12-recto-traditional-size-slant.html">Mesa (legacy) — Rectifier Traditional slant</a></li>
+  <li><a href="https://www.gibson.com/products/mesa-boogie-4x12-rectifier-standard-slant-cabinet-black-bronco">Gibson/Mesa — Rectifier Standard slant</a></li>
+  <li><a href="https://www.gibson.com/products/mesa-boogie-4x12-rectifier-traditional-slant-cabinet-black-bronco">Gibson/Mesa — Rectifier Traditional slant</a></li>
+  <li><a href="https://archive.org/download/manualsonline-id-e7b102c9-4fb9-fa14-bd70-65b784df2a82/e7b102c9-4fb9-fa14-bd70-65b784df2a82.pdf">Marshall — DBS handbook (7400, 7410, 7412, 7215)</a></li>
+  <li><a href="https://archive.org/download/manualsonline-id-8338b2eb-ba88-ad84-7164-28551f26aa7d/8338b2eb-ba88-ad84-7164-28551f26aa7d.pdf">Marshall — DBS combos handbook (7200, 7041, 7015)</a></li>
+  <li><a href="https://en.audiofanzine.com/bass-guitar-speaker/marshall/dbs-7215/">Audiofanzine — DBS range dates</a></li>
+  <li><a href="https://markbass.it/?p=1751">Markbass — Standard 151HR</a></li>
+  <li><a href="https://musiciansfriend.com/amplifiers-effects/markbass-standard-151hr-rear-ported-neo-1x15-bass-speaker-cabinet">Musician's Friend — Markbass 151HR</a></li>
+  <li><a href="https://www.imuso.co.uk/itm/markbass-standard-151hr">Imuso — Markbass 151HR (B&amp;C, 18 mm ply)</a></li>
+  <li><a href="https://ampeg.com/documents/classic_comparison_chart/Ampeg_Classic_Series_Cabs_Comparison_Chart.pdf">Ampeg — Classic Series comparison chart</a></li>
+  <li><a href="https://ampeg.com/products/classic/cabs.html">Ampeg — Classic cabs (410HLF, 610HLF)</a></li>
+  <li><a href="https://ampeg.com/products/classic/svt810e">Ampeg — SVT-810E</a></li>
+  <li><a href="https://www.sweetwater.com/store/detail/SVT410HLF">Sweetwater — SVT-410HLF size</a></li>
+  <li><a href="https://www.zzounds.com/item--AMPSVT610HLF">zZounds — SVT-610HLF</a></li>
+  <li><a href="https://www.americanmusical.com/p/ampeg-svt810e-bass-guitar-amplifier-cabinet">American Musical — SVT-810E size</a></li>
+  <li><a href="https://celestion.com/product/celestion-blue/">Celestion — Blue</a></li>
+  <li><a href="https://celestion.com/products/vintage-30">Celestion — Vintage 30</a></li>
+  <li><a href="https://store.mesaboogie.com/products/speaker-12-celestion-vintage-30-uk-made.html">Mesa — Vintage 30, UK made</a></li>
+  <li><a href="https://celestion.com/product/g12m-greenback/">Celestion — G12M Greenback</a></li>
+  <li><a href="https://celestion.com/product/g12m-65-creamback/">Celestion — G12M-65 Creamback</a></li>
+  <li><a href="https://www.jensentone.com/vintage-ceramic/c12k">Jensen — C12K</a></li>
+  <li><a href="https://www.jensentone.com/vintage-ceramic/c12n">Jensen — C12N</a></li>
+  <li><a href="https://www.jensentone.com/vintage-ceramic/c8r">Jensen — C8R</a></li>
+  <li><a href="https://en.toutlehautparleur.com/media/catalog/product/datasheet/eminence/LEGEND_BP102-8.pdf">Eminence — Legend BP102 datasheet</a></li>
+  <li><a href="https://en.toutlehautparleur.com/media/catalog/product/datasheet/eminence/LEGEND_B102-8.pdf">Eminence — Legend B102 datasheet</a></li>
+  <li><a href="https://pispeakers.com/Components/LegendB15.pdf">Eminence — Legend B15 datasheet</a></li>
+  <li><a href="https://www.guitarcenter.com/Open-Box/Eminence/Legend-BP102-10-Inch-200W-Bass-Speaker-Level-1-660086004000000.gc">Guitar Center — BP102 as the SVT-810E replacement</a></li>
+  <li><a href="https://eminence.com/products/legend_b810">Eminence — Legend B810</a></li>
+  <li><a href="https://eminence.com/products/legend_bp102">Eminence — Legend BP102</a></li>
+  <li><a href="https://www.shure.com/en-US/products/microphones/sm57">Shure — SM57</a></li>
+  <li><a href="https://north-america.beyerdynamic.com/m-160.html">Beyerdynamic — M 160</a></li>
+  <li><a href="https://rode.com/en-au/products/nt1">Rode — NT1</a></li>
+  <li><a href="https://www.neumann.com/en-en/products/microphones/tlm-102/">Neumann — TLM 102</a></li>
+  <li><a href="https://www.neumann.com/en-en/products/microphones/u-87-ai/">Neumann — U 87 Ai</a></li>
+  <li><a href="https://royerlabs.com/r-121">Royer — R-121</a></li>
+  <li><a href="https://global.beyerdynamic.com/p/m-88">Beyerdynamic — M 88</a></li>
+  <li><a href="https://www.sennheiser.com/en-no/catalog/products/microphones/e-906">Sennheiser — e 906</a></li>
+</ul>
+
+</main>
+</body>
+</html>

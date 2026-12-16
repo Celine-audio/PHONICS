@@ -1,0 +1,149 @@
+name: Windows
+
+# One workflow per platform rather than one matrix over both -- see linux.yml
+# for why. Keep the two in step when changing how the project is built;
+# everything worth sharing lives in CMakeLists.txt, which both call the same way.
+
+on:
+  workflow_dispatch: # lets you run a build from the UI
+  workflow_call: # release.yml calls this
+
+# When pushing new commits, cancel any running builds on that branch. Keyed on
+# the workflow as well as the ref, so a Windows run never cancels a Linux one.
+concurrency:
+  # Named for this platform rather than for `github.workflow`. When a workflow
+  # is *called*, github.workflow is the caller's name -- so all three builds of
+  # a release would land in one group and, with cancel-in-progress, kill each
+  # other, leaving whichever started last.
+  group: windows-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  BUILD_TYPE: Release
+  BUILD_DIR: Builds
+  SCCACHE_GHA_ENABLED: true
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  build:
+    name: Windows
+    runs-on: windows-latest
+
+    steps:
+      # Sets up the MSVC toolchain and developer command prompt, which is what
+      # clang-cl below needs to find the Windows SDK.
+      - uses: ilammy/msvc-dev-cmd@v1
+
+      - name: Install IPP
+        run: nuget install intelipp.static.win-x64 -Version 2026.0.0.712
+
+      - name: Install Ninja
+        run: choco install ninja
+
+      - name: Checkout code
+        uses: actions/checkout@v7
+        with:
+          submodules: recursive
+
+      - name: Cache the build
+        uses: mozilla-actions/sccache-action@v0.0.11
+
+      # Visual Studio's own clang-cl, not whichever is first on the PATH. The image
+      # carries a standalone LLVM too (C:\Program Files\LLVM, Clang 20 when this was
+      # written), and it comes earlier on the PATH than the one inside Visual Studio --
+      # so a bare `clang-cl` found it, compiled against Visual Studio's STL, and failed
+      # on every file once VS 18's STL (14.52) began refusing anything older than
+      # Clang 22: "error STL1000: Unexpected compiler version". The clang Visual Studio
+      # bundles is the one its STL is built for, so the two cannot drift apart.
+      - name: Use Visual Studio's clang-cl
+        run: |
+          CLANG_CL="$(cygpath -m "${VCINSTALLDIR}Tools/Llvm/x64/bin/clang-cl.exe")"
+          "$CLANG_CL" --version
+          echo "CLANG_CL=$CLANG_CL" >> "$GITHUB_ENV"
+
+      - name: Configure
+        run: >
+          cmake -B ${{ env.BUILD_DIR }}
+          -G Ninja
+          -DCMAKE_BUILD_TYPE=${{ env.BUILD_TYPE }}
+          -DCMAKE_C_COMPILER_LAUNCHER=sccache
+          -DCMAKE_CXX_COMPILER_LAUNCHER=sccache
+          -DCMAKE_C_COMPILER="${{ env.CLANG_CL }}"
+          -DCMAKE_CXX_COMPILER="${{ env.CLANG_CL }}"
+          .
+
+      - name: Build
+        run: cmake --build ${{ env.BUILD_DIR }} --config ${{ env.BUILD_TYPE }}
+
+      # No display wrangling here, unlike Linux: Windows runners have a desktop,
+      # so the one test that opens a real window just works.
+      - name: Test & benchmarks
+        working-directory: ${{ env.BUILD_DIR }}
+        run: ctest --verbose --output-on-failure
+
+      - name: Read in .env from CMake # see GitHubENV.cmake
+        run: |
+          cat .env # show us the config
+          cat .env >> $GITHUB_ENV # pull in our PRODUCT_NAME, etc
+
+      - name: Set additional env vars for next steps
+        run: |
+          ARTIFACTS_PATH=${{ env.BUILD_DIR }}/${{ env.PROJECT_NAME }}_artefacts/${{ env.BUILD_TYPE }}
+          echo "ARTIFACTS_PATH=$ARTIFACTS_PATH" >> $GITHUB_ENV
+          echo "VST3_PATH=$ARTIFACTS_PATH/VST3/${{ env.PRODUCT_NAME }}.vst3" >> $GITHUB_ENV
+          # PROJECT_NAME, not PRODUCT_NAME: this project puts the version inside
+          # PRODUCT_NAME so that several builds can be installed side by side, and
+          # reusing it here would name the archive "PHONICS 0.1-0.1-Windows.zip".
+          echo "ARTIFACT_NAME=${{ env.PROJECT_NAME }}-${{ env.VERSION }}-Windows" >> $GITHUB_ENV
+
+      - name: Pluginval
+        run: |
+          curl -LO "https://github.com/Tracktion/pluginval/releases/download/v1.0.4/pluginval_Windows.zip"
+          7z x pluginval_Windows.zip
+          ./pluginval.exe --strictness-level 10 --verbose --validate "${{ env.VST3_PATH }}"
+
+      - name: Archive the plugins
+        working-directory: ${{ env.ARTIFACTS_PATH }}
+        run: |
+          # One archive holding every format built, for anyone who would rather
+          # place the files by hand. The installer below is the usual way in.
+          #
+          # Everything under the artefacts directory goes in, minus what the
+          # linker leaves beside the plugins: the static library they were built
+          # from, and the import libraries, export tables and symbol files. None
+          # of those are any use to someone installing this. Nor is the AAX, which no
+          # shipping Pro Tools loads without Avid's PACE signature: it is built and
+          # left here (see FORMATS in CMakeLists.txt).
+          7z a -tzip "${{ env.ARTIFACT_NAME }}.zip" \
+            "-xr!*.lib" "-xr!*.exp" "-xr!*.pdb" "-xr!*.ilk" "-xr!AAX" .
+
+          7z l "${{ env.ARTIFACT_NAME }}.zip"
+
+      - name: Upload archive
+        uses: actions/upload-artifact@v7
+        with:
+          name: ${{ env.ARTIFACT_NAME }}.zip
+          path: "${{ env.ARTIFACTS_PATH }}/${{ env.ARTIFACT_NAME }}.zip"
+
+      # The installer: packaging/installer.iss, through Inno Setup. It reads
+      # PROJECT_NAME, PRODUCT_NAME and COMPANY_NAME from the environment (set from
+      # .env above) and the build from ..\Builds, and writes
+      # Builds/<product>-<version>-Windows-Setup.exe. Inno Setup ships on GitHub's
+      # Windows images; it is installed only if this one lacks it.
+      - name: Build the installer
+        run: |
+          ISCC="/c/Program Files (x86)/Inno Setup 6/ISCC.exe"
+          if [ ! -f "$ISCC" ]; then
+            choco install innosetup --no-progress -y
+          fi
+          "$ISCC" packaging/installer.iss
+          ls -la "${{ env.BUILD_DIR }}"/*-Setup.exe
+
+      - name: Upload installer
+        uses: actions/upload-artifact@v7
+        with:
+          name: ${{ env.ARTIFACT_NAME }}-Setup.exe
+          path: "${{ env.BUILD_DIR }}/${{ env.ARTIFACT_NAME }}-Setup.exe"
