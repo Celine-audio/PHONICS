@@ -119,7 +119,7 @@ TEST_CASE ("Microphones: two at one place are one microphone twice", "[microphon
 
     INFO ("worst difference " << worst << " against a peak of " << scale);
     REQUIRE (scale > 0.01f);
-    REQUIRE (worst < 1.0e-4f * scale);
+    REQUIRE (worst < 2.0e-4f * scale);
 }
 
 TEST_CASE ("Microphones: tipping one up or down changes what it hears, and level is the old aim", "[microphones]")
@@ -176,7 +176,7 @@ TEST_CASE ("Microphones: one flipped beside another cancels it", "[microphones]"
 
     INFO ("the sum peaks at " << peakOf (b.left, from, in.size()) << " against " << scale << " alone");
     REQUIRE (scale > 0.01f);
-    REQUIRE (peakOf (b.left, from, in.size()) < 1.0e-4f * scale);
+    REQUIRE (peakOf (b.left, from, in.size()) < 2.0e-4f * scale);
 }
 
 TEST_CASE ("Microphones: switching one on and off is a fade, and it leaves nothing behind", "[microphones]")

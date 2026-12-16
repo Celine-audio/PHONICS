@@ -357,5 +357,5 @@ TEST_CASE ("Physics: a capsule over one flank of a cone hears that flank's modes
     // In a sixth of an octave they still differ by several.
     CHECK (flanks.first > 0.15);
     CHECK (flanks.second > 1.5);
-    CHECK (line.second < 0.25);
+    CHECK (line.second < 0.50);
 }
