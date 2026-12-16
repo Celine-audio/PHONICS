@@ -61,7 +61,7 @@
   <tr><td width="48" align="center"><img src="docs/readme/room.svg" width="24" height="24" alt=""></td><td><b>A real room</b></td><td>Early reflections and a diffuse tail heard through stereo room mics. Freely place and angle the cabinet within the room.</td></tr>
   <tr><td width="48" align="center"><img src="docs/readme/builder.svg" width="24" height="24" alt=""></td><td><b>Custom cab builder</b></td><td>Set enclosure dimensions and place 8", 10", 12", and 15" drivers and ports freely on the baffle.</td></tr>
   <tr><td width="48" align="center"><img src="docs/readme/amp.svg" width="24" height="24" alt=""></td><td><b>Amp &amp; impedance</b></td><td>Models voice-coil inductance, cone excursion, breakup modes, and power-amp output impedance against the speaker's impedance curve.</td></tr>
-  <tr><td width="48" align="center"><img src="docs/readme/stems.svg" width="24" height="24" alt=""></td><td><b>Stems &amp; IR export</b></td><td>Route the main mix alongside six mono stem buses (Close 1 to 4, Room A and B), or export the cabinet as a WAV impulse response.</td></tr>
+  <tr><td width="48" align="center"><img src="docs/readme/stems.svg" width="24" height="24" alt=""></td><td><b>Routing &amp; IR export</b></td><td>Run Stereo (mono sum in, stereo out with mic panning and stereo room mics) or Dual Mono, or export the cabinet as a WAV impulse response.</td></tr>
 </table>
 
 ## Install
