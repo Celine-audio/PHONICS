@@ -56,6 +56,9 @@ CabinetSettings IrView::cabOnly (CabinetSettings settings)
     settings.roomMicPattern = defaults.roomMicPattern;
     settings.roomMics = defaults.roomMics;
 
+    for (auto& mic : settings.mics)
+        mic.pan = 0.0f;
+
     return settings;
 }
 

@@ -74,16 +74,7 @@ public:
         settings are compared first and the coefficients are only rebuilt on a change. */
     void setSettings (const Settings&) noexcept;
 
-    /** Each microphone on its own, for a host that takes them as separate outputs: the four close
-        microphones and the two room microphones. Each is exactly what that microphone puts into the
-        mix -- its level, polarity, the preamp's makeup and the model's fade all in it -- so the six
-        summed are the mix (the right channel's room is microphone B, or A's again in Mono). A null
-        pointer is an output nobody is listening to, and is not written. */
-    static constexpr int numStems = CabinetSettings::maxMics + 2;
-    static constexpr int roomStemA = CabinetSettings::maxMics, roomStemB = CabinetSettings::maxMics + 1;
-    using Stems = std::array<float*, numStems>;
-
-    void process (const float* input, float* left, float* right, int numSamples, const Stems* stems = nullptr) noexcept;
+    void process (const float* input, float* left, float* right, int numSamples) noexcept;
 
     //==============================================================================
     // Readouts, for the page. Atomics: written on the audio thread, read on the message one.
@@ -297,6 +288,12 @@ private:
             a fade of a couple of milliseconds and not a step. */
         float gain = 0.0f;
         float gainTarget = 0.0f;
+
+        /** Constant-power stereo pan weights, unity at centre (pan = 0), ramped per sample. */
+        float panLeft = 1.0f;
+        float panLeftTarget = 1.0f;
+        float panRight = 1.0f;
+        float panRightTarget = 1.0f;
 
         /** Whether this microphone's chain ran on the last sample. One that is switched on
             starts from its targets and cleared states, not from wherever it was left. */

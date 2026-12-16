@@ -72,6 +72,9 @@ private:
     Ui::OutputFader outputFader;
     Ui::PaintedButton bypassButton { "Bypass" }, settingsButton { "Settings" };
 
+    /** Switches between Stereo (mono sum in, stereo out) and Dual Mono (independent L/R). */
+    Ui::Segments routingSwitch;
+
     /** Opens the export panel (`ExportPanel`) in a call-out under it. In words, not an icon. */
     juce::TextButton exportButton { "EXPORT IR" };
     void showExportPanel();

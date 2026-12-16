@@ -25,9 +25,14 @@ namespace IrExport
     {
         const auto stereo = options.kind == Options::Kind::roomStereo;
 
-        // A cab IR is the close microphones and nothing else.
+        // A cab IR is the close microphones summed to mono and nothing else.
         if (! stereo)
+        {
             settings.roomMix = 0.0f;
+
+            for (auto& mic : settings.mics)
+                mic.pan = 0.0f;
+        }
 
         PhysicalCabinet engine;
         engine.prepare (rate);

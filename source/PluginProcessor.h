@@ -23,8 +23,8 @@
     - the built cabinet, kept in the session (`LayoutState`) and handed to the audio
       thread without it ever waiting (`SharedLayout`);
     - its bypass (`BypassCrossfade`) and output trim;
-    - its outputs: the mix on the main bus, mono or stereo, and each microphone on a mono bus
-      of its own for a host that takes them (`stemBusNames`);
+    - its routing: Stereo (mono sum in, stereo out with mic panning and optional stereo room
+      pair) or Dual Mono (independent L/R processing, panning and stereo room locked to mono);
     - and the one piece of message-thread behaviour it has, which is putting the
       microphone back on a cone when the cabinet changes.
 */
@@ -126,20 +126,25 @@ public:
         there, and then rang loud as they walked onto it. */
     void followCabinetChange();
 
-    /** The microphones' own outputs, in the order the engine hands them out
-        (`PhysicalCabinet::Stems`): each a mono bus, off until the host turns it on. */
-    static constexpr std::array<const char*, PhysicalCabinet::numStems> stemBusNames {
-        "Close 1", "Close 2", "Close 3", "Close 4", "Room A", "Room B"
-    };
-
     /** Writes the model as it stands to `file` as an impulse response (see `IrExport`). Message
         thread: it renders on a copy of the model, and never touches the one that is playing. */
     juce::Result exportImpulseResponse (const juce::File& file, const IrExport::Options&) const;
 
-    /** The rate an export would be written at with these options. */
-
-    /** Whether the main output is mono, so the room has one microphone (the page greys the pair). */
+    /** Whether the host's main output bus is mono. */
     bool isMonoOutput() const noexcept { return monoOutput.load (std::memory_order_relaxed); }
+
+    /** Whether Dual Mono routing is active (only meaningful on a stereo bus). */
+    bool isDualMono() const noexcept { return ! isMonoOutput() && controls.dualMono(); }
+
+    /** Whether stereo controls (mic panning and stereo room mic pair) are locked to mono. */
+    bool isStereoControlsLocked() const noexcept { return isMonoOutput() || controls.dualMono(); }
+
+    /** Current speaker excursion peak across active channels, for the meter. */
+    float getExcursion() const noexcept
+    {
+        return isDualMono() ? juce::jmax (physics.getExcursion(), physicsRight.getExcursion())
+                            : physics.getExcursion();
+    }
 
     /** The layout the model runs on now: the built one or the preset's. Message thread. */
     Physics::CabinetLayout getEffectiveLayout() const noexcept { return getPhysicsSettings().effectiveLayout(); }
@@ -163,17 +168,15 @@ private:
     SharedLayout builtCabinet;
 
     PhysicalCabinet physics;
+    PhysicalCabinet physicsRight;
     BypassCrossfade bypass;
     juce::dsp::Gain<float> outputGain;
 
-    /** The microphones' own outputs' trim and bypass: the main output's, as a ramped gain, since
-        there is no dry signal to cross to -- bypassed, a microphone's own output is silent. */
-    juce::SmoothedValue<float, juce::ValueSmoothingTypes::Multiplicative> stemTrim;
-    juce::SmoothedValue<float> stemOn;
+    /** Audio-thread state so switching into Dual Mono clears any stale tail on the right engine. */
+    bool wasDualMono = false;
 
-    /** The model's settings as this plugin runs them: the parameters, the built cabinet, and one
-        room microphone when the main output is mono -- a mono output has no second channel for
-        the second microphone to be heard in. */
+    /** The model's settings as this plugin runs them: the parameters, the built cabinet, and
+        mono room / centred pan whenever the output is mono or Dual Mono is selected. */
     PhysicalCabinet::Settings runningSettings (PhysicalCabinet::Settings) const noexcept;
 
     /** Whether the main output is mono, as the host last laid the buses out. */

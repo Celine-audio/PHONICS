@@ -6,19 +6,9 @@
 
 //==============================================================================
 PluginProcessor::PluginProcessor()
-    : AudioProcessor ([]
-                      {
-                          // The mix on the main pair, and every microphone on a mono output of its
-                          // own after it -- off until a host that can route them turns them on.
-                          auto buses = BusesProperties()
-                                           .withInput ("Input", juce::AudioChannelSet::stereo(), true)
-                                           .withOutput ("Output", juce::AudioChannelSet::stereo(), true);
-
-                          for (const auto* name : stemBusNames)
-                              buses = buses.withOutput (name, juce::AudioChannelSet::mono(), false);
-
-                          return buses;
-                      }()),
+    : AudioProcessor (BusesProperties()
+                          .withInput ("Input", juce::AudioChannelSet::stereo(), true)
+                          .withOutput ("Output", juce::AudioChannelSet::stereo(), true)),
       apvts (*this, nullptr, "PARAMETERS", Parameters::createLayout()),
       controls (apvts)
 {
@@ -42,10 +32,15 @@ PhysicalCabinet::Settings PluginProcessor::getPhysicsSettings() const noexcept
 
 PhysicalCabinet::Settings PluginProcessor::runningSettings (PhysicalCabinet::Settings settings) const noexcept
 {
-    // A mono output is one channel: the left, which is room microphone A. A pair would put B
-    // where nobody hears it, so the room is held to one microphone while the output is mono.
-    if (isMonoOutput())
+    // A mono output or Dual Mono mode cannot carry stereo room mics or mic panning: hold
+    // the room to one microphone and centre every close mic while preserving the saved parameters.
+    if (isStereoControlsLocked())
+    {
         settings.roomMicMode = 0;
+
+        for (auto& mic : settings.mics)
+            mic.pan = 0.0f;
+    }
 
     return settings;
 }
@@ -57,11 +52,6 @@ void PluginProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
 
     const auto numChannels = juce::jmax (1, getMainBusNumOutputChannels());
     monoOutput.store (getMainBusNumOutputChannels() == 1);
-
-    stemTrim.reset (sampleRate, 0.05);
-    stemTrim.setCurrentAndTargetValue (juce::Decibels::decibelsToGain (controls.outputGainDb()));
-    stemOn.reset (sampleRate, 0.03);
-    stemOn.setCurrentAndTargetValue (controls.bypassed() ? 0.0f : 1.0f);
 
     const juce::dsp::ProcessSpec spec { sampleRate,
                                         static_cast<juce::uint32> (samplesPerBlock),
@@ -80,16 +70,21 @@ void PluginProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
     modelOutput.setSize (2, samplesPerBlock, false, true, true);
     bypass.prepare (sampleRate, samplesPerBlock, numChannels, controls.bypassed());
 
-    // And the model is built before it is ever asked to run, so its readouts are real
-    // numbers the first time the page is looked at rather than after the first note.
+    // Both engines are built before they are ever asked to run, so switching into Dual Mono
+    // allocates nothing and readouts are real numbers before the first note.
     physics.prepare (sampleRate);
+    physicsRight.prepare (sampleRate);
     builtCabinet.syncAudioCopy();
-    physics.setSettings (getPhysicsSettings());
+    const auto initial = getPhysicsSettings();
+    physics.setSettings (initial);
+    physicsRight.setSettings (initial);
+    wasDualMono = isDualMono();
 }
 
 void PluginProcessor::releaseResources()
 {
     physics.reset();
+    physicsRight.reset();
 }
 
 bool PluginProcessor::isBusesLayoutSupported (const BusesLayout& layouts) const
@@ -99,15 +94,6 @@ bool PluginProcessor::isBusesLayoutSupported (const BusesLayout& layouts) const
 
     if (mainOut != juce::AudioChannelSet::mono() && mainOut != juce::AudioChannelSet::stereo())
         return false;
-
-    // The microphones' own outputs: each mono, or off.
-    for (int bus = 1; bus < layouts.outputBuses.size(); ++bus)
-    {
-        const auto set = layouts.getChannelSet (false, bus);
-
-        if (! set.isDisabled() && set != juce::AudioChannelSet::mono())
-            return false;
-    }
 
     // Refusing a mismatched pair rather than trying to fan out or fold down: a host
     // that wants mono-to-stereo can be told no, and every plugin that says yes to it
@@ -152,69 +138,55 @@ void PluginProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Midi
 
 void PluginProcessor::runModel (juce::AudioBuffer<float>& buffer, int numChannels, int numSamples) noexcept
 {
-    // One speaker is driven by one signal, so the two channels are summed. A stereo
-    // input to a single microphone in front of a single cone is one sound, and it is
-    // what an amp with a mono input would have done.
-    auto* mono = modelInput.getWritePointer (0);
-    juce::FloatVectorOperations::copy (mono, buffer.getReadPointer (0), numSamples);
-
-    if (numChannels > 1)
-    {
-        juce::FloatVectorOperations::add (mono, buffer.getReadPointer (1), numSamples);
-        juce::FloatVectorOperations::multiply (mono, 0.5f, numSamples);
-    }
-
     auto settings = controls.read();
     settings.layout = builtCabinet.pull();
-    physics.setSettings (runningSettings (settings));
+    const auto activeSettings = runningSettings (settings);
 
-    // Each microphone's own output, where the host has turned it on: written by the model
-    // straight into the host's channel for it.
-    PhysicalCabinet::Stems stems {};
-    auto anyStem = false;
+    const auto dual = numChannels > 1 && controls.dualMono();
 
-    for (int stem = 0; stem < PhysicalCabinet::numStems; ++stem)
+    if (dual)
     {
-        const auto bus = stem + 1;
+        if (! wasDualMono)
+            physicsRight.reset();
 
-        if (bus < getBusCount (false))
-            if (auto* output = getBus (false, bus); output != nullptr && output->isEnabled() && output->getNumberOfChannels() > 0)
-            {
-                stems[(size_t) stem] = buffer.getWritePointer (getChannelIndexInProcessBlockBuffer (false, bus, 0));
-                anyStem = true;
-            }
+        wasDualMono = true;
+
+        physics.setSettings (activeSettings);
+        physicsRight.setSettings (activeSettings);
+
+        // Dual Mono: each input channel gets its own identical mono cabinet + mono room chain.
+        auto* scratch = modelInput.getWritePointer (0);
+        physics.process (buffer.getReadPointer (0), modelOutput.getWritePointer (0), scratch, numSamples);
+        physicsRight.process (buffer.getReadPointer (1), modelOutput.getWritePointer (1), scratch, numSamples);
+
+        buffer.copyFrom (0, 0, modelOutput, 0, 0, numSamples);
+        buffer.copyFrom (1, 0, modelOutput, 1, 0, numSamples);
     }
+    else
+    {
+        wasDualMono = false;
 
-    physics.process (mono, modelOutput.getWritePointer (0), modelOutput.getWritePointer (1), numSamples,
-                     anyStem ? &stems : nullptr);
+        // Stereo (or mono bus): sum stereo input (L + R) / 2 into one speaker chain, then output
+        // stereo with mic panning and optional stereo room pair (or mono on a mono bus).
+        auto* mono = modelInput.getWritePointer (0);
+        juce::FloatVectorOperations::copy (mono, buffer.getReadPointer (0), numSamples);
 
-    // Mono out takes the left: the close microphones and room microphone A.
-    for (int channel = 0; channel < numChannels; ++channel)
-        buffer.copyFrom (channel, 0, modelOutput, channel, 0, numSamples);
+        if (numChannels > 1)
+        {
+            juce::FloatVectorOperations::add (mono, buffer.getReadPointer (1), numSamples);
+            juce::FloatVectorOperations::multiply (mono, 0.5f, numSamples);
+        }
+
+        physics.setSettings (activeSettings);
+        physics.process (mono, modelOutput.getWritePointer (0), modelOutput.getWritePointer (1), numSamples);
+
+        for (int channel = 0; channel < numChannels; ++channel)
+            buffer.copyFrom (channel, 0, modelOutput, channel, 0, numSamples);
+    }
 
     juce::dsp::AudioBlock<float> block (buffer.getArrayOfWritePointers(), (size_t) numChannels, (size_t) numSamples);
     outputGain.setGainDecibels (controls.outputGainDb());
     outputGain.process (juce::dsp::ProcessContextReplacing<float> (block));
-
-    // The trim on the microphones' own outputs too, and the bypass as a fade to silence: each is
-    // part of the mix, and is taken away with it.
-    stemTrim.setTargetValue (juce::Decibels::decibelsToGain (controls.outputGainDb()));
-    stemOn.setTargetValue (controls.bypassed() ? 0.0f : 1.0f);
-
-    const auto startGain = stemTrim.getCurrentValue() * stemOn.getCurrentValue();
-    stemTrim.skip (numSamples);
-    stemOn.skip (numSamples);
-    const auto endGain = stemTrim.getCurrentValue() * stemOn.getCurrentValue();
-
-    for (auto* output : stems)
-        if (output != nullptr)
-        {
-            auto gain = startGain;
-            const auto step = (endGain - startGain) / (float) numSamples;
-
-            for (int i = 0; i < numSamples; ++i, gain += step)
-                output[i] *= gain;
-        }
 }
 
 //==============================================================================

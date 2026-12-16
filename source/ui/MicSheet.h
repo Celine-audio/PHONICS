@@ -36,8 +36,9 @@ public:
     MicSheet();
     ~MicSheet() override;
 
-    /** Shows `settings` with `selectedSlot` as the microphone being edited. */
-    void setState (const PhysicalCabinet::Settings&, int selectedSlot);
+    /** Shows `settings` with `selectedSlot` as the microphone being edited. When `panLocked` is
+        true (Dual Mono or mono output), the pan column is dimmed and does not answer. */
+    void setState (const PhysicalCabinet::Settings&, int selectedSlot, bool panLocked = false);
 
     /** A value, in the parameter's own units, for `parameterID`. */
     std::function<void (const char* parameterID, float value)> onParameter;
@@ -70,6 +71,7 @@ private:
     std::array<std::unique_ptr<Row>, PhysicalCabinet::Settings::maxMics> rows_;
     PhysicalCabinet::Settings settings;
     int selected = 0;
+    bool panLocked_ = false;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (MicSheet)
 };

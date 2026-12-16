@@ -43,6 +43,9 @@ public:
 
         /** The plugin's output is mono: one channel, one room microphone, and MODE held at MONO. */
         bool monoOutput = false;
+
+        /** Dual Mono routing is active: each channel is mono, so MODE is held at MONO. */
+        bool dualMono = false;
     };
 
     void setState (const PhysicalCabinet::Settings&, const Figures&);

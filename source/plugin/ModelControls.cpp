@@ -16,6 +16,7 @@ namespace
 ModelControls::ModelControls (juce::AudioProcessorValueTreeState& apvts)
     : bypass (raw (apvts, ParamID::bypass)),
       outputGain (raw (apvts, ParamID::outputGain)),
+      routing (raw (apvts, ParamID::routing)),
       cabinet (raw (apvts, ParamID::physCabinet)),
       custom (raw (apvts, ParamID::physCustom)),
       speaker (raw (apvts, ParamID::physSpeaker)),
@@ -53,6 +54,7 @@ ModelControls::ModelControls (juce::AudioProcessorValueTreeState& apvts)
         controls.angle = raw (apvts, ids.angle);
         controls.angleV = raw (apvts, ids.angleV);
         controls.level = raw (apvts, ids.level);
+        controls.pan = raw (apvts, ids.pan);
         controls.invert = raw (apvts, ids.invert);
     }
 }
@@ -81,6 +83,7 @@ CabinetSettings ModelControls::read() const noexcept
         mic.angleDegrees = controls.angle->load();
         mic.elevationDegrees = controls.angleV->load();
         mic.levelDb = controls.level->load();
+        mic.pan = controls.pan->load();
         mic.invert = controls.invert->load() > 0.5f;
     }
 

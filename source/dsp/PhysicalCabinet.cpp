@@ -378,6 +378,7 @@ void PhysicalCabinet::settle() noexcept
         out.angleDegrees = approach (from.angleDegrees, to.angleDegrees);
         out.elevationDegrees = approach (from.elevationDegrees, to.elevationDegrees);
         out.levelDb = approach (from.levelDb, to.levelDb);
+        out.pan = approach (from.pan, to.pan);
 
         // Not walked. A microphone is switched on and off, its polarity is flipped, and a
         // model is changed when it is off, all at once: the gain that makes a switch
@@ -488,6 +489,8 @@ void PhysicalCabinet::snapGains() noexcept
     {
         mic.snap();
         mic.gain = mic.gainTarget;
+        mic.panLeft = mic.panLeftTarget;
+        mic.panRight = mic.panRightTarget;
     }
 }
 
@@ -558,6 +561,11 @@ void PhysicalCabinet::updateMicGains() noexcept
         const auto level = std::pow (10.0f, settings.levelDb / 20.0f);
 
         mic.gainTarget = on ? (settings.invert ? -level : level) : 0.0f;
+
+        // Constant-power pan normalised to unity at centre (pan = 0).
+        const auto angle = (juce::jlimit (-1.0f, 1.0f, settings.pan) + 1.0f) * 0.25f * juce::MathConstants<float>::pi;
+        mic.panLeftTarget = std::cos (angle) * juce::MathConstants<float>::sqrt2;
+        mic.panRightTarget = std::sin (angle) * juce::MathConstants<float>::sqrt2;
     }
 }
 
@@ -1231,25 +1239,14 @@ float PhysicalCabinet::capture (CloseMic& mic, float bafflePressure, float sideP
     return mic.capsule.process (microphone, ramps.drive);
 }
 
-void PhysicalCabinet::process (const float* input, float* left, float* right, int numSamples, const Stems* stems) noexcept
+void PhysicalCabinet::process (const float* input, float* left, float* right, int numSamples) noexcept
 {
-    // The outputs nobody is listening to are not written; one that is, is written every sample.
-    const auto stemOut = [stems] (int index, int n, float value) noexcept
-    {
-        if (stems != nullptr)
-            if (auto* out = (*stems)[(size_t) index])
-                out[n] = value;
-    };
-
     if (! settingsValid || numSamples <= 0)
     {
         for (int i = 0; i < numSamples; ++i)
         {
             left[i] = 0.0f;
             right[i] = 0.0f;
-
-            for (int stem = 0; stem < numStems; ++stem)
-                stemOut (stem, i, 0.0f);
         }
 
         return;
@@ -1342,6 +1339,8 @@ void PhysicalCabinet::process (const float* input, float* left, float* right, in
         // on their targets when it comes back on, as the others are.
         primary.levelSmooth += ramps.level * (primary.levelCompensation - primary.levelSmooth);
         primary.gain += ramps.gain * (primary.gainTarget - primary.gain);
+        primary.panLeft += ramps.gain * (primary.panLeftTarget - primary.panLeft);
+        primary.panRight += ramps.gain * (primary.panRightTarget - primary.panRight);
 
         if (primary.gainTarget == 0.0f && std::abs (primary.gain) < 1.0e-6f)
             primary.gain = 0.0f;
@@ -1401,14 +1400,8 @@ void PhysicalCabinet::process (const float* input, float* left, float* right, in
         // Mono is one room microphone in both channels; a pair is the first in the left and the
         // second in the right. The diffuse tail, which in a real room arrives from everywhere at
         // once, is in the room's output already.
-        left[n] = (direct + roomShare * (late.earlyLeft + late.lateLeft)) * gain;
-        right[n] = (direct + roomShare * (late.earlyRight + late.lateRight)) * gain;
-
-        // Each on its own, the same terms as the mix: the primary's close sound, and the room's two
-        // microphones -- B's only in a pair, where there is a B.
-        stemOut (0, n, direct * gain);
-        stemOut (roomStemA, n, roomShare * (late.earlyLeft + late.lateLeft) * gain);
-        stemOut (roomStemB, n, current.roomMicMode != 0 ? roomShare * (late.earlyRight + late.lateRight) * gain : 0.0f);
+        left[n] = (direct * primary.panLeft + roomShare * (late.earlyLeft + late.lateLeft)) * gain;
+        right[n] = (direct * primary.panRight + roomShare * (late.earlyRight + late.lateRight)) * gain;
 
         //----------------------------------------------------------------------
         // The other close microphones, each added beside the primary. One that is off, and
@@ -1420,6 +1413,8 @@ void PhysicalCabinet::process (const float* input, float* left, float* right, in
             auto& mic = closeMics[(size_t) i];
 
             mic.gain += ramps.gain * (mic.gainTarget - mic.gain);
+            mic.panLeft += ramps.gain * (mic.panLeftTarget - mic.panLeft);
+            mic.panRight += ramps.gain * (mic.panRightTarget - mic.panRight);
 
             if (mic.gainTarget == 0.0f && std::abs (mic.gain) < 1.0e-6f)
                 mic.gain = 0.0f;
@@ -1427,7 +1422,6 @@ void PhysicalCabinet::process (const float* input, float* left, float* right, in
             if (mic.gainTarget == 0.0f && mic.gain == 0.0f)
             {
                 mic.active = false;
-                stemOut (i, n, 0.0f);
                 continue;
             }
 
@@ -1435,6 +1429,8 @@ void PhysicalCabinet::process (const float* input, float* left, float* right, in
             {
                 mic.reset();
                 mic.snap();
+                mic.panLeft = mic.panLeftTarget;
+                mic.panRight = mic.panRightTarget;
                 mic.active = true;
             }
 
@@ -1443,9 +1439,8 @@ void PhysicalCabinet::process (const float* input, float* left, float* right, in
             const auto signal = capture (mic, bafflePressure, sidePressure, ramps);
             const auto term = signal * mic.gain * (outputScale * mic.levelSmooth * (fadeCurve * makeup));
 
-            left[n] += term;
-            right[n] += term;
-            stemOut (i, n, term);
+            left[n] += term * mic.panLeft;
+            right[n] += term * mic.panRight;
         }
     }
 

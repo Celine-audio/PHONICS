@@ -14,6 +14,10 @@ namespace ParamID
     inline constexpr auto bypass     = "bypass";
     inline constexpr auto outputGain = "outputGain";
 
+    /** Stereo (mono sum in, stereo out with mic panning and optional stereo room pair)
+        or Dual Mono (independent L/R processing, panning and stereo room locked to mono). */
+    inline constexpr auto routing    = "routing";
+
     //==============================================================================
     // The model. Named `phys` so a generic host editor's names stay short enough to
     // read in a column.
@@ -79,6 +83,7 @@ namespace ParamID
     /** Microphone 1's aim up or down, degrees, as `physAngle` is its aim left or right. */
     inline constexpr auto physAngleV = "physAngleV";
     inline constexpr auto physLevel1 = "physLevel1";
+    inline constexpr auto physPan1 = "physPan1";
     inline constexpr auto physInvert1 = "physInvert1";
 
     /** The IDs of one close microphone's controls. Every microphone has a switch, microphone
@@ -93,14 +98,15 @@ namespace ParamID
         const char* angle;
         const char* angleV;
         const char* level;
+        const char* pan;
         const char* invert;
     };
 
     inline constexpr std::array<MicIDs, 4> mic {{
-        { physMicOn1,    physMic,  physDistance,  physOffsetX,  physOffsetY,  physAngle,  physAngleV,   physLevel1,  physInvert1 },
-        { "physMicOn2",  "physMic2", "physDistance2", "physOffsetX2", "physOffsetY2", "physAngle2", "physAngleV2", "physLevel2", "physInvert2" },
-        { "physMicOn3",  "physMic3", "physDistance3", "physOffsetX3", "physOffsetY3", "physAngle3", "physAngleV3", "physLevel3", "physInvert3" },
-        { "physMicOn4",  "physMic4", "physDistance4", "physOffsetX4", "physOffsetY4", "physAngle4", "physAngleV4", "physLevel4", "physInvert4" }
+        { physMicOn1,    physMic,  physDistance,  physOffsetX,  physOffsetY,  physAngle,  physAngleV,   physLevel1,  physPan1,    physInvert1 },
+        { "physMicOn2",  "physMic2", "physDistance2", "physOffsetX2", "physOffsetY2", "physAngle2", "physAngleV2", "physLevel2", "physPan2", "physInvert2" },
+        { "physMicOn3",  "physMic3", "physDistance3", "physOffsetX3", "physOffsetY3", "physAngle3", "physAngleV3", "physLevel3", "physPan3", "physInvert3" },
+        { "physMicOn4",  "physMic4", "physDistance4", "physOffsetX4", "physOffsetY4", "physAngle4", "physAngleV4", "physLevel4", "physPan4", "physInvert4" }
     }};
 
     /** The cabinet and microphone the plugin opens on: a 4x12 with a small dynamic seven

@@ -37,7 +37,7 @@ namespace
     constexpr float patternGlyph = 14.0f;
     constexpr float patternGap = 4.0f;
 
-    enum Column { onColumn, modelColumn, gainColumn, phaseColumn, xColumn, yColumn, distanceColumn, angleColumn,
+    enum Column { onColumn, modelColumn, gainColumn, panColumn, phaseColumn, xColumn, yColumn, distanceColumn, angleColumn,
                   elevationColumn, patternColumn, proxColumn, capsuleColumn, columnCount };
 
     enum Group { signalGroup, positionGroup, infoGroup, groupCount };
@@ -46,7 +46,7 @@ namespace
 
     Group groupOf (int column)
     {
-        if (column <= phaseColumn)  return signalGroup;
+        if (column <= phaseColumn)     return signalGroup;
         if (column <= elevationColumn) return positionGroup;
         return infoGroup;
     }
@@ -69,18 +69,19 @@ namespace
     {
         switch (column)
         {
-            case onColumn:       return "ON";
-            case modelColumn:    return "MODEL";
-            case gainColumn:     return "GAIN DB";
-            case phaseColumn:    return oStroke;
-            case xColumn:        return "X CM";
-            case yColumn:        return "Y CM";
-            case distanceColumn: return "DIST CM";
-            case angleColumn:    return "ANGLE H " + degree;
-            case elevationColumn: return "ANGLE V " + degree;
-            case patternColumn:  return "PATTERN";
-            case proxColumn:     return "PROX DB";
-            default:             return "CAPSULE";
+            case onColumn:        return "ON";
+            case modelColumn:     return "MODEL";
+            case gainColumn:      return "GAIN";
+            case panColumn:       return "PAN";
+            case phaseColumn:     return oStroke;
+            case xColumn:         return "X CM";
+            case yColumn:         return "Y CM";
+            case distanceColumn:  return "DIST";
+            case angleColumn:     return "ANG H";
+            case elevationColumn: return "ANG V";
+            case patternColumn:   return "PATTERN";
+            case proxColumn:      return "PROX";
+            default:              return "CAPSULE";
         }
     }
 
@@ -91,6 +92,7 @@ namespace
         switch (column)
         {
             case gainColumn:     return "-30.0";
+            case panColumn:      return "L100";
             case xColumn:        return "-40.0";
             case yColumn:        return "-60.0";
             case distanceColumn: return "32.0";
@@ -148,12 +150,13 @@ namespace
             }
 
             case gainColumn:
+            case panColumn:
             case xColumn:
             case yColumn:
             case distanceColumn:
             case angleColumn:
             case elevationColumn:
-                return juce::jmax (header + 8.0f, widthOf (numberFont(), sampleFor (column)) + 18.0f);
+                return juce::jmax (header + 6.0f, widthOf (numberFont(), sampleFor (column)) + 12.0f);
 
             case patternColumn:
             {
@@ -314,6 +317,273 @@ namespace
         drawPatternGlyph (g, { left, cell.getCentreY() - patternGlyph * 0.5f, patternGlyph, patternGlyph }, polar, ink);
         text (g, Mics::patternName (polar), cell.withLeft (left + patternGlyph + patternGap), infoFont(), ink);
     }
+    /** A stereo pan cell formatted as L100..C..R100, matching `Ui::NumberBox`'s drag, reset,
+        right-click typing and bilateral fill behaviour, with a locked state for Dual Mono. */
+    class PanBox : public juce::Component,
+                   public juce::SettableTooltipClient
+    {
+    public:
+        PanBox()
+        {
+            setWantsKeyboardFocus (false);
+            setMouseClickGrabsKeyboardFocus (false);
+            setRepaintsOnMouseActivity (true);
+            setMouseCursor (juce::MouseCursor::UpDownResizeCursor);
+        }
+
+        ~PanBox() override
+        {
+            endTyping (false);
+            endDrag();
+        }
+
+        void setValue (float next)
+        {
+            if (dragging)
+                return;
+
+            const auto clamped = juce::jlimit (-1.0f, 1.0f, next);
+
+            if (! juce::exactlyEqual (clamped, current))
+            {
+                current = clamped;
+                repaint();
+            }
+        }
+
+        void setDimmed (bool shouldBeDimmed)
+        {
+            if (dimmed != shouldBeDimmed)
+            {
+                dimmed = shouldBeDimmed;
+                repaint();
+            }
+        }
+
+        void setLocked (bool shouldBeLocked)
+        {
+            if (locked != shouldBeLocked)
+            {
+                locked = shouldBeLocked;
+
+                if (locked)
+                {
+                    endTyping (false);
+                    endDrag();
+                }
+
+                setMouseCursor (locked ? juce::MouseCursor::NormalCursor : juce::MouseCursor::UpDownResizeCursor);
+                repaint();
+            }
+        }
+
+        std::function<void (float)> onChange;
+        std::function<void (bool begin)> onGesture;
+
+        static juce::String formatPan (float v)
+        {
+            const auto amount = juce::roundToInt (std::abs (v) * 100.0f);
+
+            if (amount == 0)
+                return "C";
+
+            return (v < 0.0f ? "L" : "R") + juce::String (amount);
+        }
+
+        static float parsePan (const juce::String& t)
+        {
+            const auto trimmed = t.trim();
+
+            if (trimmed.equalsIgnoreCase ("C"))
+                return 0.0f;
+
+            const auto amount = trimmed.retainCharacters ("0123456789.").getFloatValue() * 0.01f;
+            const auto signedValue = (trimmed.containsIgnoreCase ("L") || trimmed.startsWithChar ('-')) ? -amount : amount;
+            return juce::jlimit (-1.0f, 1.0f, std::round (signedValue * 100.0f) * 0.01f);
+        }
+
+        void paint (juce::Graphics& g) override
+        {
+            const auto area = getLocalBounds().toFloat();
+            const auto muted = dimmed || locked;
+
+            drawField (g, area, ! locked && isMouseOver(), dragging, muted);
+
+            // Bilateral fill from centre towards left or right.
+            const auto innerArea = area.reduced (1.0f);
+            const auto mid = innerArea.getCentreX();
+            const auto edge = mid + current * (innerArea.getWidth() * 0.5f);
+
+            if (std::abs (edge - mid) >= 0.5f)
+            {
+                const auto lo = juce::jmin (mid, edge);
+                const auto hi = juce::jmax (mid, edge);
+                g.setColour (Theme::phFill().withMultipliedAlpha (muted ? 0.35f : 1.0f));
+                g.fillRect (juce::Rectangle<float> (lo, innerArea.getY(), hi - lo, innerArea.getHeight()));
+            }
+
+            if (typing == nullptr)
+            {
+                const auto ink = locked ? Theme::phFaint() : (dimmed ? Theme::phDim() : Theme::phInk());
+                text (g, formatPan (current), area, mono (9.5f), ink, juce::Justification::centred);
+            }
+        }
+
+        void mouseDown (const juce::MouseEvent& e) override
+        {
+            if (locked)
+                return;
+
+            if (e.mods.isPopupMenu())
+            {
+                beginTyping();
+                return;
+            }
+
+            if (e.mods.isAltDown())
+            {
+                commitSingle (0.0f);
+                return;
+            }
+
+            dragging = true;
+            lastY = e.position.y;
+
+            if (onGesture)
+                onGesture (true);
+
+            repaint();
+        }
+
+        void mouseDrag (const juce::MouseEvent& e) override
+        {
+            if (! dragging || locked)
+                return;
+
+            const auto dy = lastY - e.position.y;
+            lastY = e.position.y;
+
+            const auto sensitivity = e.mods.isShiftDown() ? 0.002f : 0.01f;
+            const auto next = juce::jlimit (-1.0f, 1.0f, current + dy * sensitivity);
+            const auto snapped = std::round (next * 100.0f) * 0.01f;
+
+            if (! juce::exactlyEqual (snapped, current))
+            {
+                current = snapped;
+
+                if (onChange)
+                    onChange (current);
+
+                repaint();
+            }
+        }
+
+        void mouseUp (const juce::MouseEvent&) override { endDrag(); }
+
+        void mouseDoubleClick (const juce::MouseEvent&) override
+        {
+            if (! locked)
+                commitSingle (0.0f);
+        }
+
+        void visibilityChanged() override
+        {
+            if (! isVisible())
+            {
+                endTyping (false);
+                endDrag();
+            }
+        }
+
+        void enablementChanged() override
+        {
+            if (! isEnabled())
+            {
+                endTyping (false);
+                endDrag();
+            }
+        }
+
+        void resized() override
+        {
+            if (typing != nullptr)
+                typing->setBounds (getLocalBounds().reduced (1));
+        }
+
+    private:
+        void commitSingle (float v)
+        {
+            if (onGesture)
+                onGesture (true);
+
+            current = v;
+
+            if (onChange)
+                onChange (current);
+
+            if (onGesture)
+                onGesture (false);
+
+            repaint();
+        }
+
+        void endDrag()
+        {
+            if (! dragging)
+                return;
+
+            dragging = false;
+
+            if (onGesture)
+                onGesture (false);
+
+            repaint();
+        }
+
+        void beginTyping()
+        {
+            if (typing != nullptr)
+                return;
+
+            typing = std::make_unique<juce::TextEditor>();
+            typing->setFont (mono (9.5f));
+            typing->setJustification (juce::Justification::centred);
+            typing->setColour (juce::TextEditor::backgroundColourId, Theme::phWell());
+            typing->setColour (juce::TextEditor::textColourId, Theme::phInk());
+            typing->setColour (juce::TextEditor::outlineColourId, Theme::accent());
+            typing->setColour (juce::TextEditor::focusedOutlineColourId, Theme::accent());
+            typing->setText (formatPan (current), false);
+            typing->selectAll();
+            typing->onReturnKey = [this] { endTyping (true); };
+            typing->onEscapeKey = [this] { endTyping (false); };
+            typing->onFocusLost = [this] { endTyping (true); };
+            addAndMakeVisible (*typing);
+            typing->setBounds (getLocalBounds().reduced (1));
+            typing->grabKeyboardFocus();
+            clickAway = std::make_unique<ClickAway> (*this, [this] { endTyping (true); });
+            repaint();
+        }
+
+        void endTyping (bool commit)
+        {
+            if (typing == nullptr)
+                return;
+
+            const auto entered = typing->getText();
+            clickAway.reset();
+            typing.reset();
+
+            if (commit)
+                commitSingle (parsePan (entered));
+            else
+                repaint();
+        }
+
+        std::unique_ptr<juce::TextEditor> typing;
+        std::unique_ptr<ClickAway> clickAway;
+        float current = 0.0f, lastY = 0.0f;
+        bool dragging = false, dimmed = false, locked = false;
+    };
 }
 
 //==============================================================================
@@ -327,6 +597,7 @@ struct MicSheet::Row
     Ui::Toggle on { "Microphone on" };
     Ui::Chooser model { "Microphone model" };
     Ui::NumberBox gain, x, y, distance, angle, elevation;
+    PanBox pan;
     Ui::Toggle invert { "Polarity" };
 };
 
@@ -383,6 +654,20 @@ MicSheet::Row::Row (MicSheet& o, int i)
     for (auto* box : { &gain, &x, &y, &distance, &angle, &elevation })
         box->setJustification (juce::Justification::centred);
 
+    pan.setName ("Microphone pan");
+    pan.setTooltip ("Pan microphone left or right");
+    pan.onGesture = [this] (bool begin)
+    {
+        if (begin)
+            owner.select (index);
+
+        owner.gesture (ParamID::mic[(size_t) index].pan, begin);
+    };
+    pan.onChange = [this] (float v)
+    {
+        owner.value (ParamID::mic[(size_t) index].pan, v);
+    };
+
     invert.setGlyph (oStroke);
     invert.setTooltip ("Invert microphone polarity");
     invert.onClick = [this]
@@ -406,6 +691,7 @@ MicSheet::MicSheet()
         addAndMakeVisible (r.on);
         addAndMakeVisible (r.model);
         addAndMakeVisible (r.gain);
+        addAndMakeVisible (r.pan);
         addAndMakeVisible (r.invert);
         addAndMakeVisible (r.x);
         addAndMakeVisible (r.y);
@@ -420,13 +706,14 @@ MicSheet::MicSheet()
 
 MicSheet::~MicSheet() = default;
 
-void MicSheet::setState (const PhysicalCabinet::Settings& next, int selectedSlot)
+void MicSheet::setState (const PhysicalCabinet::Settings& next, int selectedSlot, bool panLocked)
 {
     const auto nextSelected = juce::jlimit (0, rowCount - 1, selectedSlot);
-    const auto changed = ! (next == settings) || nextSelected != selected;
+    const auto changed = ! (next == settings) || nextSelected != selected || panLocked != panLocked_;
 
     settings = next;
     selected = nextSelected;
+    panLocked_ = panLocked;
 
     for (int i = 0; i < rowCount; ++i)
     {
@@ -441,6 +728,11 @@ void MicSheet::setState (const PhysicalCabinet::Settings& next, int selectedSlot
         r.model.setDimmed (! on);
 
         r.gain.setValue (mic.levelDb);
+        r.pan.setValue (mic.pan);
+        r.pan.setDimmed (! on);
+        r.pan.setLocked (panLocked_);
+        r.pan.setTooltip (panLocked_ ? "Panning is disabled in Dual Mono / mono mode"
+                                     : "Pan microphone left or right");
         r.x.setValue (mic.offsetXCm);
         r.y.setValue (mic.offsetYCm);
         r.distance.setValue (mic.distanceCm);
@@ -508,6 +800,7 @@ void MicSheet::resized()
         r.on.setBounds (fieldAt (i, onColumn).toNearestInt());
         r.model.setBounds (fieldAt (i, modelColumn).toNearestInt());
         r.gain.setBounds (fieldAt (i, gainColumn).toNearestInt());
+        r.pan.setBounds (fieldAt (i, panColumn).toNearestInt());
         r.invert.setBounds (fieldAt (i, phaseColumn).toNearestInt());
         r.x.setBounds (fieldAt (i, xColumn).toNearestInt());
         r.y.setBounds (fieldAt (i, yColumn).toNearestInt());

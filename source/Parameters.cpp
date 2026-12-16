@@ -25,6 +25,28 @@ namespace Parameters
                 .withValueFromStringFunction ([] (const juce::String& t) { return t.getFloatValue(); });
         }
 
+        juce::AudioParameterFloatAttributes panning()
+        {
+            return juce::AudioParameterFloatAttributes()
+                .withStringFromValueFunction ([] (float v, int)
+                {
+                    const auto amount = juce::roundToInt (std::abs (v) * 100.0f);
+
+                    if (amount == 0)
+                        return juce::String ("C");
+
+                    return (v < 0.0f ? "L" : "R") + juce::String (amount);
+                })
+                .withValueFromStringFunction ([] (const juce::String& t)
+                {
+                    if (t.trim().equalsIgnoreCase ("C"))
+                        return 0.0f;
+
+                    const auto amount = t.retainCharacters ("0123456789.").getFloatValue() * 0.01f;
+                    return (t.containsIgnoreCase ("L") || t.trimStart().startsWithChar ('-')) ? -amount : amount;
+                });
+        }
+
         auto boolParam (const char* id, const juce::String& name, bool defaultValue)
         {
             return std::make_unique<juce::AudioParameterBool> (
@@ -49,6 +71,10 @@ namespace Parameters
         layout.add (floatParam (ParamID::outputGain, "Output",
                                 juce::NormalisableRange<float> { -12.0f, 12.0f, 0.1f },
                                 0.0f, decibels()));
+
+        layout.add (std::make_unique<juce::AudioParameterChoice> (
+            juce::ParameterID { ParamID::routing, 1 }, "Routing",
+            juce::StringArray { "Stereo", "Dual Mono" }, 0));
 
         {
             juce::StringArray choices;
@@ -182,6 +208,9 @@ namespace Parameters
         layout.add (floatParam (ParamID::physLevel1, "Mic 1 Level",
                                 juce::NormalisableRange<float> { -30.0f, 6.0f, 0.1f },
                                 0.0f, decibels()));
+        layout.add (floatParam (ParamID::physPan1, "Mic 1 Pan",
+                                juce::NormalisableRange<float> { -1.0f, 1.0f, 0.01f },
+                                0.0f, panning()));
         layout.add (boolParam (ParamID::physInvert1, "Mic 1 Invert", false));
 
         // Microphones 2 to 4. Off until they are turned on, and each one starts somewhere
@@ -235,6 +264,10 @@ namespace Parameters
                 layout.add (floatParam (ids.level, name + " Level",
                                         juce::NormalisableRange<float> { -30.0f, 6.0f, 0.1f },
                                         0.0f, decibels()));
+
+                layout.add (floatParam (ids.pan, name + " Pan",
+                                        juce::NormalisableRange<float> { -1.0f, 1.0f, 0.01f },
+                                        0.0f, panning()));
 
                 layout.add (boolParam (ids.invert, name + " Invert", false));
             }

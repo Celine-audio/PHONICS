@@ -70,15 +70,31 @@ PluginEditor::PluginEditor (PluginProcessor& p)
     exportButton.onClick = [this] { showExportPanel(); };
     canvas.addAndMakeVisible (exportButton);
 
+    routingSwitch.setOptions ({ "STEREO", "DUAL MONO" });
+    routingSwitch.setOptionTooltips ({
+        "Mono sum in, stereo out (mic panning and stereo room mics)",
+        "Independent L/R processing (panning and stereo room mics locked to mono)"
+    });
+    routingSwitch.setStyle (false, 8.5f);
+    routingSwitch.setTitle ("Routing mode");
+    routingSwitch.onSelect = [this] (int index)
+    {
+        setParameterAsGesture (processorRef.getAPVTS(), ParamID::routing, (float) index);
+    };
+    routingSwitch.setSelected (processorRef.isDualMono() ? 1 : 0);
+    routingSwitch.setLocked (processorRef.isMonoOutput());
+    canvas.addAndMakeVisible (routingSwitch);
+
     canvas.addAndMakeVisible (outputFader);
     canvas.addAndMakeVisible (page);
 
-    // The toolbar, right to left from the edge: settings, bypass, the trim, and EXPORT IR.
+    // The toolbar, right to left from the edge: settings, bypass, the trim, EXPORT IR, and routing.
     settingsButton.setBounds (designWidth - 12 - 33, 6, 33, 33);
     bypassButton.setBounds (settingsButton.getX() - 4 - 33, 6, 33, 33);
     outputFader.setBounds (bypassButton.getX() - 16 - Ui::OutputFader::preferredWidth, 10,
                            Ui::OutputFader::preferredWidth, 24);
     exportButton.setBounds (outputFader.getX() - 24 - 104, 9, 104, 27);
+    routingSwitch.setBounds (exportButton.getX() - 12 - 156, 9, 156, 27);
     page.setBounds (10, toolbarHeight + 10, PhysicsPanel::designWidth, PhysicsPanel::designHeight);
 
     applyColours();
@@ -128,6 +144,8 @@ PluginEditor::~PluginEditor()
 //==============================================================================
 void PluginEditor::timerCallback()
 {
+    routingSwitch.setSelected (processorRef.isDualMono() ? 1 : 0);
+    routingSwitch.setLocked (processorRef.isMonoOutput());
     page.refresh();
     bypassButton.repaint();
 

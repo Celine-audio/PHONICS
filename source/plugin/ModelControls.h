@@ -25,6 +25,7 @@ public:
 
     bool bypassed() const noexcept { return bypass->load() > 0.5f; }
     float outputGainDb() const noexcept { return outputGain->load(); }
+    bool dualMono() const noexcept { return routing->load() > 0.5f; }
 
     /** Whether the built cabinet is the one being heard, rather than a preset. */
     bool customSelected() const noexcept { return custom->load() > 0.5f; }
@@ -52,11 +53,13 @@ private:
         std::atomic<float>* angle = nullptr;
         std::atomic<float>* angleV = nullptr;
         std::atomic<float>* level = nullptr;
+        std::atomic<float>* pan = nullptr;
         std::atomic<float>* invert = nullptr;
     };
 
     std::atomic<float>* bypass = nullptr;
     std::atomic<float>* outputGain = nullptr;
+    std::atomic<float>* routing = nullptr;
 
     std::atomic<float>* cabinet = nullptr;
     std::atomic<float>* custom = nullptr;

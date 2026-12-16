@@ -395,7 +395,7 @@ void PhysicsPanel::refresh()
 {
     const auto next = processorRef.getPhysicsSettings();
     const auto nextLayout = next.effectiveLayout();
-    const auto nextExcursion = processorRef.getPhysics().getExcursion();
+    const auto nextExcursion = processorRef.getExcursion();
 
     const auto changed = ! (next == settings) || nextLayout != layout || next.customLayout != settings.customLayout;
 
@@ -406,10 +406,10 @@ void PhysicsPanel::refresh()
     const auto room = settings.placedRoom();
 
     stage.setState (settings, layout, selectedMic);
-    sheet.setState (settings, selectedMic);
+    sheet.setState (settings, selectedMic, processorRef.isStereoControlsLocked());
     roomList.setState (settings, { room, physics.getRoomReverbSeconds(),
                                    physics.getReflectionCount(), physics.getRoomMicDistance(),
-                                   processorRef.isMonoOutput() });
+                                   processorRef.isMonoOutput(), processorRef.isDualMono() });
 
 
     preset.setText (settings.customLayout ? juce::String ("CUSTOM")
