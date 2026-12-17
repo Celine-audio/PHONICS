@@ -55,6 +55,7 @@ private:
         std::atomic<float>* level = nullptr;
         std::atomic<float>* pan = nullptr;
         std::atomic<float>* invert = nullptr;
+        std::atomic<float>* rear = nullptr;
     };
 
     std::atomic<float>* bypass = nullptr;

@@ -385,6 +385,7 @@ void PhysicalCabinet::settle() noexcept
         // audible is ramped per sample, and a model that is off has nothing to hear.
         out.enabled = to.enabled;
         out.invert = to.invert;
+        out.rear = to.rear;
         out.model = to.model;
     }
 
@@ -410,6 +411,7 @@ void PhysicalCabinet::settle() noexcept
                               || ! exactlyEqual (out.offsetYCm, from.offsetYCm);
 
         geometryMoved[(size_t) i] = capsuleMoved[(size_t) i] || offsetMoved
+                                 || from.rear != out.rear
                                  || ! exactlyEqual (out.angleDegrees, from.angleDegrees)
                                  || ! exactlyEqual (out.elevationDegrees, from.elevationDegrees);
     }
@@ -757,39 +759,39 @@ void PhysicalCabinet::rebuildMicGeometry (int slot) noexcept
     const auto angle = juce::degreesToRadians (juce::jlimit (-70.0f, 70.0f, settings.angleDegrees));
     const auto elevation = juce::degreesToRadians (juce::jlimit (-70.0f, 70.0f, settings.elevationDegrees));
 
-    // Which way the capsule faces. At zero it faces the baffle, which is where it is in
-    // every photograph of a close-miked cabinet; the angle turns it across the baffle and the
-    // elevation tips it up or down. At zero elevation its cosine is exactly one and its sine
-    // exactly zero, so a microphone aimed level is the same arithmetic it always was.
+    const auto rearMic = settings.rear;
+
+    // Which way the capsule faces. At zero a front mic faces -z (into the baffle); a rear mic
+    // stands behind the back panel and faces +z (forward into the cabinet).
     const auto level = std::cos (elevation);
     const auto axisX = std::sin (angle) * level;
     const auto axisY = std::sin (elevation);
-    const auto axisZ = -std::cos (angle) * level;
+    const auto axisZ = (rearMic ? 1.0f : -1.0f) * std::cos (angle) * level;
 
-    // `distanceCm` is what the control says: the distance from the cone to the capsule,
-    // cloth included. What the geometry needs is the air between the baffle and the
-    // capsule, so the grille comes back off -- floored at half a centimetre, because a
-    // capsule touching the cloth is as close as the geometry is allowed to get.
-    const auto depth = juce::jmax (0.005f, settings.distanceCm * 0.01f - layout.grilleDepthM);
+    // `distanceCm` is what the control says: from the cone (front) or from the back panel (rear).
+    const auto depth = rearMic ? juce::jmax (0.01f, settings.distanceCm * 0.01f)
+                               : juce::jmax (0.005f, settings.distanceCm * 0.01f - layout.grilleDepthM);
     const auto polar = juce::jlimit (0.0f, 1.0f, mic.spec->polar);
 
     mic.walls.setCapsuleDepth (depth, sampleRate);
 
-    // The echo between the microphone's face and the cone (`MicEcho`): `h` is what the control says,
-    // the cone to the capsule; `a` the body's radius, the face that reflects.
+    // The echo between the microphone's face and the cabinet (`MicEcho`): on an open back the
+    // rear opening reflects less than a solid panel.
     {
         const auto h = juce::jmax (0.01f, settings.distanceCm * 0.01f);
         const auto face = juce::jmax (0.005f, mic.spec->bodyRadiusM);
-        const auto facing = juce::jmax (0.0f, -axisZ);
+        const auto facing = juce::jmax (0.0f, rearMic ? axisZ : -axisZ);
+        const auto backReflect = (rearMic && current.openBack) ? (1.0f - 0.7f * layout.openBack) : 1.0f;
         mic.echo.targetDelay = juce::jlimit (1.0f, (float) MicEcho::ringSize - 4.0f, 2.0f * h / Physics::speedOfSound * (float) sampleRate);
-        mic.echo.targetGain = echoReflection * facing * facing;
+        mic.echo.targetGain = echoReflection * backReflect * facing * facing;
         mic.echo.highPass = Dsp::onePoleCoefficient (juce::jlimit (200.0f, 20000.0f, Physics::speedOfSound * 4.0f * h / (Dsp::twoPi * face * face)), sampleRate);
     }
 
-    // The walls are heard as the board they are, the size of the front, not as a point under the
-    // capsule: one over the distance to the baffle, softened by its size as a cone's patch is.
+    // The walls are heard as the board they are: behind a closed-back cab, the rear panel is
+    // directly in front of the capsule and carries more of the heard sound.
     const auto board = 0.4f * std::sqrt (layout.widthM * layout.heightM);
-    mic.walls.setHeardGain (1.0f / std::sqrt (depth * depth + board * board));
+    const auto wallScale = rearMic ? (current.openBack ? 0.8f : 1.8f) : 1.0f;
+    mic.walls.setHeardGain (wallScale / std::sqrt (depth * depth + board * board));
 
     auto totalGain = 0.0f;
     const auto toSamples = (float) sampleRate / Physics::speedOfSound;
@@ -823,26 +825,69 @@ void PhysicalCabinet::rebuildMicGeometry (int slot) noexcept
         const auto radius = std::sqrt (spec.sd / juce::MathConstants<float>::pi);
         const auto coneDepth = Motor::Zones::depthOfDiameter * spec.diameterM;
 
+        if (rearMic && ! current.openBack)
+        {
+            // Rear mic behind a closed-back cabinet: the solid wooden back blocks direct cone
+            // radiation, so the capsule hears the front of the cone diffracted around the box
+            // edges (dark, low-passed by the detour) plus rear panel vibration via `mic.walls`.
+            for (auto& zone : tap.zones)
+            {
+                zone.targetWeight = {};
+                zone.targetNearWeight = {};
+                zone.targetOddWeight = {};
+                zone.targetOddNearWeight = {};
+                zone.targetHighGain = 0.0f;
+            }
+
+            const auto halfD = 0.5f * layout.depthM, halfH = 0.5f * layout.heightM;
+            const Physics::BoxPoint from { position.x, halfD + 0.01f, halfH + position.y };
+            const Physics::BoxPoint to { offset.x, -halfD - depth, halfH + offset.y };
+            const auto path = Physics::pathRoundBox (from, to, { layout.widthM, layout.depthM, layout.heightM });
+
+            const auto& arrive = path.arrivesFrom;
+            const auto ex = arrive.x - offset.x, ey = (arrive.z - halfH) - offset.y, ez = (arrive.y + halfD) + depth;
+            const auto toEdge = juce::jmax (1.0e-3f, std::sqrt (ex * ex + ey * ey + ez * ez));
+            const auto cosInc = juce::jlimit (-1.0f, 1.0f, (ex * axisX + ey * axisY + ez * axisZ) / toEdge);
+            const auto pattern = (1.0f - polar) + polar * cosInc;
+
+            const auto corner = Physics::seriesCornerHz (Physics::beamCornerHz (radius, -1.0f),
+                                                         Physics::diffractionCornerHz (path.detour()));
+            tap.edgeTargetLp = Dsp::onePoleCoefficient (Dsp::clampFrequency (corner, sampleRate), sampleRate);
+            tap.edges[0].targetGain = pattern / juce::jmax (0.05f, path.length);
+            tap.edges[0].targetDelay = juce::jmax (3.0f, path.length * toSamples);
+
+            for (size_t e = 1; e < 4; ++e)
+                tap.edges[e].targetGain = 0.0f;
+
+            tap.cutoutFilter.setShape (Dsp::Biquad {});
+            totalGain += 0.35f / juce::jmax (0.05f, path.length);
+            continue;
+        }
+
         // On a slanted front the cone's plane is tilted: up its face is up and back, and its axis
-        // looks up by the slant. Straight, both are the baffle's own.
-        const auto setback = Physics::slantSetbackM (layout, position.y);
+        // looks up by the slant. Straight (or viewed from behind an open back), both are square.
+        const auto setback = rearMic ? 0.0f : Physics::slantSetbackM (layout, position.y);
         const auto slant = setback > 0.0f ? juce::degreesToRadians (layout.slantDegrees) : 0.0f;
         const auto upFaceY = std::cos (slant), upFaceZ = -std::sin (slant);
         const auto normalY = std::sin (slant), normalZ = std::cos (slant);
 
-        // The capsule in the cone's own frame: across it, up its face, and out along its axis from
-        // the rim's plane.
+        // The capsule in the cone's own frame: across it, up its face, and out along its axis.
+        // Behind an open-back cabinet, the capsule looks through the rear opening at the back of
+        // the cone (inverted polarity, sitting `depth + depthM - grilleDepthM` behind it).
         const auto cx = position.x, cy = position.y, cz = -setback;
-        const auto toMicX = offset.x - cx, toMicY = offset.y - cy, toMicZ = depth - cz;
+        const auto toMicX = offset.x - cx, toMicY = offset.y - cy;
+        const auto toMicZ = rearMic ? (depth + juce::jmax (0.05f, layout.depthM - layout.grilleDepthM)) : (depth - cz);
         const auto across = toMicX, up = toMicY * upFaceY + toMicZ * upFaceZ;
         const auto out = toMicY * normalY + toMicZ * normalZ;
         const auto inPlane = std::sqrt (across * across + up * up);
 
-        // The capsule's axis in the cone's frame, and how it lies along the direction from the
-        // cone's centre to the capsule's foot on the cone's plane.
-        const auto axisUp = axisY * upFaceY + axisZ * upFaceZ;
-        const auto axisOut = axisY * normalY + axisZ * normalZ;
+        // The capsule's axis in the cone's frame.
+        const auto axisUp = axisY * upFaceY + (rearMic ? -axisZ : axisZ) * upFaceZ;
+        const auto axisOut = axisY * normalY + (rearMic ? -axisZ : axisZ) * normalZ;
         const auto axisTowards = inPlane > 1.0e-5f ? (across * axisX + up * axisUp) / inPlane : 0.0f;
+
+        // Rear-of-cone polarity is inverted relative to the front, scaled by the open-back opening.
+        const auto conePolarity = rearMic ? -std::sqrt (juce::jlimit (0.15f, 1.0f, layout.openBack)) : 1.0f;
 
         // The capsule as a pressure part and a gradient part: (1 - g) + g cos(theta) far away, and
         // close up the gradient part's near field besides. Its diaphragm, the size it is.
@@ -961,7 +1006,7 @@ void PhysicalCabinet::rebuildMicGeometry (int slot) noexcept
             // gives (summation by parts), on the velocity for the pressure and on its integral for
             // the near field. At low frequencies the zone's pressure is the integral of theta over R
             // over Sd, per unit of the ring's per-metre pressure: its area over its distance.
-            const auto scale = Physics::speedOfSound / spec.sd;
+            const auto scale = conePolarity * Physics::speedOfSound / spec.sd;
 
             for (size_t k = 0; k <= (size_t) zoneBins; ++k)
             {
@@ -980,7 +1025,7 @@ void PhysicalCabinet::rebuildMicGeometry (int slot) noexcept
             // The cap is a stiff dome glued on, and moves as one: only the paper rings go patch by patch.
             const auto patchwise = z != (size_t) Motor::Zones::cap;
             constexpr auto coherent = Motor::Zones::coherentShare;
-            zone.targetHighGain = patchwise ? std::sqrt ((1.0f - coherent * coherent) * area * power) / spec.sd : 0.0f;
+            zone.targetHighGain = patchwise ? conePolarity * std::sqrt ((1.0f - coherent * coherent) * area * power) / spec.sd : 0.0f;
             zone.patchwise = patchwise;
             zone.targetHighDelay = juce::jmax (1.0f, (power > 0.0f ? powerDistance / power : shortest) * toSamples);
 
@@ -990,7 +1035,19 @@ void PhysicalCabinet::rebuildMicGeometry (int slot) noexcept
             const auto corner = Physics::speedOfSound / (Dsp::twoPi * diaphragm * juce::jmax (1.0e-3f, sine));
             zone.targetLp = Dsp::onePoleCoefficient (juce::jlimit (1000.0f, 20000.0f, corner), sampleRate);
 
-            totalGain += lowFrequencyGain / spec.sd;
+            totalGain += std::abs (conePolarity) * lowFrequencyGain / spec.sd;
+        }
+
+        if (rearMic)
+        {
+            // Behind an open-back cone, the speaker basket and magnet assembly soften upper-mid
+            // and high-frequency radiation; front baffle edge diffraction does not apply here.
+            tap.cutoutFilter.setShape (Dsp::Biquad::onePoleLowPass (3200.0f, sampleRate));
+
+            for (auto& edge : tap.edges)
+                edge.targetGain = 0.0f;
+
+            continue;
         }
 
         // Baffle cutout rim diffraction for rear-mounted speakers: a circular wooden tunnel of
@@ -1089,28 +1146,30 @@ void PhysicalCabinet::rebuildMicGeometry (int slot) noexcept
         const auto& port = layout.ports[(size_t) i];
         constexpr auto share = 1.0f;
 
-        if (current.openBack || port.rear)
+        const auto portOnBack = current.openBack || port.rear;
+        const auto onOppositeSide = (portOnBack != rearMic);
+
+        if (onOppositeSide)
         {
-            // In the box's own frame (`Physics::BoxPoint`): the opening a centimetre behind the back,
-            // the capsule `depth` in front of the baffle, and the box between them on the floor.
+            // Opening and capsule are on opposite sides of the box: sound detours around the
+            // cabinet via `Physics::pathRoundBox` and is low-passed by the shadow.
             const auto halfD = 0.5f * layout.depthM, halfH = 0.5f * layout.heightM;
             const auto openingX = current.openBack ? 0.0f : port.x;
             const auto openingY = current.openBack ? 0.0f : port.y;
-            const Physics::BoxPoint from { openingX, -halfD - 0.01f, halfH + openingY };
-            const Physics::BoxPoint to { offset.x, halfD + depth, halfH + offset.y };
+            const Physics::BoxPoint from { openingX, portOnBack ? (-halfD - 0.01f) : (halfD + 0.01f), halfH + openingY };
+            const Physics::BoxPoint to { offset.x, rearMic ? (-halfD - depth) : (halfD + depth), halfH + offset.y };
             const auto path = Physics::pathRoundBox (from, to, { layout.widthM, layout.depthM, layout.heightM });
 
-            // The capsule's pattern towards the edge the sound comes round, in the baffle's frame.
             const auto& edge = path.arrivesFrom;
-            const auto ex = edge.x - offset.x, ey = (edge.z - halfH) - offset.y, ez = (edge.y - halfD) - depth;
+            const auto ex = edge.x - offset.x;
+            const auto ey = (edge.z - halfH) - offset.y;
+            const auto ez = rearMic ? ((edge.y + halfD) + depth) : ((edge.y - halfD) - depth);
             const auto toEdge = juce::jmax (1.0e-3f, std::sqrt (ex * ex + ey * ey + ez * ez));
             const auto cosIncidence = juce::jlimit (-1.0f, 1.0f, (ex * axisX + ey * axisY + ez * axisZ) / toEdge);
 
             tap.targetGain = share / juce::jmax (0.05f, path.length) * ((1.0f - polar) + polar * cosIncidence);
             tap.targetDelay = juce::jmax (3.0f, path.length * toSamples);
 
-            // What comes round is the bottom: the box's shadow for the detour, and the opening's beam,
-            // which faces away from the capsule.
             const auto radius = current.openBack
                               ? Physics::openBackHole (layout.widthM, layout.heightM, layout.openBack,
                                                        Physics::materials[(size_t) juce::jlimit (0, Physics::numMaterials - 1, current.material)].thicknessM).radiusM
@@ -1123,15 +1182,21 @@ void PhysicalCabinet::rebuildMicGeometry (int slot) noexcept
 
         tap.filtered = false;
 
-        const auto dx = offset.x - port.x;
-        const auto dy = offset.y - port.y;
-        const auto dz = depth + Physics::slantSetbackM (layout, port.y);
+        const auto openingX = current.openBack ? 0.0f : port.x;
+        const auto openingY = current.openBack ? 0.0f : port.y;
+        const auto dx = offset.x - openingX;
+        const auto dy = offset.y - openingY;
+        const auto dz = rearMic ? depth : (depth + Physics::slantSetbackM (layout, openingY));
         const auto distance = juce::jmax (0.01f, std::sqrt (dx * dx + dy * dy + dz * dz));
-        const auto cosIncidence = juce::jlimit (-1.0f, 1.0f, -(dx / distance) * axisX - (dz / distance) * axisZ
+        const auto cosIncidence = juce::jlimit (-1.0f, 1.0f, -(dx / distance) * axisX
+                                                              + (rearMic ? 1.0f : -1.0f) * (dz / distance) * axisZ
                                                               - (dy / distance) * axisY);
 
         // The mouth is a surface too: a capsule over it hears its whole opening, not a point.
-        const auto mouth = 0.4f * std::sqrt (port.areaM2());
+        const auto area = current.openBack
+                        ? (layout.widthM * layout.heightM * juce::jlimit (0.1f, 0.85f, layout.openBack))
+                        : port.areaM2();
+        const auto mouth = 0.4f * std::sqrt (area);
         tap.targetGain = share / std::sqrt (distance * distance + mouth * mouth) * ((1.0f - polar) + polar * cosIncidence);
         tap.targetDelay = juce::jmax (3.0f, distance / Physics::speedOfSound * (float) sampleRate);
     }

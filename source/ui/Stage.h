@@ -160,7 +160,7 @@ private:
 
     void drawRoomMics (juce::Graphics&, const Physics::RoomSpec&, const Scene::Projection&, float alpha,
                        bool behindCabinet, float cabinetDepth);
-    void drawCloseMics (juce::Graphics&, const StageArt::Pose&, const Scene::Projection&, float closeAmount);
+    void drawCloseMics (juce::Graphics&, const StageArt::Pose&, const Scene::Projection&, float closeAmount, bool rearSide);
     void drawHandle (juce::Graphics&, const Physics::RoomSpec&, const Scene::Projection&, float alpha);
 
     void updateAnimation();

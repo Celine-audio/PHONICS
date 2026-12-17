@@ -37,7 +37,7 @@ namespace
     constexpr float patternGlyph = 14.0f;
     constexpr float patternGap = 4.0f;
 
-    enum Column { onColumn, modelColumn, gainColumn, panColumn, phaseColumn, xColumn, yColumn, distanceColumn, angleColumn,
+    enum Column { onColumn, modelColumn, gainColumn, panColumn, phaseColumn, sideColumn, xColumn, yColumn, distanceColumn, angleColumn,
                   elevationColumn, patternColumn, proxColumn, capsuleColumn, columnCount };
 
     enum Group { signalGroup, positionGroup, infoGroup, groupCount };
@@ -56,7 +56,8 @@ namespace
         switch (column)
         {
             case onColumn:
-            case phaseColumn:       return Kind::toggle;
+            case phaseColumn:
+            case sideColumn:        return Kind::toggle;
             case modelColumn:       return Kind::chooser;
             case patternColumn:
             case proxColumn:
@@ -74,8 +75,9 @@ namespace
             case gainColumn:      return "GAIN";
             case panColumn:       return "PAN";
             case phaseColumn:     return oStroke;
-            case xColumn:         return "X CM";
-            case yColumn:         return "Y CM";
+            case sideColumn:      return "SIDE";
+            case xColumn:         return "X";
+            case yColumn:         return "Y";
             case distanceColumn:  return "DIST";
             case angleColumn:     return "ANG H";
             case elevationColumn: return "ANG V";
@@ -132,10 +134,13 @@ namespace
         {
             case onColumn:
             case phaseColumn:
+            case sideColumn:
             {
                 // A switch is narrow: its glyph and the name above it, and no more.
-                const auto glyph = column == onColumn ? widthOf (toggleFont(), "OFF") : widthOf (toggleFont(), oStroke);
-                return juce::jmax (header + 12.0f, glyph + 16.0f, 28.0f);
+                const auto glyph = column == onColumn ? widthOf (toggleFont(), "OFF")
+                                 : (column == sideColumn ? widthOf (toggleFont(), "BCK")
+                                                         : widthOf (toggleFont(), oStroke));
+                return juce::jmax (header + 8.0f, glyph + 12.0f, 26.0f);
             }
 
             case modelColumn:
@@ -599,6 +604,7 @@ struct MicSheet::Row
     Ui::NumberBox gain, x, y, distance, angle, elevation;
     PanBox pan;
     Ui::Toggle invert { "Polarity" };
+    Ui::Toggle side { "Microphone side" };
 };
 
 MicSheet::Row::Row (MicSheet& o, int i)
@@ -677,6 +683,17 @@ MicSheet::Row::Row (MicSheet& o, int i)
         invert.setToggleState (next, juce::dontSendNotification);
         owner.value (ParamID::mic[(size_t) index].invert, next ? 1.0f : 0.0f);
     };
+
+    side.setGlyph ("FRT");
+    side.setTooltip ("Place microphone in front of or behind the cabinet");
+    side.onClick = [this]
+    {
+        owner.select (index);
+        const auto next = ! side.getToggleState();
+        side.setToggleState (next, juce::dontSendNotification);
+        side.setGlyph (next ? "BCK" : "FRT");
+        owner.value (ParamID::mic[(size_t) index].rear, next ? 1.0f : 0.0f);
+    };
 }
 
 //==============================================================================
@@ -693,6 +710,7 @@ MicSheet::MicSheet()
         addAndMakeVisible (r.gain);
         addAndMakeVisible (r.pan);
         addAndMakeVisible (r.invert);
+        addAndMakeVisible (r.side);
         addAndMakeVisible (r.x);
         addAndMakeVisible (r.y);
         addAndMakeVisible (r.distance);
@@ -744,6 +762,10 @@ void MicSheet::setState (const PhysicalCabinet::Settings& next, int selectedSlot
 
         r.invert.setToggleState (mic.invert, juce::dontSendNotification);
         r.invert.setDimmed (! on);
+
+        r.side.setToggleState (mic.rear, juce::dontSendNotification);
+        r.side.setGlyph (mic.rear ? "BCK" : "FRT");
+        r.side.setDimmed (! on);
     }
 
     if (changed)
@@ -803,6 +825,7 @@ void MicSheet::resized()
         r.gain.setBounds (fieldAt (i, gainColumn).toNearestInt());
         r.pan.setBounds (fieldAt (i, panColumn).toNearestInt());
         r.invert.setBounds (fieldAt (i, phaseColumn).toNearestInt());
+        r.side.setBounds (fieldAt (i, sideColumn).toNearestInt());
         r.x.setBounds (fieldAt (i, xColumn).toNearestInt());
         r.y.setBounds (fieldAt (i, yColumn).toNearestInt());
         r.distance.setBounds (fieldAt (i, distanceColumn).toNearestInt());

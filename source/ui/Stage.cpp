@@ -168,49 +168,53 @@ StageArt::Pose Stage::poseFor (const Physics::RoomSpec& room, const Scene::Camer
 
 Scene::Point Stage::closeMicPoint (const StageArt::Pose& pose, int slot) const
 {
-    // The distance is counted from the cones, which sit the grille's depth behind the cloth, the
-    // cloth being flush with the cabinet's front.
     const auto offset = settings.microphoneOffset (slot);
-    const auto distance = settings.mics[(size_t) slot].distanceCm * 0.01f;
-    const auto cones = 0.5f * layout.depthM - layout.grilleDepthM;
+    const auto& mic = settings.mics[(size_t) slot];
+    const auto distance = mic.distanceCm * 0.01f;
 
+    if (mic.rear)
+        return StageArt::cabinetPoint (pose, offset.x, -0.5f * layout.depthM - distance, 0.5f * layout.heightM + offset.y);
+
+    // Front: distance is counted from the cones, which sit the grille's depth behind the cloth.
+    const auto cones = 0.5f * layout.depthM - layout.grilleDepthM;
     return StageArt::cabinetPoint (pose, offset.x, cones + distance, 0.5f * layout.heightM + offset.y);
 }
 
 Scene::Point Stage::closeMicAxis (const StageArt::Pose& pose, int slot) const
 {
-    // A capsule at zero looks straight at the cone. The angle turns it across the baffle --
-    // positive towards the cabinet's right, the model's +x -- and the elevation tips it up or
-    // down, positive towards the top of the cabinet.
+    // Front mic faces -front (into the baffle); rear mic stands behind the back panel and faces +front.
     const auto front = StageArt::frontAxis (pose), right = StageArt::rightAxis (pose), up = StageArt::upAxis (pose);
     const auto& mic = settings.mics[(size_t) slot];
     const auto h = juce::degreesToRadians (mic.angleDegrees);
     const auto v = juce::degreesToRadians (mic.elevationDegrees);
-    const auto across = std::sin (h) * std::cos (v), lift = std::sin (v), back = std::cos (h) * std::cos (v);
+    const auto across = std::sin (h) * std::cos (v), lift = std::sin (v), into = std::cos (h) * std::cos (v);
+    const auto sign = mic.rear ? 1.0f : -1.0f;
 
-    return { right.x * across + up.x * lift - front.x * back,
-             right.y * across + up.y * lift - front.y * back,
-             right.z * across + up.z * lift - front.z * back };
+    return { right.x * across + up.x * lift + sign * front.x * into,
+             right.y * across + up.y * lift + sign * front.y * into,
+             right.z * across + up.z * lift + sign * front.z * into };
 }
 
 Scene::Point Stage::closeFootprint (const StageArt::Pose& pose, int slot) const
 {
-    // On the cloth, which on a slanted front's upper half is set back by the slant.
     const auto offset = settings.microphoneOffset (slot);
 
+    if (settings.mics[(size_t) slot].rear)
+        return StageArt::cabinetPoint (pose, offset.x, -0.5f * layout.depthM, 0.5f * layout.heightM + offset.y);
+
+    // On the cloth, which on a slanted front's upper half is set back by the slant.
     return StageArt::cabinetPoint (pose, offset.x, 0.5f * layout.depthM - Physics::slantSetbackM (layout, offset.y),
                                    0.5f * layout.heightM + offset.y);
 }
 
 Scene::Point Stage::closeAimLanding (const StageArt::Pose& pose, int slot) const
 {
-    // The axis leaves the capsule and runs to the plane of the cloth. Only the component of the
-    // axis along the front closes the gap, so the distance along the axis is the gap over that
-    // component. The gap is the capsule's distance from the cone less the grille's depth.
     const auto& mic = settings.mics[(size_t) slot];
     const auto cosine = juce::jmax (0.05f, std::cos (juce::degreesToRadians (mic.angleDegrees))
                                           * std::cos (juce::degreesToRadians (mic.elevationDegrees)));
-    const auto gap = juce::jmax (0.0f, mic.distanceCm * 0.01f - layout.grilleDepthM
+    const auto gap = mic.rear
+                   ? juce::jmax (0.0f, mic.distanceCm * 0.01f)
+                   : juce::jmax (0.0f, mic.distanceCm * 0.01f - layout.grilleDepthM
                                        + Physics::slantSetbackM (layout, settings.microphoneOffset (slot).y));
 
     return add (closeMicPoint (pose, slot), closeMicAxis (pose, slot), gap / cosine);
@@ -448,14 +452,14 @@ void Stage::paint (juce::Graphics& g)
     if (e > 0.005f)
         drawRoomMics (g, room, P, e, true, cabinetDepth);
 
-    if (frontTurnedAway)
-        drawCloseMics (g, pose, P, 1.0f - e);
+    // Draw whichever side of the cabinet faces away from the camera before the cabinet so the
+    // box occludes it, then draw the side facing the camera in front of the cabinet.
+    drawCloseMics (g, pose, P, 1.0f - e, ! frontTurnedAway);
 
     const auto& board = Physics::materials[(size_t) juce::jlimit (0, Physics::numMaterials - 1, settings.material)];
     StageArt::drawCabinet (g, pose, layout, P, settings.openBack, board.thicknessM);
 
-    if (! frontTurnedAway)
-        drawCloseMics (g, pose, P, 1.0f - e);
+    drawCloseMics (g, pose, P, 1.0f - e, frontTurnedAway);
 
     if (e > 0.005f)
     {
@@ -464,13 +468,13 @@ void Stage::paint (juce::Graphics& g)
     }
 }
 
-void Stage::drawCloseMics (juce::Graphics& g, const StageArt::Pose& pose, const Scene::Projection& P, float closeAmount)
+void Stage::drawCloseMics (juce::Graphics& g, const StageArt::Pose& pose, const Scene::Projection& P, float closeAmount, bool rearSide)
 {
     const auto right = StageArt::rightAxis (pose), up = StageArt::upAxis (pose);
 
     for (int i = 0; i < PhysicalCabinet::Settings::maxMics; ++i)
     {
-        if (! settings.mics[(size_t) i].enabled)
+        if (! settings.mics[(size_t) i].enabled || settings.mics[(size_t) i].rear != rearSide)
             continue;
 
         const auto selected = i == selectedMic;

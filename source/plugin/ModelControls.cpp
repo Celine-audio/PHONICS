@@ -56,6 +56,7 @@ ModelControls::ModelControls (juce::AudioProcessorValueTreeState& apvts)
         controls.level = raw (apvts, ids.level);
         controls.pan = raw (apvts, ids.pan);
         controls.invert = raw (apvts, ids.invert);
+        controls.rear = raw (apvts, ids.rear);
     }
 }
 
@@ -85,6 +86,7 @@ CabinetSettings ModelControls::read() const noexcept
         mic.levelDb = controls.level->load();
         mic.pan = controls.pan->load();
         mic.invert = controls.invert->load() > 0.5f;
+        mic.rear = controls.rear->load() > 0.5f;
     }
 
     settings.driveDb = drive->load();

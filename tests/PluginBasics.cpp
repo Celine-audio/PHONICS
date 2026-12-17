@@ -104,12 +104,12 @@ TEST_CASE ("No parameter ID is used twice", "[parameters]")
     // Bypass, the output trim and routing (three); and the model's fourteen -- the cabinet,
     // whether it is the preset or the built one, the capsule, the box, and the numbers that place
     // the capsule on the baffle. Then the cabinet's place in the room and its lean (four), the
-    // first microphone's level, pan, polarity, switch and vertical aim (five), and the three
-    // microphones that follow it, each with ten controls. Then the room microphones: one or a
-    // pair, the pattern, and the two places (six). The ten-inch speaker's model (one), and the
+    // first microphone's level, pan, polarity, rear side, switch and vertical aim (six), and the
+    // three microphones that follow it, each with eleven controls. Then the room microphones: one
+    // or a pair, the pattern, and the two places (six). The ten-inch speaker's model (one), and the
     // amplifier's output impedance, its resonance and its presence (three). The speaker's own
     // impedance shape is not a parameter: it is the speaker as published.
-    CHECK (seen.size() == 3 + 14 + 4 + 5 + 3 * 10 + 6 + 1 + 3);
+    CHECK (seen.size() == 3 + 14 + 4 + 6 + 3 * 11 + 6 + 1 + 3);
 }
 
 TEST_CASE ("Processing a block leaves the signal finite", "[audio]")

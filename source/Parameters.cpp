@@ -212,6 +212,7 @@ namespace Parameters
                                 juce::NormalisableRange<float> { -1.0f, 1.0f, 0.01f },
                                 0.0f, panning()));
         layout.add (boolParam (ParamID::physInvert1, "Mic 1 Invert", false));
+        layout.add (boolParam (ParamID::physMicRear1, "Mic 1 Rear", false));
 
         // Microphones 2 to 4. Off until they are turned on, and each one starts somewhere
         // useful on the cabinet: the second on the top right cone of a 4x12 at ten
@@ -270,6 +271,7 @@ namespace Parameters
                                         0.0f, panning()));
 
                 layout.add (boolParam (ids.invert, name + " Invert", false));
+                layout.add (boolParam (ids.rear, name + " Rear", false));
             }
         }
 

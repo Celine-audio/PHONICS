@@ -195,3 +195,50 @@ TEST_CASE ("Routing: mono bus locks room mode and pan to mono", "[routing]")
     CHECK (plugin.getPhysicsSettings().roomMicMode == 1);
     CHECK (std::abs (plugin.getPhysicsSettings().mics[0].pan - 0.5f) < 1.0e-4f);
 }
+
+TEST_CASE ("Rear miking: open-back rear mic is active and distinct, closed-back rear mic is darker", "[routing]")
+{
+    constexpr int length = 4096;
+    const auto in = noise (length, 99);
+
+    auto runCab = [&in] (bool openBack, bool rearMic)
+    {
+        PhysicalCabinet::Settings settings;
+        settings.cabinet = Physics::Preset::usDeluxe;
+        settings.openBack = openBack;
+        settings.roomMix = 0.0f;
+        settings.mics[0].enabled = true;
+        settings.mics[0].rear = rearMic;
+
+        PhysicalCabinet engine;
+        engine.prepare (rate);
+        engine.setSettings (settings);
+
+        std::vector<float> left (length), right (length);
+        engine.process (in.data(), left.data(), right.data(), length);
+        return left;
+    };
+
+    const auto openFront = runCab (true, false);
+    const auto openRear = runCab (true, true);
+    const auto closedFront = runCab (false, false);
+    const auto closedRear = runCab (false, true);
+
+    CHECK (rms (openRear.data(), length) > 0.005f);
+    CHECK (rms (closedRear.data(), length) > 0.001f);
+
+    // Behind a closed-back cab, the box shadows high frequencies strongly vs front miking.
+    auto highEnergy = [] (const std::vector<float>& x)
+    {
+        double sum = 0.0;
+        for (size_t i = 1; i < x.size(); ++i)
+        {
+            const auto d = (double) x[i] - (double) x[i - 1];
+            sum += d * d;
+        }
+        return sum / juce::jmax (1.0e-12, (double) rms (x.data(), (int) x.size()) * rms (x.data(), (int) x.size()) * (double) x.size());
+    };
+
+    CHECK (highEnergy (closedRear) < highEnergy (closedFront) * 0.6);
+    CHECK (std::abs (rms (openFront.data(), length) - rms (openRear.data(), length)) > 1.0e-4f);
+}

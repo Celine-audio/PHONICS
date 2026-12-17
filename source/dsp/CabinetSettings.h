@@ -42,12 +42,12 @@ struct CabinetSettings
         float angleDegrees = 0.0f;
         float elevationDegrees = 0.0f;
 
-        /** The microphone's own level, stereo pan (-1 left to +1 right), and whether its
-            polarity is flipped. Flipping the polarity of a microphone beside another one
-            cancels what they hear in common. */
+        /** The microphone's own level, stereo pan (-1 left to +1 right), polarity flip,
+            and whether it stands behind the cabinet rather than in front of the baffle. */
         float levelDb = 0.0f;
         float pan = 0.0f;
         bool invert = false;
+        bool rear = false;
 
         bool operator== (const Mic& other) const noexcept
         {
@@ -62,7 +62,8 @@ struct CabinetSettings
                 && exactlyEqual (elevationDegrees, other.elevationDegrees)
                 && exactlyEqual (levelDb, other.levelDb)
                 && exactlyEqual (pan, other.pan)
-                && invert == other.invert;
+                && invert == other.invert
+                && rear == other.rear;
         }
 
         bool operator!= (const Mic& other) const noexcept { return ! (*this == other); }
