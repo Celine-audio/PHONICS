@@ -19,8 +19,12 @@ namespace Ui
         const std::array<std::vector<int>, 3>& families();
         const std::array<const char*, 3>& familyHeadings();
 
-        /** "Dynamic 1 · SM57": the family name and the microphone it was drawn from. */
+        /** "DYNAMIC 1": the family name for the microphone popup menu. */
         juce::String menuLabel (int micIndex);
+
+        /** "INSPIRED BY SM57": the right-hand note in the popup menu, matching the speaker
+            and cabinet lists. */
+        juce::String inspiredByLabel (int micIndex);
 
         /** "DYN 1", "RBN 1" or "CND 1": the family's three letters and the capsule's number,
             short enough for a chooser in a sheet's column. */

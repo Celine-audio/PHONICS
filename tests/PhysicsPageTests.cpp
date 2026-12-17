@@ -475,7 +475,7 @@ TEST_CASE ("The model chooser lists the microphones by family")
             const auto ticked = micIndex == 0;        // the one chosen
 
             look.drawPopupMenuItem (g, { 1, y, width - 2, rowHeight }, false, true, highlighted, ticked, false,
-                                    Ui::Mics::menuLabel (micIndex), {}, nullptr, nullptr);
+                                    Ui::Mics::menuLabel (micIndex), Ui::Mics::inspiredByLabel (micIndex), nullptr, nullptr);
             y += rowHeight;
         }
     }

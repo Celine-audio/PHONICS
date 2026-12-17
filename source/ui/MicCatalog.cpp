@@ -4,11 +4,6 @@
 
 namespace Ui::Mics
 {
-    namespace
-    {
-        const juce::String dot = juce::String::fromUTF8 ("\xc2\xb7");
-    }
-
     const std::array<std::vector<int>, 3>& families()
     {
         // Grouped by the kind each capsule is, in the order the menu lists them. Built once:
@@ -38,7 +33,13 @@ namespace Ui::Mics
     juce::String menuLabel (int micIndex)
     {
         const auto& mic = Physics::mics[(size_t) juce::jlimit (0, Physics::numMics - 1, micIndex)];
-        return juce::String (mic.name) + " " + dot + " " + juce::String (mic.inspiredBy);
+        return juce::String (mic.name).toUpperCase();
+    }
+
+    juce::String inspiredByLabel (int micIndex)
+    {
+        const auto& mic = Physics::mics[(size_t) juce::jlimit (0, Physics::numMics - 1, micIndex)];
+        return "INSPIRED BY " + juce::String (mic.inspiredBy).toUpperCase();
     }
 
     juce::String shortName (int micIndex)

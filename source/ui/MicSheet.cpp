@@ -81,7 +81,7 @@ namespace
             case elevationColumn: return "ANG V";
             case patternColumn:   return "PATTERN";
             case proxColumn:      return "PROX";
-            default:              return "CAPSULE";
+            default:              return "INSPIRED BY";
         }
     }
 
@@ -780,6 +780,7 @@ void MicSheet::showModelMenu (int slot)
         for (const auto micIndex : families[f])
         {
             juce::PopupMenu::Item item (Mics::menuLabel (micIndex));
+            item.shortcutKeyDescription = Mics::inspiredByLabel (micIndex);
             item.setTicked (micIndex == settings.mics[(size_t) slot].model);
             item.setAction ([this, slot, micIndex] { value (ParamID::mic[(size_t) slot].model, (float) micIndex); });
             menu.addItem (item);
